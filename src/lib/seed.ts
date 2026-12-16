@@ -1,0 +1,481 @@
+import type {
+  AppDataState,
+  AppSettings,
+  AttendanceCorrection,
+  AttendanceRecord,
+  AuditLog,
+  DeductionRecord,
+  Employee,
+  LoanRequest,
+  LocationItem,
+  PayrollSummary,
+  SessionUser,
+} from "./types";
+
+export const CURRENT_PERIOD = "2026-12";
+export const TODAY_DATE = "2026-12-16"; // Rabu, 16 Desember 2026
+
+export interface DemoAccountInfo {
+  username: string;
+  password: string;
+  user: SessionUser;
+  hint: string;
+}
+
+export const STAFF_ACCOUNTS: DemoAccountInfo[] = [
+  {
+    username: "admin",
+    password: "54321",
+    hint: "Akses penuh 8 lokasi, pengaturan & audit",
+    user: {
+      id: "usr-super",
+      username: "admin",
+      name: "Yudi Pratama",
+      role: "super_admin",
+      roleLabel: "Super Admin",
+      scopeLabel: "Semua Lokasi (8)",
+    },
+  },
+  {
+    username: "korlap",
+    password: "12345",
+    hint: "Kelola karyawan, absen & koreksi DC JNT",
+    user: {
+      id: "usr-korlap",
+      username: "korlap",
+      name: "Asep Supriatna",
+      role: "korlap",
+      roleLabel: "Korlap / Admin HR",
+      scopeLabel: "DC JNT KATAPANG",
+      lokasiId: "loc-1",
+    },
+  },
+  {
+    username: "keuangan",
+    password: "12345",
+    hint: "Proses/cairkan kasbon, potongan & payroll",
+    user: {
+      id: "usr-finance",
+      username: "keuangan",
+      name: "Rina Marlina",
+      role: "finance",
+      roleLabel: "Admin Keuangan",
+      scopeLabel: "Koperasi & Payroll",
+    },
+  },
+];
+
+export const DEMO_EMPLOYEE_LOGIN = {
+  username: "3204011205960001",
+  password: "12345",
+  name: "Budi Santoso",
+  roleLabel: "Karyawan",
+  hint: "Cek absen, ajukan koreksi, slip PDF & kasbon",
+};
+
+export function createSeedData(): AppDataState {
+  const locations: LocationItem[] = [
+    { id: "loc-1", kode: "JNT-KTP", nama: "DC JNT KATAPANG", rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+    { id: "loc-2", kode: "SBT-BDG", nama: "SETIA BUSANA TEX", rate12h: 100000, jamMasuk: "07:30", jamPulang: "19:30", active: true },
+    { id: "loc-3", kode: "LKJ-CMH", nama: "LKJ", rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+    { id: "loc-4", kode: "CAM-SEC", nama: "CAM SECURITY", rate12h: 105000, jamMasuk: "07:00", jamPulang: "19:00", active: true },
+    { id: "loc-5", kode: "CMB-PDL", nama: "COMBIPHAR", rate12h: 110000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+    { id: "loc-6", kode: "RYL-SRG", nama: "ROYAL", rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+    { id: "loc-7", kode: "AMD-BDG", nama: "AMIDIS", rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+    { id: "loc-8", kode: "MSK-KTP", nama: "MASKINDO", rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+  ];
+
+  const banks = ["BCA", "BRI", "BNI", "Mandiri", "BTN", "SeaBank", "Bank Jago", "NeoBank"];
+
+  const employees: Employee[] = [
+    { id: "emp-1", nik: "3204011205960001", noKk: "3204011205960091", nama: "Budi Santoso", tempatLahir: "Bandung", tglLahir: "1996-05-12", alamat: "Jl. Terusan Kopo No. 14, Katapang, Kab. Bandung", noHp: "081220110001", pendidikan: "SMA/SMK", ibuKandung: "Siti Aminah", tglJoin: "2024-02-01", lokasiId: "loc-1", bank: "SeaBank", noRek: "901204558101", status: "Aktif", password: "12345" },
+    { id: "emp-2", nik: "3204012308980002", noKk: "3204012308980092", nama: "Rendra Pratama", tempatLahir: "Cimahi", tglLahir: "1998-08-23", alamat: "Kp. Sukamaju RT 02/05, Pangauban, Katapang", noHp: "081220110002", pendidikan: "SMA/SMK", ibuKandung: "Yuyun Yuningsih", tglJoin: "2024-05-10", lokasiId: "loc-1", bank: "BTN", noRek: "0014201500821", status: "Aktif", password: "12345" },
+    { id: "emp-3", nik: "3204021411950003", noKk: "3204021411950093", nama: "Nadia Kusuma", tempatLahir: "Bandung", tglLahir: "1995-11-14", alamat: "Perum Soreang Indah Blok C4, Soreang", noHp: "081220110003", pendidikan: "D3", ibuKandung: "Lilis Suryani", tglJoin: "2023-11-01", lokasiId: "loc-1", bank: "BCA", noRek: "2820419920", status: "Aktif", password: "12345" },
+    { id: "emp-4", nik: "3204030903990004", noKk: "3204030903990094", nama: "Fajar Nugroho", tempatLahir: "Garut", tglLahir: "1999-03-09", alamat: "Kp. Cibodas RT 01/03, Kutawaringin", noHp: "081220110004", pendidikan: "SMA/SMK", ibuKandung: "Eni Rohaeni", tglJoin: "2025-01-15", lokasiId: "loc-1", bank: "BRI", noRek: "040701028819501", status: "Aktif", password: "12345" },
+    { id: "emp-5", nik: "3204041707940005", noKk: "3204041707940095", nama: "Hendra Wijaya", tempatLahir: "Bandung", tglLahir: "1994-07-17", alamat: "Jl. Raya Banjaran No. 88, Banjaran", noHp: "081220110005", pendidikan: "SMA/SMK", ibuKandung: "Tati Kartini", tglJoin: "2023-08-20", lokasiId: "loc-2", bank: "Mandiri", noRek: "1300018829410", status: "Aktif", password: "12345" },
+    { id: "emp-6", nik: "3204052901970006", noKk: "3204052901970096", nama: "Dina Marlina", tempatLahir: "Sumedang", tglLahir: "1997-01-29", alamat: "Kp. Bojong Citepus RT 04/02, Dayeuhkolot", noHp: "081220110006", pendidikan: "SMA/SMK", ibuKandung: "Nining Kurniasih", tglJoin: "2024-06-03", lokasiId: "loc-2", bank: "SeaBank", noRek: "901204558106", status: "Aktif", password: "12345" },
+    { id: "emp-7", nik: "3204060509930007", noKk: "3204060509930097", nama: "Agus Setiawan", tempatLahir: "Cianjur", tglLahir: "1993-09-05", alamat: "Jl. Raya Padalarang No. 41, Padalarang", noHp: "081220110007", pendidikan: "SMA/SMK", ibuKandung: "Imas Masitoh", tglJoin: "2023-04-12", lokasiId: "loc-4", bank: "BRI", noRek: "040701028819507", status: "Aktif", password: "12345" },
+    { id: "emp-8", nik: "3204071812960008", noKk: "3204071812960098", nama: "Siti Rahmawati", tempatLahir: "Bandung", tglLahir: "1996-12-18", alamat: "Kp. Ciburuy RT 03/07, Padalarang", noHp: "081220110008", pendidikan: "S1", ibuKandung: "Dedeh Rosidah", tglJoin: "2024-01-08", lokasiId: "loc-5", bank: "BCA", noRek: "2820419988", status: "Aktif", password: "12345" },
+    { id: "emp-9", nik: "3204082104980009", noKk: "3204082104980099", nama: "Rizky Ramadhan", tempatLahir: "Tasikmalaya", tglLahir: "1998-04-21", alamat: "Jl. Industri Cimareme No. 9, Ngamprah", noHp: "081220110009", pendidikan: "SMA/SMK", ibuKandung: "Ai Nurjanah", tglJoin: "2024-09-01", lokasiId: "loc-5", bank: "Bank Jago", noRek: "104488291009", status: "Aktif", password: "12345" },
+    { id: "emp-10", nik: "3204091106950010", noKk: "3204091106950100", nama: "Taufik Hidayat", tempatLahir: "Bandung", tglLahir: "1995-06-11", alamat: "Kp. Cingcin RT 02/04, Soreang", noHp: "081220110010", pendidikan: "SMA/SMK", ibuKandung: "Euis Komalasari", tglJoin: "2024-03-18", lokasiId: "loc-6", bank: "BTN", noRek: "0014201500890", status: "Aktif", password: "12345" },
+    { id: "emp-11", nik: "3204100402970011", noKk: "3204100402970101", nama: "Wulan Sari", tempatLahir: "Bandung", tglLahir: "1997-02-04", alamat: "Jl. Moch. Toha Km 5, Baleendah", noHp: "081220110011", pendidikan: "D3", ibuKandung: "Yeti Rohayati", tglJoin: "2023-10-05", lokasiId: "loc-3", bank: "NeoBank", noRek: "880019283711", status: "Cuti", password: "12345" },
+    { id: "emp-12", nik: "3204111510920012", noKk: "3204111510920102", nama: "Dedi Kurniawan", tempatLahir: "Bandung", tglLahir: "1992-10-15", alamat: "Kp. Cangkuang RT 01/02, Cangkuang", noHp: "081220110012", pendidikan: "SMA/SMK", ibuKandung: "Cicih Sukaesih", tglJoin: "2022-07-01", lokasiId: "loc-1", bank: "BRI", noRek: "040701028819512", status: "Resign", password: "12345" },
+  ];
+
+  const attendance: AttendanceRecord[] = [];
+  const locMap = Object.fromEntries(locations.map((l) => [l.id, l]));
+
+  for (let day = 1; day <= 16; day++) {
+    const dStr = `2026-12-${String(day).padStart(2, "0")}`;
+    const dow = new Date(`${dStr}T00:00:00`).getDay();
+    employees.forEach((emp, idx) => {
+      if (emp.status === "Resign") return;
+      const loc = locMap[emp.lokasiId];
+      let status = "12";
+      let jamMasuk = loc.jamMasuk;
+      let jamPulang = loc.jamPulang;
+      let catatan = "";
+
+      if (emp.status === "Cuti") {
+        status = "Izin";
+        jamMasuk = "-";
+        jamPulang = "-";
+        catatan = "Cuti tahunan disetujui";
+      } else if (dow === 0 || (dow === 6 && idx % 2 === 1)) {
+        status = "Libur";
+        jamMasuk = "-";
+        jamPulang = "-";
+      } else if (emp.id === "emp-1" && day === 14) {
+        status = "Alpa";
+        jamMasuk = "-";
+        jamPulang = "-";
+        catatan = "Belum terdata korlap";
+      } else if (emp.id === "emp-2" && day === 12) {
+        status = "8";
+        jamPulang = "16:00";
+        catatan = "Pulang lebih awal (izin keluarga)";
+      } else if (emp.id === "emp-4" && day === 15) {
+        status = "10";
+        jamMasuk = "08:25";
+        catatan = "Terlambat 25 menit";
+      } else if (emp.id === "emp-6" && day === 10) {
+        status = "Sakit";
+        jamMasuk = "-";
+        jamPulang = "-";
+        catatan = "Surat dokter klinik";
+      }
+
+      const hours = Number.isInteger(Number(status)) ? Number(status) : 0;
+      const upah = hours > 0 ? Math.round((loc.rate12h / 12) * hours) : 0;
+      attendance.push({
+        id: `att-${emp.id}-${dStr}`,
+        karyawanId: emp.id,
+        lokasiId: emp.lokasiId,
+        tanggal: dStr,
+        status,
+        durasiJam: hours,
+        nominalUpah: upah,
+        jamMasuk,
+        jamPulang,
+        catatan,
+      });
+    });
+  }
+
+  const corrections: AttendanceCorrection[] = [
+    {
+      id: "kor-1",
+      karyawanId: "emp-1",
+      lokasiId: "loc-1",
+      tanggal: "2026-12-14",
+      statusLama: "Alpa",
+      statusDiajukan: "12",
+      alasan: "Hadir shift penuh 08:00-20:00 di jalur sortir B, nama terlewat saat rekap sore.",
+      status: "Menunggu",
+      alasanTolak: "",
+      createdAt: "2026-12-15 09:15",
+    },
+    {
+      id: "kor-2",
+      karyawanId: "emp-2",
+      lokasiId: "loc-1",
+      tanggal: "2026-12-12",
+      statusLama: "8",
+      statusDiajukan: "10",
+      alasan: "Pulang pukul 18:00 setelah serah terima shift, bukan 16:00.",
+      status: "Menunggu",
+      alasanTolak: "",
+      createdAt: "2026-12-15 11:40",
+    },
+  ];
+
+  const loans: LoanRequest[] = [
+    {
+      id: "ksb-101",
+      kode: "KSB-2612-001",
+      karyawanId: "emp-1",
+      periode: CURRENT_PERIOD,
+      nominal: 300000,
+      biayaAdmin: 0,
+      diterima: 300000,
+      limitSaatAjuan: 720000,
+      bank: "SeaBank",
+      noRek: "901204558101",
+      tanggal: "2026-12-08",
+      status: "Dicairkan",
+      buktiTransfer: "bukti_tf_ksb101_seabank.jpg",
+      alasanTolak: "",
+      catatan: "Kebutuhan sekolah anak",
+      dicairkanAt: "2026-12-08 14:22",
+    },
+    {
+      id: "ksb-102",
+      kode: "KSB-2612-002",
+      karyawanId: "emp-5",
+      periode: CURRENT_PERIOD,
+      nominal: 400000,
+      biayaAdmin: 0,
+      diterima: 400000,
+      limitSaatAjuan: 780000,
+      bank: "Mandiri",
+      noRek: "1300018829410",
+      tanggal: "2026-12-10",
+      status: "Dicairkan",
+      buktiTransfer: "bukti_tf_ksb102_mandiri.jpg",
+      alasanTolak: "",
+      catatan: "Biaya servis motor",
+      dicairkanAt: "2026-12-10 15:05",
+    },
+    {
+      id: "ksb-103",
+      kode: "KSB-2612-003",
+      karyawanId: "emp-2",
+      periode: CURRENT_PERIOD,
+      nominal: 250000,
+      biayaAdmin: 0,
+      diterima: 250000,
+      limitSaatAjuan: 700000,
+      bank: "BTN",
+      noRek: "0014201500821",
+      tanggal: "2026-12-15",
+      status: "Diproses",
+      buktiTransfer: "",
+      alasanTolak: "",
+      catatan: "Kebutuhan bulanan",
+      dicairkanAt: "",
+    },
+    {
+      id: "ksb-104",
+      kode: "KSB-2612-004",
+      karyawanId: "emp-8",
+      periode: CURRENT_PERIOD,
+      nominal: 500000,
+      biayaAdmin: 0,
+      diterima: 500000,
+      limitSaatAjuan: 858000,
+      bank: "BCA",
+      noRek: "2820419988",
+      tanggal: "2026-12-16",
+      status: "Menunggu",
+      buktiTransfer: "",
+      alasanTolak: "",
+      catatan: "Biaya obat orang tua",
+      dicairkanAt: "",
+    },
+    {
+      id: "ksb-105",
+      kode: "KSB-2612-005",
+      karyawanId: "emp-4",
+      periode: CURRENT_PERIOD,
+      nominal: 900000,
+      biayaAdmin: 0,
+      diterima: 900000,
+      limitSaatAjuan: 650000,
+      bank: "BRI",
+      noRek: "040701028819501",
+      tanggal: "2026-12-11",
+      status: "Ditolak",
+      buktiTransfer: "",
+      alasanTolak: "Nominal melebihi batas limit gaji berjalan saat pengajuan.",
+      catatan: "Renovasi rumah",
+      dicairkanAt: "",
+    },
+  ];
+
+  const deductions: DeductionRecord[] = [];
+  employees
+    .filter((e) => e.status !== "Resign")
+    .forEach((emp) => {
+      deductions.push(
+        { id: `pot-${emp.id}-adm`, karyawanId: emp.id, periode: CURRENT_PERIOD, jenis: "Admin Bank", nominal: 2500, isSystemKasbon: false, pinjamanId: null, keterangan: "Biaya transfer payroll" },
+        { id: `pot-${emp.id}-bpu`, karyawanId: emp.id, periode: CURRENT_PERIOD, jenis: "BPU / BPJS", nominal: 16800, isSystemKasbon: false, pinjamanId: null, keterangan: "Iuran BPJS Ketenagakerjaan" }
+      );
+      if (["emp-1", "emp-2", "emp-4", "emp-6", "emp-9"].includes(emp.id)) {
+        deductions.push({
+          id: `pot-${emp.id}-srg`,
+          karyawanId: emp.id,
+          periode: CURRENT_PERIOD,
+          jenis: "Seragam",
+          nominal: 25000,
+          isSystemKasbon: false,
+          pinjamanId: null,
+          keterangan: "Cicilan seragam kerja",
+        });
+      }
+    });
+
+  loans
+    .filter((l) => l.status === "Dicairkan")
+    .forEach((l) => {
+      deductions.push({
+        id: `pot-ksb-${l.id}`,
+        karyawanId: l.karyawanId,
+        periode: l.periode,
+        jenis: "Kasbon Koperasi",
+        nominal: l.nominal + l.biayaAdmin,
+        isSystemKasbon: true,
+        pinjamanId: l.id,
+        keterangan: `Auto-sync pencairan ${l.kode} (${l.tanggal})`,
+      });
+    });
+
+  const settings: AppSettings = {
+    companyName: "PT. PUTRA PERDANA SELARAS",
+    koperasiOpenDay: 5,
+    koperasiCloseDay: 25,
+    weekdaysOnly: true,
+    overrideMode: "auto",
+    limitPercent: 60,
+    minLoan: 50000,
+    loanStep: 50000,
+    flatAdminFee: 0,
+    payrollLocked: false,
+    payrollLockedBy: "",
+    payrollLockedAt: "",
+  };
+
+  const auditLogs: AuditLog[] = [
+    { id: "log-1", time: "2026-12-16 09:02 WIB", actor: "Rina Marlina", role: "Admin Keuangan", modul: "Koperasi", aksi: "Proses Kasbon", target: "KSB-2612-003 (Rendra Pratama)", detail: "Status Menunggu -> Diproses (Rp 250.000)" },
+    { id: "log-2", time: "2026-12-15 17:45 WIB", actor: "Asep Supriatna", role: "Korlap / Admin HR", modul: "Absensi", aksi: "Simpan Batch Harian", target: "DC JNT KATAPANG (2026-12-15)", detail: "4 karyawan aktif tersimpan (3x 12 Jam, 1x 10 Jam)" },
+    { id: "log-3", time: "2026-12-10 15:05 WIB", actor: "Rina Marlina", role: "Admin Keuangan", modul: "Koperasi", aksi: "Cairkan Kasbon", target: "KSB-2612-002 (Hendra Wijaya)", detail: "Rp 400.000 dicairkan + bukti TF + auto-sync Potongan Gaji" },
+    { id: "log-4", time: "2026-12-08 14:22 WIB", actor: "Rina Marlina", role: "Admin Keuangan", modul: "Koperasi", aksi: "Cairkan Kasbon", target: "KSB-2612-001 (Budi Santoso)", detail: "Rp 300.000 dicairkan + bukti TF + auto-sync Potongan Gaji" },
+    { id: "log-5", time: "2026-12-05 08:10 WIB", actor: "Yudi Pratama", role: "Super Admin", modul: "Potongan", aksi: "Isi Potongan Massal", target: "Periode 2026-12", detail: "Admin Bank Rp 2.500 & BPU Rp 16.800 untuk 11 karyawan" },
+  ];
+
+  return {
+    session: null, // ALWAYS starts at Login screen!
+    locations,
+    banks,
+    employees,
+    attendance,
+    corrections,
+    loans,
+    deductions,
+    settings,
+    auditLogs,
+  };
+}
+
+export function fmtRp(n: number): string {
+  return "Rp " + Math.round(Number(n) || 0).toLocaleString("id-ID");
+}
+
+export function fmtDateId(iso: string): string {
+  if (!iso || iso.length < 10) return "-";
+  const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return `${Number(d)} ${months[Number(m) - 1] || m} ${y}`;
+}
+
+export function calcUpah(locations: LocationItem[], lokasiId: string, status: string): number {
+  const hours = Number.isInteger(Number(status)) ? Number(status) : 0;
+  if (hours <= 0) return 0;
+  const loc = locations.find((l) => l.id === lokasiId);
+  const rate = loc ? loc.rate12h : 100000;
+  return Math.round((rate / 12) * hours);
+}
+
+export function getPayrollSummary(data: AppDataState, empId: string, periode = CURRENT_PERIOD): PayrollSummary {
+  const att = data.attendance.filter((a) => a.karyawanId === empId && a.tanggal.startsWith(periode));
+  let hadir = 0;
+  let libur = 0;
+  let tidakHadir = 0;
+  let totalJam = 0;
+  let gajiKotor = 0;
+  att.forEach((a) => {
+    if (a.durasiJam > 0) {
+      hadir++;
+      totalJam += a.durasiJam;
+      gajiKotor += a.nominalUpah;
+    } else if (a.status === "Libur") {
+      libur++;
+    } else {
+      tidakHadir++;
+    }
+  });
+
+  const pots = data.deductions.filter((d) => d.karyawanId === empId && d.periode === periode);
+  const potNonKasbon = pots.filter((p) => !p.isSystemKasbon).reduce((s, p) => s + p.nominal, 0);
+  const potKasbon = pots.filter((p) => p.isSystemKasbon).reduce((s, p) => s + p.nominal, 0);
+  const totalPotongan = potNonKasbon + potKasbon;
+  const gajiBersih = Math.max(0, gajiKotor - totalPotongan);
+
+  const activeLoans = data.loans.filter(
+    (l) => l.karyawanId === empId && l.periode === periode && ["Menunggu", "Diproses", "Dicairkan"].includes(l.status)
+  );
+  const totalKasbonAktif = activeLoans.reduce((s, l) => s + l.nominal, 0);
+  const step = data.settings.loanStep || 50000;
+  const maxCap = Math.floor((gajiKotor * (data.settings.limitPercent / 100)) / step) * step;
+  const sisaLimit = Math.max(0, Math.floor((maxCap - totalKasbonAktif) / step) * step);
+
+  return {
+    hadir,
+    libur,
+    tidakHadir,
+    totalHari: att.length,
+    totalJam,
+    gajiKotor,
+    potNonKasbon,
+    potKasbon,
+    totalPotongan,
+    gajiBersih,
+    pots,
+    totalKasbonAktif,
+    maxCap,
+    sisaLimit,
+  };
+}
+
+export function getKoperasiSchedule(settings: AppSettings): { open: boolean; reason: string } {
+  if (settings.overrideMode === "force_open") {
+    return { open: true, reason: "Dibuka manual oleh Super Admin (Override)." };
+  }
+  if (settings.overrideMode === "force_closed") {
+    return { open: false, reason: "Ditutup sementara oleh Super Admin (Override)." };
+  }
+  const d = new Date(`${TODAY_DATE}T10:00:00`);
+  const dayOfMonth = d.getDate();
+  const dow = d.getDay();
+  if (settings.weekdaysOnly && (dow === 0 || dow === 6)) {
+    return { open: false, reason: "Koperasi tutup pada hari Sabtu & Minggu." };
+  }
+  if (dayOfMonth < settings.koperasiOpenDay || dayOfMonth > settings.koperasiCloseDay) {
+    return { open: false, reason: `Koperasi buka tanggal ${settings.koperasiOpenDay}–${settings.koperasiCloseDay} setiap bulan.` };
+  }
+  return {
+    open: true,
+    reason: `Buka (Tgl ${settings.koperasiOpenDay}–${settings.koperasiCloseDay}, ${settings.weekdaysOnly ? "Senin–Jumat" : "Setiap Hari"})`,
+  };
+}
+
+export function terbilang(n: number): string {
+  const angka = ["", "Satu", "Dua", "Tiga", "Empat", "Lima", "Enam", "Tujuh", "Delapan", "Sembilan", "Sepuluh", "Sebelas"];
+  const val = Math.floor(Math.abs(n));
+  if (val === 0) return "Nol Rupiah";
+  const conv = (x: number): string => {
+    if (x < 12) return angka[x];
+    if (x < 20) return conv(x - 10) + " Belas";
+    if (x < 100) return conv(Math.floor(x / 10)) + " Puluh" + (x % 10 ? " " + conv(x % 10) : "");
+    if (x < 200) return "Seratus" + (x - 100 ? " " + conv(x - 100) : "");
+    if (x < 1000) return conv(Math.floor(x / 100)) + " Ratus" + (x % 100 ? " " + conv(x % 100) : "");
+    if (x < 2000) return "Seribu" + (x - 1000 ? " " + conv(x - 1000) : "");
+    if (x < 1000000) return conv(Math.floor(x / 1000)) + " Ribu" + (x % 1000 ? " " + conv(x % 1000) : "");
+    if (x < 1000000000) return conv(Math.floor(x / 1000000)) + " Juta" + (x % 1000000 ? " " + conv(x % 1000000) : "");
+    return String(x);
+  };
+  return conv(val) + " Rupiah";
+}
+
+export function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
+  const escCell = (v: string | number) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = [headers.map(escCell).join(","), ...rows.map((r) => r.map(escCell).join(","))].join("\n");
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}

@@ -1,0 +1,170 @@
+"use client";
+
+import React, { useState } from "react";
+import { Eye, EyeOff, Lock, User, ChevronDown, ChevronUp, ShieldCheck } from "lucide-react";
+import { useApp } from "@/lib/store";
+import { DEMO_EMPLOYEE_LOGIN, STAFF_ACCOUNTS } from "@/lib/seed";
+
+export function LoginView() {
+  const { login, data } = useApp();
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showDemoHelp, setShowDemoHelp] = useState(true);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const res = login(identifier, password);
+    if (!res.ok) setError(res.error || "Gagal masuk.");
+  };
+
+  const quickLogin = (u: string, p: string) => {
+    setIdentifier(u);
+    setPassword(p);
+    setError(null);
+    login(u, p);
+  };
+
+  return (
+    <div className="min-h-dvh bg-[#F7F8FA] flex flex-col items-center justify-center px-4 py-8">
+      <div className="w-full max-w-[400px] space-y-4">
+        {/* Main Login Card */}
+        <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-md bg-[#0F2D52] text-white flex items-center justify-center font-bold text-sm tracking-tight shrink-0">
+              PPS
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-base font-bold text-slate-900 tracking-tight truncate">
+                {data.settings.companyName}
+              </h1>
+              <p className="text-xs text-slate-500">Sistem HRIS, Absensi, Payroll &amp; Koperasi</p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-3.5" autoComplete="off">
+            <div>
+              <label htmlFor="login-id" className="block text-xs font-medium text-slate-700 mb-1">
+                Username Admin atau NIK Karyawan
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="login-id"
+                  type="text"
+                  required
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder="Contoh: admin atau 3204011205960001"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2D52] tabular"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="login-pw" className="block text-xs font-medium text-slate-700 mb-1">
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="login-pw"
+                  type={showPass ? "text" : "password"}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Masukkan password Anda"
+                  className="w-full pl-9 pr-10 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2D52]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass((v) => !v)}
+                  aria-label={showPass ? "Sembunyikan password" : "Lihat password"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {error && (
+              <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-md bg-[#0F2D52] text-white text-sm font-semibold hover:bg-[#163D6E] active:opacity-95 transition cursor-pointer"
+            >
+              Masuk
+            </button>
+          </form>
+
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+            <span>Koperasi buka tgl {data.settings.koperasiOpenDay}–{data.settings.koperasiCloseDay}</span>
+            <span>Lupa password? Hubungi Admin</span>
+          </div>
+        </div>
+
+        {/* Discreet Demo Accounts Card for Client Testing */}
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowDemoHelp((v) => !v)}
+            className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-[#0F2D52]" />
+              Akun Demo Pengujian (Data Dummy • 4 Peran)
+            </span>
+            {showDemoHelp ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+          </button>
+
+          {showDemoHelp && (
+            <div className="px-4 pb-3.5 pt-1 border-t border-slate-100 space-y-2 text-xs">
+              <p className="text-slate-500">
+                Ketuk salah satu peran di bawah untuk masuk langsung, atau ketik manual di form atas:
+              </p>
+              <div className="space-y-1.5">
+                {STAFF_ACCOUNTS.map((acc) => (
+                  <button
+                    key={acc.username}
+                    type="button"
+                    onClick={() => quickLogin(acc.username, acc.password)}
+                    className="w-full text-left p-2.5 rounded-md border border-slate-200 hover:border-[#0F2D52] hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900">{acc.user.roleLabel}</div>
+                      <div className="text-[11px] text-slate-500 truncate">{acc.hint}</div>
+                    </div>
+                    <div className="text-right shrink-0 tabular text-[11px] text-slate-600">
+                      <div>ID: <strong className="text-slate-900">{acc.username}</strong></div>
+                      <div>PW: <strong className="text-slate-900">{acc.password}</strong></div>
+                    </div>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => quickLogin(DEMO_EMPLOYEE_LOGIN.username, DEMO_EMPLOYEE_LOGIN.password)}
+                  className="w-full text-left p-2.5 rounded-md border border-slate-200 hover:border-[#0F2D52] hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900">Karyawan ({DEMO_EMPLOYEE_LOGIN.name})</div>
+                    <div className="text-[11px] text-slate-500 truncate">{DEMO_EMPLOYEE_LOGIN.hint}</div>
+                  </div>
+                  <div className="text-right shrink-0 tabular text-[11px] text-slate-600">
+                    <div>NIK: <strong className="text-slate-900">…960001</strong></div>
+                    <div>PW: <strong className="text-slate-900">{DEMO_EMPLOYEE_LOGIN.password}</strong></div>
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

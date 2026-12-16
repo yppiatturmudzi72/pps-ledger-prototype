@@ -1,0 +1,387 @@
+"use client";
+
+import React, { useState } from "react";
+import { FileText, LogOut, Printer, X } from "lucide-react";
+import { useApp } from "@/lib/store";
+import { fmtDateId, fmtRp, getKoperasiSchedule, getPayrollSummary } from "@/lib/seed";
+import type { AttendanceRecord, LoanRequest } from "@/lib/types";
+import { ProofModal, StatusBadge } from "./ui";
+
+export function EmployeePortalView({
+  tab,
+  onChangeTab,
+}: {
+  tab: "beranda" | "absen" | "slip" | "kasbon" | "profil";
+  onChangeTab: (t: "beranda" | "absen" | "slip" | "kasbon" | "profil") => void;
+}) {
+  const { data, submitCorrection, createLoan, cancelLoan, changeEmployeePassword, setSlipEmpId, logout } = useApp();
+  const emp = data.employees.find((e) => e.id === data.session?.karyawanId) || data.employees[0];
+  const loc = data.locations.find((l) => l.id === emp.lokasiId);
+  const sum = getPayrollSummary(data, emp.id);
+  const sched = getKoperasiSchedule(data.settings);
+
+  const [corTarget, setCorTarget] = useState<AttendanceRecord | null>(null);
+  const [corStatus, setCorStatus] = useState("12");
+  const [corReason, setCorReason] = useState("");
+
+  // 2-step kasbon modal
+  const [loanStep, setLoanStep] = useState<0 | 1 | 2>(0);
+  const [loanNominal, setLoanNominal] = useState(Math.min(200000, sum.sisaLimit || 50000));
+  const [loanNote, setLoanNote] = useState("");
+  const [loanErr, setLoanErr] = useState<string | null>(null);
+  const [viewProof, setViewProof] = useState<LoanRequest | null>(null);
+
+  // Change password state
+  const [pwErr, setPwErr] = useState<string | null>(null);
+
+  const myAtt = data.attendance.filter((a) => a.karyawanId === emp.id).sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+  const myCors = data.corrections.filter((c) => c.karyawanId === emp.id);
+  const myLoans = data.loans.filter((l) => l.karyawanId === emp.id);
+  const canApplyLoan = sched.open && !data.settings.payrollLocked && sum.sisaLimit >= data.settings.minLoan;
+
+  return (
+    <div className="max-w-lg mx-auto space-y-4">
+      {tab === "beranda" && (
+        <>
+          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase text-slate-500">Estimasi Gaji Bersih (Des)</span>
+              <StatusBadge status={data.settings.payrollLocked ? "Aktif" : "Menunggu"} />
+            </div>
+            <div className="text-2xl font-bold tabular text-slate-900">{fmtRp(sum.gajiBersih)}</div>
+            <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-slate-100 text-xs">
+              <div><div className="text-slate-500">Hadir</div><div className="font-semibold tabular">{sum.hadir} hari</div></div>
+              <div><div className="text-slate-500">Total Jam</div><div className="font-semibold tabular">{sum.totalJam} jam</div></div>
+              <div><div className="text-slate-500">Potongan</div><div className="font-semibold tabular">{fmtRp(sum.totalPotongan)}</div></div>
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase text-slate-500">Sisa Limit Kasbon</span>
+              <StatusBadge status={sched.open ? "Aktif" : "Nonaktif"} />
+            </div>
+            <div className="text-xl font-bold tabular text-slate-900">{fmtRp(sum.sisaLimit)}</div>
+            <div className="text-xs text-slate-500">{sched.reason}</div>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button onClick={() => onChangeTab("kasbon")} className="py-2 rounded-md bg-[#0F2D52] text-white text-xs font-semibold cursor-pointer">
+                Ajukan Kasbon
+              </button>
+              <button onClick={() => setSlipEmpId(emp.id)} className="py-2 rounded-md border border-slate-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                <Printer className="w-3.5 h-3.5" /> Slip PDF
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5 text-xs">
+            <div className="font-semibold text-slate-900 pb-1">Penempatan &amp; Rekening</div>
+            <div className="flex justify-between"><span className="text-slate-500">Lokasi</span><span className="font-medium">{loc?.nama}</span></div>
+            <div className="flex justify-between"><span className="text-slate-500">Rekening</span><span className="tabular font-medium">{emp.bank} &bull; {emp.noRek}</span></div>
+            {myLoans[0] && (
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                <span className="text-slate-500">Kasbon Terakhir ({fmtRp(myLoans[0].nominal)})</span>
+                <StatusBadge status={myLoans[0].status} />
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {tab === "absen" && (
+        <div className="space-y-3 text-xs">
+          <div>
+            <h2 className="font-semibold text-sm text-slate-900">Riwayat Absensi Desember 2026</h2>
+            <p className="text-slate-500">Jika ada data keliru, ketuk Koreksi pada tanggal tersebut.</p>
+          </div>
+
+          {myCors.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
+              <div className="font-semibold text-slate-900">Status Koreksi Anda</div>
+              {myCors.map((c) => (
+                <div key={c.id} className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-medium tabular">{fmtDateId(c.tanggal)}: {c.statusLama} &rarr; {c.statusDiajukan} Jam</div>
+                    <div className={c.alasanTolak ? "text-red-700" : "text-slate-500 truncate"}>{c.alasanTolak || c.alasan}</div>
+                  </div>
+                  <StatusBadge status={c.status} />
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-2">
+            {myAtt.map((a) => (
+              <div key={a.id} className="bg-white border border-slate-200 rounded-lg p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-semibold tabular text-slate-900">{fmtDateId(a.tanggal)}</div>
+                  <div className="text-slate-500 tabular truncate">
+                    {a.durasiJam > 0 ? `${a.jamMasuk}–${a.jamPulang} • ${fmtRp(a.nominalUpah)}` : a.catatan || "Rp 0"}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <StatusBadge status={a.status} />
+                  {!data.settings.payrollLocked && (
+                    <button
+                      onClick={() => {
+                        setCorTarget(a);
+                        setCorStatus("12");
+                        setCorReason("");
+                      }}
+                      className="px-2.5 py-1 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer"
+                    >
+                      Koreksi
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tab === "slip" && (
+        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-semibold text-sm text-slate-900">Slip Gaji Desember 2026</h2>
+              <div className="text-slate-500">{loc?.nama}</div>
+            </div>
+            <StatusBadge status={data.settings.payrollLocked ? "Aktif" : "Menunggu"} />
+          </div>
+          <div className="space-y-1.5 pt-2 border-t border-slate-100">
+            <div className="flex justify-between"><span className="text-slate-500">Gaji Kotor ({sum.hadir} hr / {sum.totalJam} j)</span><span className="tabular font-medium">{fmtRp(sum.gajiKotor)}</span></div>
+            {sum.pots.map((p) => (
+              <div key={p.id} className="flex justify-between"><span className="text-slate-500">{p.jenis}</span><span className="tabular">- {fmtRp(p.nominal)}</span></div>
+            ))}
+            <div className="flex justify-between font-bold text-sm pt-2 border-t border-slate-200">
+              <span>Gaji Bersih</span><span className="tabular">{fmtRp(sum.gajiBersih)}</span>
+            </div>
+          </div>
+          <button onClick={() => setSlipEmpId(emp.id)} className="w-full py-2.5 rounded-md bg-[#0F2D52] text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+            <Printer className="w-4 h-4" /> Unduh / Cetak Slip PDF
+          </button>
+        </div>
+      )}
+
+      {tab === "kasbon" && (
+        <div className="space-y-3 text-xs">
+          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold text-sm text-slate-900">Transparansi Limit Kasbon</h2>
+              <StatusBadge status={sched.open ? "Aktif" : "Nonaktif"} />
+            </div>
+            <div className="space-y-1">
+              <div className="flex justify-between"><span className="text-slate-500">Gaji Berjalan Bulan Ini</span><span className="tabular">{fmtRp(sum.gajiKotor)}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Plafon ({data.settings.limitPercent}%)</span><span className="tabular">{fmtRp(sum.maxCap)}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Kasbon Aktif Bulan Ini</span><span className="tabular">- {fmtRp(sum.totalKasbonAktif)}</span></div>
+              <div className="flex justify-between font-bold text-sm pt-1.5 border-t border-slate-100">
+                <span>Sisa Limit Tersedia</span><span className="tabular">{fmtRp(sum.sisaLimit)}</span>
+              </div>
+            </div>
+            {!sched.open ? (
+              <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-700">{sched.reason}</div>
+            ) : data.settings.payrollLocked ? (
+              <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-700">Periode payroll bulan ini sudah dikunci.</div>
+            ) : (
+              <button
+                disabled={!canApplyLoan}
+                onClick={() => {
+                  setLoanErr(null);
+                  setLoanNominal(Math.min(200000, sum.sisaLimit));
+                  setLoanNote("");
+                  setLoanStep(1);
+                }}
+                className="w-full py-2.5 rounded-md bg-[#0F2D52] text-white font-semibold disabled:opacity-45 cursor-pointer"
+              >
+                {canApplyLoan ? "Ajukan Kasbon Baru" : "Sisa Limit Belum Mencukupi"}
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="font-semibold uppercase text-slate-500">Riwayat Pengajuan ({myLoans.length})</div>
+            {myLoans.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-lg p-5 text-center text-slate-500">Belum ada pengajuan kasbon.</div>
+            ) : (
+              myLoans.map((l) => (
+                <div key={l.id} className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="text-sm font-bold tabular text-slate-900">{fmtRp(l.nominal)}</div>
+                      <div className="text-slate-500 tabular">{l.kode} &bull; {fmtDateId(l.tanggal)}</div>
+                    </div>
+                    <StatusBadge status={l.status} />
+                  </div>
+                  <div className="text-slate-500 tabular">Rekening: {l.bank} &bull; {l.noRek}</div>
+                  {l.alasanTolak && <div className="text-red-700">Alasan: {l.alasanTolak}</div>}
+                  <div className="flex gap-2 pt-1">
+                    {l.buktiTransfer && (
+                      <button onClick={() => setViewProof(l)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 font-medium cursor-pointer">
+                        <FileText className="w-3.5 h-3.5" /> Bukti Transfer
+                      </button>
+                    )}
+                    {l.status === "Menunggu" && (
+                      <button onClick={() => cancelLoan(l.id)} className="px-2.5 py-1.5 rounded-md border border-red-200 text-red-700 font-medium cursor-pointer">
+                        Batalkan
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === "profil" && (
+        <div className="space-y-3 text-xs">
+          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
+            <h2 className="font-semibold text-sm text-slate-900 pb-1.5 border-b border-slate-100">Profil Karyawan</h2>
+            <div className="flex justify-between py-0.5"><span className="text-slate-500">Nama</span><strong>{emp.nama}</strong></div>
+            <div className="flex justify-between py-0.5"><span className="text-slate-500">NIK</span><span className="tabular">{emp.nik}</span></div>
+            <div className="flex justify-between py-0.5"><span className="text-slate-500">Lokasi</span><span>{loc?.nama}</span></div>
+            <div className="flex justify-between py-0.5"><span className="text-slate-500">No HP</span><span className="tabular">{emp.noHp}</span></div>
+            <div className="flex justify-between py-0.5"><span className="text-slate-500">Rekening</span><span className="tabular font-medium">{emp.bank} &bull; {emp.noRek}</span></div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPwErr(null);
+              const fd = new FormData(e.currentTarget);
+              const res = changeEmployeePassword(emp.id, String(fd.get("oldPw")), String(fd.get("newPw")));
+              if (!res.ok) setPwErr(res.error || "Gagal");
+              else e.currentTarget.reset();
+            }}
+            className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5"
+          >
+            <h3 className="font-semibold text-sm text-slate-900">Ubah Password</h3>
+            {pwErr && <div className="p-2 rounded bg-red-50 border border-red-200 text-red-700">{pwErr}</div>}
+            <input name="oldPw" type="password" required placeholder="Password saat ini" className="w-full px-3 py-2 rounded-md border border-slate-300" />
+            <input name="newPw" type="password" required minLength={5} placeholder="Password baru (min. 5 karakter)" className="w-full px-3 py-2 rounded-md border border-slate-300" />
+            <button type="submit" className="w-full py-2 rounded-md bg-[#0F2D52] text-white font-semibold cursor-pointer">Simpan Password</button>
+          </form>
+
+          <button onClick={logout} className="w-full py-2.5 rounded-md border border-red-200 bg-white text-red-700 font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+            <LogOut className="w-4 h-4" /> Keluar dari Akun
+          </button>
+        </div>
+      )}
+
+      {/* Attendance Correction Modal */}
+      {corTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setCorTarget(null)}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!corReason.trim()) return;
+              submitCorrection(emp.id, corTarget.lokasiId, corTarget.tanggal, corTarget.status, corStatus, corReason);
+              setCorTarget(null);
+            }}
+            className="bg-white border border-slate-200 rounded-lg w-full max-w-sm p-4 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold text-sm">Ajukan Koreksi Absensi</h3>
+              <button type="button" onClick={() => setCorTarget(null)} className="p-1 rounded border border-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="flex justify-between"><span className="text-slate-500">Tanggal</span><strong className="tabular">{fmtDateId(corTarget.tanggal)}</strong></div>
+            <div>
+              <label className="block font-medium mb-1">Status Seharusnya</label>
+              <select value={corStatus} onChange={(e) => setCorStatus(e.target.value)} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
+                {["12", "11", "10", "9", "8", "7", "6", "Izin", "Sakit"].map((o) => <option key={o} value={o}>{Number.isInteger(Number(o)) ? `${o} Jam` : o}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Alasan*</label>
+              <textarea required rows={3} value={corReason} onChange={(e) => setCorReason(e.target.value)} placeholder="Jelaskan kehadiran Anda pada tanggal tersebut..." className="w-full p-2.5 rounded border border-slate-300" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setCorTarget(null)} className="px-3 py-1.5 rounded border border-slate-200 cursor-pointer">Batal</button>
+              <button type="submit" className="px-4 py-1.5 rounded bg-[#0F2D52] text-white font-medium cursor-pointer">Kirim ke Korlap</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 2-Step Kasbon Modal */}
+      {loanStep > 0 && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setLoanStep(0)}>
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-sm p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold text-sm">{loanStep === 1 ? "Ajukan Kasbon (1/2)" : "Konfirmasi Rincian (2/2)"}</h3>
+              <button onClick={() => setLoanStep(0)} className="p-1 rounded border border-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            {loanErr && <div className="p-2 rounded bg-red-50 border border-red-200 text-red-700">{loanErr}</div>}
+
+            {loanStep === 1 ? (
+              <div className="space-y-3">
+                <div className="p-2.5 rounded bg-slate-50 border border-slate-200 space-y-1">
+                  <div className="flex justify-between"><span className="text-slate-500">Rekening</span><span className="tabular font-medium">{emp.bank} &bull; {emp.noRek}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Sisa Limit</span><strong className="tabular">{fmtRp(sum.sisaLimit)}</strong></div>
+                </div>
+                <div>
+                  <label className="block font-medium mb-1">Nominal Pinjaman (Rp)*</label>
+                  <input type="number" min={data.settings.minLoan} max={sum.sisaLimit} step={data.settings.loanStep} value={loanNominal} onChange={(e) => setLoanNominal(Number(e.target.value))} className="w-full px-3 py-2 rounded border border-slate-300 tabular text-sm font-bold" />
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {[100000, 200000, 300000, sum.sisaLimit]
+                      .filter((v, i, arr) => v >= data.settings.minLoan && v <= sum.sisaLimit && arr.indexOf(v) === i)
+                      .map((v) => (
+                        <button key={v} type="button" onClick={() => setLoanNominal(v)} className="px-2 py-1 rounded border border-slate-200 tabular hover:bg-slate-50 cursor-pointer">
+                          {fmtRp(v)}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-medium mb-1">Keperluan (Opsional)</label>
+                  <input type="text" value={loanNote} onChange={(e) => setLoanNote(e.target.value)} placeholder="Kebutuhan mendesak..." className="w-full px-2.5 py-2 rounded border border-slate-300" />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button onClick={() => setLoanStep(0)} className="px-3 py-1.5 rounded border border-slate-200 cursor-pointer">Batal</button>
+                  <button
+                    onClick={() => {
+                      if (loanNominal < data.settings.minLoan || loanNominal > sum.sisaLimit) {
+                        setLoanErr(`Nominal harus antara ${fmtRp(data.settings.minLoan)} dan ${fmtRp(sum.sisaLimit)}.`);
+                        return;
+                      }
+                      setLoanErr(null);
+                      setLoanStep(2);
+                    }}
+                    className="px-4 py-1.5 rounded bg-[#0F2D52] text-white font-medium cursor-pointer"
+                  >
+                    Lihat Rincian &rarr;
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="p-3 rounded border border-slate-200 space-y-1.5">
+                  <div className="flex justify-between"><span className="text-slate-500">Nominal</span><span className="tabular font-medium">{fmtRp(loanNominal)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Biaya Admin</span><span className="tabular">{fmtRp(data.settings.flatAdminFee)}</span></div>
+                  <div className="flex justify-between font-bold text-sm pt-1.5 border-t border-slate-100"><span>Diterima Bersih</span><span className="tabular">{fmtRp(Math.max(0, loanNominal - data.settings.flatAdminFee))}</span></div>
+                  <div className="flex justify-between pt-1"><span className="text-slate-500">Tujuan</span><span className="tabular">{emp.bank} &bull; {emp.noRek}</span></div>
+                </div>
+                <p className="text-slate-500 bg-slate-50 p-2.5 rounded">Dengan mengirim, Anda menyetujui pemotongan lunas 1x sebesar <strong>{fmtRp(loanNominal)}</strong> di slip gaji Desember 2026 bila dicairkan.</p>
+                <div className="flex justify-end gap-2">
+                  <button onClick={() => setLoanStep(1)} className="px-3 py-1.5 rounded border border-slate-200 cursor-pointer">Kembali</button>
+                  <button
+                    onClick={() => {
+                      const res = createLoan(emp.id, loanNominal, loanNote, false);
+                      if (!res.ok) { setLoanErr(res.error || "Gagal"); setLoanStep(1); }
+                      else setLoanStep(0);
+                    }}
+                    className="px-4 py-1.5 rounded bg-[#0F2D52] text-white font-medium cursor-pointer"
+                  >
+                    Kirim Pengajuan
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {viewProof && <ProofModal loan={viewProof} empName={emp.nama} onClose={() => setViewProof(null)} />}
+    </div>
+  );
+}
