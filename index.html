@@ -304,7 +304,9 @@
       alert: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
       building: '<rect x="4" y="2" width="16" height="20" rx="2"/><line x1="9" y1="6" x2="9" y2="6.01"/><line x1="15" y1="6" x2="15" y2="6.01"/><line x1="9" y1="10" x2="9" y2="10.01"/><line x1="15" y1="10" x2="15" y2="10.01"/><line x1="9" y1="14" x2="9" y2="14.01"/><line x1="15" y1="14" x2="15" y2="14.01"/><path d="M9 22v-4h6v4"/>',
       chevronRight: '<polyline points="9 18 15 12 9 6"/>',
-      smartphone: '<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>'
+      smartphone: '<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>',
+      monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>',
+      more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>'
     };
 
     function icon(name, size = 16, cls = '') {
@@ -314,7 +316,7 @@
     // =========================================================================
     // INITIAL SEED DATA (100% Fictitious Demo Data — Period: 2026-12)
     // =========================================================================
-    const STORAGE_KEY = 'pps_ledger_prototype_v1';
+    const STORAGE_KEY = 'pps_ledger_prototype_v2';
     const CURRENT_PERIOD = '2026-12';
     const TODAY_DATE = '2026-12-16'; // Wednesday, Dec 16, 2026
 
@@ -513,6 +515,7 @@
 
       return {
         role: 'super_admin', // 'super_admin' | 'korlap' | 'finance' | 'employee'
+        viewportMode: 'mobile', // 'mobile' | 'desktop' (auto-mobile on narrow screens)
         korlapLokasiId: 'loc-1', // Asep Supriatna scoped to DC JNT KATAPANG
         activeEmployeeId: 'emp-1', // Budi Santoso
         activePage: 'overview',
@@ -528,6 +531,7 @@
         },
         empPage: 'beranda', // mobile portal tab
         mobileMenuOpen: false,
+        mobileMoreOpen: false,
         locations,
         banks,
         employees,
@@ -547,6 +551,7 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           parsed.filters = Object.assign({}, seed.filters, parsed.filters || {});
+          if (!parsed.viewportMode) parsed.viewportMode = 'mobile';
           return parsed;
         }
       } catch (e) {}
@@ -554,6 +559,24 @@
     }
 
     let state = loadState();
+
+    function isMobileView() {
+      if (state.role === 'employee') return true;
+      if (state.viewportMode === 'mobile') return true;
+      if (typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth < 768) {
+        return true;
+      }
+      return false;
+    }
+
+    function setViewportMode(mode) {
+      state.viewportMode = mode;
+      state.mobileMenuOpen = false;
+      state.mobileMoreOpen = false;
+      saveState();
+      render();
+      showToast(mode === 'mobile' ? 'Tampilan HP (Mobile) aktif untuk semua peran.' : 'Tampilan Desktop aktif.');
+    }
 
     function saveState() {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
@@ -804,9 +827,11 @@
       showToast(`Beralih ke tampilan ${ROLE_META[newRole].label}`);
     }
 
-    function goPage(page) {
+    function goPage(page, subTabGroup, subTabVal) {
       state.activePage = page;
+      if (subTabGroup && subTabVal) state.subTabs[subTabGroup] = subTabVal;
       state.mobileMenuOpen = false;
+      state.mobileMoreOpen = false;
       saveState();
       render();
     }
@@ -818,34 +843,41 @@
     }
 
     // =========================================================================
-    // DEMO ROLE SWITCHER STRIP (Top-most utility bar)
+    // DEMO ROLE & VIEWPORT SWITCHER STRIP (Top-most utility bar)
     // =========================================================================
     function renderDemoBar() {
       const roles = [
         { id: 'super_admin', label: 'Super Admin' },
         { id: 'korlap', label: 'Korlap / HR' },
         { id: 'finance', label: 'Admin Keuangan' },
-        { id: 'employee', label: 'Karyawan (HP)' }
+        { id: 'employee', label: 'Karyawan' }
       ];
+      const mob = isMobileView();
       return `
         <div class="ul-topbar no-print px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-semibold tracking-wide uppercase ul-muted">Mode Prototipe</span>
-            <span class="ul-muted hidden sm:inline">|</span>
+            <span class="font-semibold tracking-wide uppercase ul-muted">Peran</span>
             <div class="flex flex-wrap items-center gap-1">
               ${roles.map(r => `
                 <button onclick="switchRole('${r.id}')" class="px-2.5 py-1 rounded text-xs font-medium cursor-pointer border transition ${
-                  state.role === r.id
-                    ? 'ul-btn-primary'
-                    : 'ul-btn'
+                  state.role === r.id ? 'ul-btn-primary' : 'ul-btn'
                 }">${r.label}</button>
               `).join('')}
             </div>
           </div>
-          <div class="flex items-center gap-2">
-            <span class="ul-muted hidden md:inline">Periode Aktif: <strong class="tabular text-[var(--foreground,#0F172A)]">Desember 2026</strong></span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${state.role !== 'employee' ? `
+              <div class="inline-flex rounded-md border ul-border overflow-hidden">
+                <button onclick="setViewportMode('mobile')" class="px-2.5 py-1 text-xs font-medium cursor-pointer border-0 flex items-center gap-1 ${mob ? 'ul-btn-primary' : 'bg-transparent ul-muted'}">
+                  ${icon('smartphone', 13)} <span>HP</span>
+                </button>
+                <button onclick="setViewportMode('desktop')" class="px-2.5 py-1 text-xs font-medium cursor-pointer border-0 flex items-center gap-1 ${!mob ? 'ul-btn-primary' : 'bg-transparent ul-muted'}">
+                  ${icon('monitor', 13)} <span>Desktop</span>
+                </button>
+              </div>
+            ` : `<span class="ul-badge ul-badge-neutral">${icon('smartphone', 12)} Mobile-First</span>`}
             <button onclick="resetDemoData()" class="ul-btn ul-btn-sm" title="Kembalikan data awal">
-              ${icon('refresh', 13)} <span>Reset Demo</span>
+              ${icon('refresh', 13)} <span class="hidden sm:inline">Reset</span>
             </button>
           </div>
         </div>
@@ -853,8 +885,120 @@
     }
 
     // =========================================================================
-    // ADMIN / OPERATIONAL WORKSPACE SHELL
+    // ADMIN / OPERATIONAL WORKSPACE SHELL (MOBILE + DESKTOP FOR ALL ROLES)
     // =========================================================================
+    function getMobileBottomTabsForRole(role) {
+      const pendingLoans = state.loans.filter(l => l.status === 'Menunggu' || l.status === 'Diproses').length;
+      const pendingCor = state.corrections.filter(c => c.status === 'Menunggu' && (role !== 'korlap' || c.lokasiId === state.korlapLokasiId)).length;
+
+      if (role === 'korlap') {
+        return [
+          { id: 'overview', label: 'Beranda', ic: 'layout', active: state.activePage === 'overview', action: "goPage('overview')" },
+          { id: 'employees', label: 'Karyawan', ic: 'users', active: state.activePage === 'employees', action: "goPage('employees')" },
+          { id: 'absen_in', label: 'Absen', ic: 'calendar', active: state.activePage === 'absensi' && state.subTabs.absensi === 'input', action: "goPage('absensi','absensi','input')" },
+          { id: 'absen_kor', label: 'Koreksi', ic: 'check', badge: pendingCor, active: state.activePage === 'absensi' && state.subTabs.absensi === 'koreksi', action: "goPage('absensi','absensi','koreksi')" },
+          { id: 'absen_lap', label: 'Laporan', ic: 'file', active: state.activePage === 'absensi' && state.subTabs.absensi === 'laporan', action: "goPage('absensi','absensi','laporan')" }
+        ];
+      }
+      if (role === 'finance') {
+        return [
+          { id: 'overview', label: 'Beranda', ic: 'layout', active: state.activePage === 'overview', action: "goPage('overview')" },
+          { id: 'koperasi', label: 'Kasbon', ic: 'wallet', badge: pendingLoans, active: state.activePage === 'koperasi', action: "goPage('koperasi')" },
+          { id: 'payroll', label: 'Payroll', ic: 'receipt', active: state.activePage === 'payroll' && state.subTabs.payroll === 'rekap', action: "goPage('payroll','payroll','rekap')" },
+          { id: 'potongan', label: 'Potongan', ic: 'sliders', active: state.activePage === 'payroll' && state.subTabs.payroll === 'potongan', action: "goPage('payroll','payroll','potongan')" },
+          { id: 'audit', label: 'Log', ic: 'shield', active: state.activePage === 'audit', action: "goPage('audit')" }
+        ];
+      }
+      // Super Admin (5 tabs: Dashboard, Karyawan, Absensi, Kasbon, Lainnya)
+      const isMoreActive = ['payroll', 'settings', 'audit'].includes(state.activePage) || state.mobileMoreOpen;
+      return [
+        { id: 'overview', label: 'Beranda', ic: 'layout', active: state.activePage === 'overview', action: "goPage('overview')" },
+        { id: 'employees', label: 'Karyawan', ic: 'users', active: state.activePage === 'employees', action: "goPage('employees')" },
+        { id: 'absensi', label: 'Absensi', ic: 'calendar', badge: pendingCor, active: state.activePage === 'absensi', action: "goPage('absensi')" },
+        { id: 'koperasi', label: 'Kasbon', ic: 'wallet', badge: pendingLoans, active: state.activePage === 'koperasi', action: "goPage('koperasi')" },
+        { id: 'more', label: 'Lainnya', ic: 'more', active: isMoreActive, action: "state.mobileMoreOpen=!state.mobileMoreOpen;render();" }
+      ];
+    }
+
+    function renderAdminMobileWorkspace(content, pageTitles, meta) {
+      const tabs = getMobileBottomTabsForRole(state.role);
+      return `
+        <div class="flex flex-col ul-surface" style="min-height: 760px;">
+          ${renderDemoBar()}
+          <div class="flex-1 flex flex-col items-center sm:py-4 sm:px-3">
+            <div class="w-full sm:max-w-[430px] ul-card sm:rounded-xl rounded-none overflow-hidden flex flex-col relative" style="min-height: 700px;">
+              <!-- Mobile App Header -->
+              <header class="px-4 py-3 border-b ul-border flex items-center justify-between gap-2 sticky top-0 z-20" style="background: var(--primary,#0F2D52); color: var(--primary-foreground,#FFFFFF);">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-8 h-8 rounded-md flex items-center justify-center font-bold text-xs shrink-0" style="background: rgba(255,255,255,0.16);">PPS</div>
+                  <div class="min-w-0">
+                    <div class="font-semibold text-sm leading-tight truncate">${pageTitles[state.activePage] || ''}</div>
+                    <div class="text-[11px] opacity-85 truncate">${esc(meta.label)} &bull; ${esc(meta.scope)}</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-medium" style="background: ${state.settings.payrollLocked ? 'rgba(239,68,68,0.28)' : 'rgba(34,197,94,0.24)'};">
+                    ${state.settings.payrollLocked ? 'Terkunci' : 'Des 26'}
+                  </span>
+                </div>
+              </header>
+
+              <!-- Mobile Scrollable Body -->
+              <main class="flex-1 p-3.5 space-y-3.5 overflow-y-auto ul-surface min-w-0">
+                ${content}
+              </main>
+
+              <!-- Super Admin "Lainnya" Bottom Sheet -->
+              ${state.mobileMoreOpen && state.role === 'super_admin' ? `
+                <div class="absolute inset-0 z-30 flex flex-col justify-end" style="background: rgba(15,23,42,0.45);" onclick="if(event.target===this){state.mobileMoreOpen=false;render();}">
+                  <div class="ul-card rounded-b-none rounded-t-xl p-4 space-y-2">
+                    <div class="flex items-center justify-between pb-2 border-b ul-border">
+                      <span class="font-semibold text-sm">Menu Lainnya (Super Admin)</span>
+                      <button onclick="state.mobileMoreOpen=false;render();" class="ul-btn ul-btn-sm">${icon('x', 14)}</button>
+                    </div>
+                    <button onclick="goPage('payroll','payroll','rekap')" class="ul-nav-item ${state.activePage === 'payroll' && state.subTabs.payroll === 'rekap' ? 'active' : ''}">
+                      ${icon('receipt', 16)} <span class="flex-1">Rekap Payroll &amp; Slip PDF</span> ${icon('chevronRight', 14)}
+                    </button>
+                    <button onclick="goPage('payroll','payroll','potongan')" class="ul-nav-item ${state.activePage === 'payroll' && state.subTabs.payroll === 'potongan' ? 'active' : ''}">
+                      ${icon('wallet', 16)} <span class="flex-1">Potongan Gaji (Massal &amp; Koreksi)</span> ${icon('chevronRight', 14)}
+                    </button>
+                    <button onclick="goPage('settings')" class="ul-nav-item ${state.activePage === 'settings' ? 'active' : ''}">
+                      ${icon('settings', 16)} <span class="flex-1">Pengaturan Jadwal, Tarif &amp; Bank</span> ${icon('chevronRight', 14)}
+                    </button>
+                    <button onclick="goPage('audit')" class="ul-nav-item ${state.activePage === 'audit' ? 'active' : ''}">
+                      ${icon('shield', 16)} <span class="flex-1">Audit Log Aktivitas</span> ${icon('chevronRight', 14)}
+                    </button>
+                    <div class="pt-2 border-t ul-border text-xs ul-muted flex items-center justify-between">
+                      <span>Masuk sebagai <strong>${esc(meta.user)}</strong></span>
+                      <button onclick="setViewportMode('desktop')" class="ul-btn ul-btn-sm">${icon('monitor', 13)} Desktop</button>
+                    </div>
+                  </div>
+                </div>
+              ` : ''}
+
+              <!-- Mobile Bottom Tab Bar -->
+              <nav class="border-t ul-border grid grid-cols-5 bg-[var(--card,#FFFFFF)] sticky bottom-0 z-20">
+                ${tabs.map(t => `
+                  <button onclick="${t.action}" class="relative py-2.5 flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer border-0 bg-transparent ${
+                    t.active ? 'text-[var(--foreground,#0F2D52)] font-semibold' : 'ul-muted'
+                  }" style="${t.active ? 'border-top: 2px solid var(--primary,#0F2D52);' : 'border-top: 2px solid transparent;'}">
+                    <span class="relative">
+                      ${icon(t.ic === 'sliders' ? 'file' : t.ic, 17)}
+                      ${t.badge ? `<span class="absolute -top-1.5 -right-2.5 px-1 rounded-full text-[10px] font-bold tabular" style="background:#D97706;color:#FFFFFF;line-height:14px;">${t.badge}</span>` : ''}
+                    </span>
+                    <span class="truncate max-w-full px-0.5">${t.label}</span>
+                  </button>
+                `).join('')}
+              </nav>
+            </div>
+            <div class="hidden sm:block mt-2.5 text-xs ul-muted text-center max-w-[430px]">
+              Pratinjau HP untuk <strong>${esc(meta.label)}</strong>. Gunakan saklar <strong>HP / Desktop</strong> di atas untuk membandingkan tampilan layar besar.
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     function renderAdminWorkspace() {
       const navItems = getNavItemsForRole(state.role);
       const meta = ROLE_META[state.role];
@@ -876,6 +1020,10 @@
       else if (state.activePage === 'payroll') content = renderPayrollPage();
       else if (state.activePage === 'settings') content = renderSettingsPage();
       else if (state.activePage === 'audit') content = renderAuditPage();
+
+      if (isMobileView()) {
+        return renderAdminMobileWorkspace(content, pageTitles, meta);
+      }
 
       const sidebarContent = `
         <div class="p-4 border-b ul-border">
@@ -934,8 +1082,8 @@
                   ${state.settings.payrollLocked
                     ? `<span class="ul-badge ul-badge-danger">${icon('lock', 12)} Periode Terkunci</span>`
                     : `<span class="ul-badge ul-badge-success">${icon('unlock', 12)} Periode Terbuka</span>`}
-                  <button onclick="switchRole('employee')" class="ul-btn ul-btn-sm">
-                    ${icon('smartphone', 14)} <span class="hidden sm:inline">Pratinjau HP Karyawan</span>
+                  <button onclick="setViewportMode('mobile')" class="ul-btn ul-btn-sm">
+                    ${icon('smartphone', 14)} <span class="hidden sm:inline">Pratinjau HP</span>
                   </button>
                 </div>
               </header>
@@ -1109,111 +1257,115 @@
       const maxLocGross = Math.max(1, ...locRows.map(r => r.gross));
 
       const activeLocName = activeLocId ? getLoc(activeLocId).nama : 'Semua Lokasi';
+      const mob = isMobileView();
 
       return `
         <!-- Interactive Dashboard Filter & Cross-Filter Bar -->
-        <div class="ul-card p-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-          <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-            <span class="font-semibold uppercase tracking-wide ul-muted mr-1">Filter Lokasi:</span>
+        <div class="ul-card p-2.5 sm:p-3 flex ${mob ? 'flex-col gap-2' : 'flex-wrap items-center justify-between gap-2.5'} text-xs">
+          <div class="flex items-center gap-1.5 ${mob ? 'overflow-x-auto pb-0.5' : 'flex-wrap min-w-0'}">
+            <span class="font-semibold uppercase tracking-wide ul-muted mr-1 shrink-0">Lokasi:</span>
             ${state.role !== 'korlap' ? `
-              <button onclick="toggleDashLocation('')" class="ul-btn ul-btn-sm ${!activeLocId ? 'ul-btn-primary' : ''}">Semua (${scopedLocs.length})</button>
+              <button onclick="toggleDashLocation('')" class="ul-btn ul-btn-sm shrink-0 ${!activeLocId ? 'ul-btn-primary' : ''}">Semua (${scopedLocs.length})</button>
             ` : ''}
             ${scopedLocs.filter(l => state.employees.some(e => e.lokasiId === l.id)).map(l => `
-              <button onclick="toggleDashLocation('${l.id}')" class="ul-btn ul-btn-sm ${activeLocId === l.id ? 'ul-btn-primary' : ''}" ${state.role === 'korlap' ? 'disabled' : ''}>
+              <button onclick="toggleDashLocation('${l.id}')" class="ul-btn ul-btn-sm shrink-0 ${activeLocId === l.id ? 'ul-btn-primary' : ''}" ${state.role === 'korlap' ? 'disabled' : ''}>
                 ${esc(l.nama)}
               </button>
             `).join('')}
           </div>
-          <div class="flex items-center gap-1.5">
-            <button onclick="setDashRange('7d')" class="ul-btn ul-btn-sm ${f.dashRange === '7d' ? 'ul-btn-primary' : ''}">7 Hari</button>
-            <button onclick="setDashRange('16d')" class="ul-btn ul-btn-sm ${f.dashRange !== '7d' ? 'ul-btn-primary' : ''}">Des 1–16</button>
+          <div class="flex items-center ${mob ? 'justify-between' : 'gap-1.5'}">
+            ${mob ? `<span class="ul-muted">Rentang Grafik</span>` : ''}
+            <div class="flex items-center gap-1.5">
+              <button onclick="setDashRange('7d')" class="ul-btn ul-btn-sm ${f.dashRange === '7d' ? 'ul-btn-primary' : ''}">7 Hari</button>
+              <button onclick="setDashRange('16d')" class="ul-btn ul-btn-sm ${f.dashRange !== '7d' ? 'ul-btn-primary' : ''}">Des 1–16</button>
+            </div>
           </div>
         </div>
 
         <!-- 4 Clickable KPI Cards -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-          <button onclick="goPage('employees')" class="ul-kpi-card">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium uppercase tracking-wide ul-muted">Karyawan (${esc(activeLocName)})</span>
-              <span class="ul-muted">${icon('users', 15)}</span>
+        <div class="grid ${mob ? 'grid-cols-2 gap-2.5' : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3'}">
+          <button onclick="goPage('employees')" class="ul-kpi-card ${mob ? 'p-3' : ''}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-medium uppercase tracking-wide ul-muted truncate">Karyawan</span>
+              <span class="ul-muted">${icon('users', 14)}</span>
             </div>
-            <div class="mt-1.5 text-2xl font-semibold tabular">${emps.length}</div>
-            <div class="mt-1 text-xs ul-muted tabular">${aktif} Aktif &bull; ${cuti} Cuti &bull; ${nonaktif} Resign</div>
+            <div class="mt-1 ${mob ? 'text-xl' : 'text-2xl'} font-semibold tabular">${emps.length}</div>
+            <div class="mt-0.5 text-[11px] ul-muted tabular truncate">${aktif} Aktif &bull; ${cuti} Cuti</div>
           </button>
 
-          <button onclick="openAbsenForDay('${TODAY_DATE}', '${activeLocId || scopedLocs[0]?.id || 'loc-1'}')" class="ul-kpi-card">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium uppercase tracking-wide ul-muted">Kehadiran 16 Des</span>
-              <span class="text-xs font-semibold tabular">${hadirPct}%</span>
+          <button onclick="openAbsenForDay('${TODAY_DATE}', '${activeLocId || scopedLocs[0]?.id || 'loc-1'}')" class="ul-kpi-card ${mob ? 'p-3' : ''}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-medium uppercase tracking-wide ul-muted truncate">Hadir 16 Des</span>
+              <span class="text-[11px] font-semibold tabular">${hadirPct}%</span>
             </div>
-            <div class="mt-1.5 text-2xl font-semibold tabular">${todayInfo.hadir} <span class="text-sm font-normal ul-muted">/ ${aktif}</span></div>
-            <div class="ul-progress-track mt-2"><div class="ul-progress-fill" style="width:${hadirPct}%; background: var(--primary,#0F2D52);"></div></div>
+            <div class="mt-1 ${mob ? 'text-xl' : 'text-2xl'} font-semibold tabular">${todayInfo.hadir} <span class="text-xs font-normal ul-muted">/ ${aktif}</span></div>
+            <div class="ul-progress-track mt-1.5"><div class="ul-progress-fill" style="width:${hadirPct}%; background: var(--primary,#0F2D52);"></div></div>
           </button>
 
-          <button onclick="${state.role !== 'korlap' ? "goPage('payroll')" : "goPage('absensi')"}" class="ul-kpi-card">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium uppercase tracking-wide ul-muted">Estimasi Gaji Bersih</span>
-              <span class="ul-muted">${icon('receipt', 15)}</span>
+          <button onclick="${state.role !== 'korlap' ? "goPage('payroll')" : "goPage('absensi')"}" class="ul-kpi-card ${mob ? 'p-3' : ''}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-medium uppercase tracking-wide ul-muted truncate">Gaji Bersih</span>
+              <span class="ul-muted">${icon('receipt', 14)}</span>
             </div>
-            <div class="mt-1.5 text-2xl font-semibold tabular">${fmtRp(totalGajiBersih)}</div>
-            <div class="mt-1 text-xs ul-muted tabular">Kotor ${fmtRp(totalGajiKotor)} &bull; Pot. ${potRatio}%</div>
+            <div class="mt-1 ${mob ? 'text-base' : 'text-2xl'} font-semibold tabular truncate">${fmtRp(totalGajiBersih)}</div>
+            <div class="mt-0.5 text-[11px] ul-muted tabular truncate">Pot. ${potRatio}% dari kotor</div>
           </button>
 
-          <button onclick="${state.role !== 'korlap' ? "goPage('koperasi')" : "state.subTabs.absensi='koreksi';goPage('absensi')"}" class="ul-kpi-card">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium uppercase tracking-wide ul-muted">${state.role === 'korlap' ? 'Koreksi Menunggu' : 'Kasbon Dicairkan'}</span>
-              <span class="ul-muted">${icon(state.role === 'korlap' ? 'calendar' : 'wallet', 15)}</span>
+          <button onclick="${state.role !== 'korlap' ? "goPage('koperasi')" : "goPage('absensi','absensi','koreksi')"}" class="ul-kpi-card ${mob ? 'p-3' : ''}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[11px] font-medium uppercase tracking-wide ul-muted truncate">${state.role === 'korlap' ? 'Koreksi' : 'Kasbon Cair'}</span>
+              <span class="ul-muted">${icon(state.role === 'korlap' ? 'calendar' : 'wallet', 14)}</span>
             </div>
-            <div class="mt-1.5 text-2xl font-semibold tabular">${state.role === 'korlap' ? pendingCor.length + ' ajuan' : fmtRp(totalKasbonCair)}</div>
-            <div class="mt-1 text-xs ul-muted tabular">${state.role === 'korlap' ? 'Klik untuk tinjau koreksi absensi' : `Antrean aktif: ${fmtRp(pendingLoanTotal)}`}</div>
+            <div class="mt-1 ${mob ? 'text-base' : 'text-2xl'} font-semibold tabular truncate">${state.role === 'korlap' ? pendingCor.length + ' ajuan' : fmtRp(totalKasbonCair)}</div>
+            <div class="mt-0.5 text-[11px] ul-muted tabular truncate">${state.role === 'korlap' ? 'Menunggu tinjauan' : `Antrean ${fmtRp(pendingLoanTotal)}`}</div>
           </button>
         </div>
 
         <!-- Row 2: Interactive Daily Trend Chart + Payroll/Kasbon Composition -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div class="ul-card lg:col-span-2 p-4 space-y-3 min-w-0">
+        <div class="grid ${mob ? 'grid-cols-1 gap-3' : 'grid-cols-1 lg:grid-cols-3 gap-4'}">
+          <div class="ul-card ${mob ? 'p-3.5' : 'lg:col-span-2 p-4'} space-y-3 min-w-0">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div class="font-semibold text-sm">Tren Harian ${isUpahMetric ? 'Beban Upah (Rp)' : 'Kehadiran Karyawan (Orang)'}</div>
-                <div class="text-xs ul-muted">Klik batang tanggal mana pun untuk inspeksi rincian harian &amp; buka input absen</div>
+              <div class="min-w-0">
+                <div class="font-semibold text-sm">Tren ${isUpahMetric ? 'Upah Harian' : 'Kehadiran Harian'}</div>
+                <div class="text-xs ul-muted">Ketuk batang tanggal untuk rincian</div>
               </div>
               <div class="flex items-center gap-1">
-                <button onclick="setDashMetric('hadir')" class="ul-btn ul-btn-sm ${!isUpahMetric ? 'ul-btn-primary' : ''}">Hadir (Org)</button>
-                <button onclick="setDashMetric('upah')" class="ul-btn ul-btn-sm ${isUpahMetric ? 'ul-btn-primary' : ''}">Upah (Rp)</button>
+                <button onclick="setDashMetric('hadir')" class="ul-btn ul-btn-sm ${!isUpahMetric ? 'ul-btn-primary' : ''}">Hadir</button>
+                <button onclick="setDashMetric('upah')" class="ul-btn ul-btn-sm ${isUpahMetric ? 'ul-btn-primary' : ''}">Upah</button>
               </div>
             </div>
 
             <div class="w-full overflow-x-auto">
-              <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full min-w-[460px] h-auto" role="img" aria-label="Grafik tren kehadiran dan upah harian">
+              <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full ${mob ? 'min-w-[330px]' : 'min-w-[460px]'} h-auto" role="img" aria-label="Grafik tren kehadiran dan upah harian">
                 ${yTicks}
                 ${barsSvg}
               </svg>
             </div>
 
             <!-- Selected Day Inspector Strip -->
-            <div class="p-3 rounded-md ul-subtle-bg border ul-border flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <div><span class="ul-muted">Tanggal Terpilih:</span> <strong class="tabular">${fmtDateId(selectedDayInfo.dStr)}</strong></div>
+            <div class="p-2.5 sm:p-3 rounded-md ul-subtle-bg border ul-border flex ${mob ? 'flex-col gap-2' : 'flex-wrap items-center justify-between gap-3'} text-xs">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <div><span class="ul-muted">Tgl:</span> <strong class="tabular">${fmtDateId(selectedDayInfo.dStr)}</strong></div>
                 <div><span class="ul-muted">Hadir:</span> <strong class="tabular">${selectedDayInfo.hadir} org</strong></div>
                 <div><span class="ul-muted">Libur:</span> <strong class="tabular">${selectedDayInfo.libur}</strong></div>
-                <div><span class="ul-muted">Izin/Sakit/Alpa:</span> <strong class="tabular">${selectedDayInfo.tidakHadir}</strong></div>
-                <div><span class="ul-muted">Total Upah:</span> <strong class="tabular">${fmtRp(selectedDayInfo.upah)}</strong></div>
+                <div><span class="ul-muted">Absen:</span> <strong class="tabular">${selectedDayInfo.tidakHadir}</strong></div>
+                <div><span class="ul-muted">Upah:</span> <strong class="tabular">${fmtRp(selectedDayInfo.upah)}</strong></div>
               </div>
-              <button onclick="openAbsenForDay('${selectedDayInfo.dStr}', '${activeLocId || scopedLocs[0]?.id || 'loc-1'}')" class="ul-btn ul-btn-sm">
+              <button onclick="openAbsenForDay('${selectedDayInfo.dStr}', '${activeLocId || scopedLocs[0]?.id || 'loc-1'}')" class="ul-btn ul-btn-sm ${mob ? 'w-full' : ''}">
                 Buka Input Absen ${icon('chevronRight', 13)}
               </button>
             </div>
           </div>
 
           <!-- Payroll Composition Donut + Interactive Kasbon Status Funnel -->
-          <div class="ul-card p-4 flex flex-col justify-between gap-4">
+          <div class="ul-card ${mob ? 'p-3.5' : 'p-4'} flex flex-col justify-between gap-3.5">
             <div class="space-y-3">
               <div class="flex items-center justify-between">
                 <div class="font-semibold text-sm">Komposisi Payroll (Des)</div>
                 <span class="text-xs ul-muted tabular">${totalJamBulan} jam</span>
               </div>
-              <div class="flex items-center gap-4">
-                <svg width="120" height="120" viewBox="0 0 120 120" class="shrink-0" role="img" aria-label="Diagram komposisi payroll">
+              <div class="flex items-center gap-3.5">
+                <svg width="${mob ? 104 : 120}" height="${mob ? 104 : 120}" viewBox="0 0 120 120" class="shrink-0" role="img" aria-label="Diagram komposisi payroll">
                   <circle cx="60" cy="60" r="${radius}" fill="none" stroke="var(--content,#E2E8F0)" stroke-width="14" />
                   ${donutCircles}
                   <text x="60" y="57" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground,#0F172A)" class="tabular">${100 - potRatio}%</text>
@@ -1221,9 +1373,9 @@
                 </svg>
                 <div class="flex-1 space-y-2 text-xs min-w-0">
                   ${segs.map(s => `
-                    <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center justify-between gap-1.5">
                       <span class="flex items-center gap-1.5 truncate"><span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${s.color};"></span><span class="truncate ul-muted">${s.label}</span></span>
-                      <span class="font-medium tabular">${fmtRp(s.val)}</span>
+                      <span class="font-medium tabular shrink-0">${fmtRp(s.val)}</span>
                     </div>
                   `).join('')}
                 </div>
@@ -1232,7 +1384,7 @@
 
             ${state.role !== 'korlap' ? `
               <div class="pt-3 border-t ul-border space-y-2 text-xs">
-                <div class="font-semibold">Status Kasbon (Klik untuk Filter)</div>
+                <div class="font-semibold">Status Kasbon (Ketuk untuk Filter)</div>
                 <div class="grid grid-cols-2 gap-1.5">
                   <button onclick="openLoansByStatus('Menunggu')" class="ul-btn ul-btn-sm justify-between"><span>Menunggu</span><strong class="tabular">${loansMenunggu.length}</strong></button>
                   <button onclick="openLoansByStatus('Diproses')" class="ul-btn ul-btn-sm justify-between"><span>Diproses</span><strong class="tabular">${loansDiproses.length}</strong></button>
@@ -1249,16 +1401,16 @@
         </div>
 
         <!-- Row 3: Interactive Location Comparison Bar Chart + Live Quick-Action Queue -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div class="ul-card lg:col-span-2 p-4 space-y-3">
+        <div class="grid ${mob ? 'grid-cols-1 gap-3' : 'grid-cols-1 lg:grid-cols-3 gap-4'}">
+          <div class="ul-card ${mob ? 'p-3.5' : 'lg:col-span-2 p-4'} space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div class="font-semibold text-sm">Beban Payroll &amp; Kasbon Per Lokasi Penempatan</div>
-                <div class="text-xs ul-muted">Klik baris lokasi untuk mem-filter seluruh grafik &amp; KPI dashboard</div>
+                <div class="font-semibold text-sm">Beban Payroll Per Lokasi</div>
+                <div class="text-xs ul-muted">Ketuk lokasi untuk cross-filter dashboard</div>
               </div>
-              ${activeLocId && state.role !== 'korlap' ? `<button onclick="toggleDashLocation('')" class="ul-btn ul-btn-sm">Reset Filter Lokasi</button>` : ''}
+              ${activeLocId && state.role !== 'korlap' ? `<button onclick="toggleDashLocation('')" class="ul-btn ul-btn-sm">Reset</button>` : ''}
             </div>
-            <div class="space-y-2.5">
+            <div class="space-y-2">
               ${locRows.map(r => {
                 const isSelected = activeLocId === r.loc.id;
                 const netW = (r.net / maxLocGross) * 100;
@@ -1266,14 +1418,14 @@
                 const potW = (r.potNon / maxLocGross) * 100;
                 return `
                   <div onclick="toggleDashLocation('${r.loc.id}')" class="p-2.5 rounded-md border transition cursor-pointer ${isSelected ? 'ul-subtle-bg' : ''}" style="border-color: ${isSelected ? 'var(--primary,#0F2D52)' : 'var(--border,#E2E8F0)'};">
-                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
-                      <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center justify-between gap-1 text-xs mb-1.5">
+                      <div class="min-w-0">
                         <span class="font-semibold">${esc(r.loc.nama)}</span>
-                        <span class="ul-muted tabular">${r.todayHadir}/${r.activeCount} hadir &bull; ${fmtRp(r.loc.rate12h)}/12j</span>
+                        <span class="ul-muted tabular ml-1">${r.todayHadir}/${r.activeCount} hdr</span>
                       </div>
-                      <div class="tabular font-semibold">${fmtRp(r.gross)} ${r.kasbon > 0 ? `<span class="font-normal ul-muted">(Kasbon ${fmtRp(r.kasbon)})</span>` : ''}</div>
+                      <div class="tabular font-semibold">${fmtRp(r.gross)}</div>
                     </div>
-                    <div class="h-2.5 w-full rounded-full overflow-hidden flex" style="background: var(--content,#E2E8F0);">
+                    <div class="h-2 w-full rounded-full overflow-hidden flex" style="background: var(--content,#E2E8F0);">
                       <div style="width:${netW}%; background: var(--chart-1,#0F2D52);" title="Gaji Bersih: ${fmtRp(r.net)}"></div>
                       <div style="width:${kasW}%; background: var(--chart-3,#D97706);" title="Kasbon Cair: ${fmtRp(r.kasbon)}"></div>
                       <div style="width:${potW}%; background: var(--chart-2,#0D9488);" title="Potongan Non-Kasbon: ${fmtRp(r.potNon)}"></div>
@@ -1284,12 +1436,12 @@
             </div>
           </div>
 
-          <!-- Live Quick-Action Queue (Execute directly from Dashboard!) -->
-          <div class="space-y-4">
-            <div class="ul-card p-4 space-y-3">
+          <!-- Live Quick-Action Queue -->
+          <div class="space-y-3">
+            <div class="ul-card ${mob ? 'p-3.5' : 'p-4'} space-y-3">
               <div class="flex items-center justify-between">
                 <div class="font-semibold text-sm">Antrean Tindakan Langsung</div>
-                <span class="ul-badge ${sched.open ? 'ul-badge-success' : 'ul-badge-danger'}">${sched.open ? 'Koperasi Buka' : 'Tutup'}</span>
+                <span class="ul-badge ${sched.open ? 'ul-badge-success' : 'ul-badge-danger'}">${sched.open ? 'Buka' : 'Tutup'}</span>
               </div>
 
               <div class="space-y-2.5 text-xs">
@@ -1308,8 +1460,8 @@
                       ${!state.settings.payrollLocked ? `
                         <div class="flex gap-1.5 pt-1">
                           ${l.status === 'Menunggu'
-                            ? `<button onclick="processLoan('${l.id}')" class="ul-btn ul-btn-primary ul-btn-sm flex-1">Proses Sekarang</button>`
-                            : `<button onclick="openDisburseLoanModal('${l.id}')" class="ul-btn ul-btn-primary ul-btn-sm flex-1">Cairkan &amp; Auto-Potong</button>`}
+                            ? `<button onclick="processLoan('${l.id}')" class="ul-btn ul-btn-primary ul-btn-sm flex-1">Proses</button>`
+                            : `<button onclick="openDisburseLoanModal('${l.id}')" class="ul-btn ul-btn-primary ul-btn-sm flex-1">Cairkan</button>`}
                           <button onclick="openRejectLoanModal('${l.id}')" class="ul-btn ul-btn-danger ul-btn-sm">Tolak</button>
                         </div>
                       ` : ''}
@@ -1328,7 +1480,7 @@
                       <div class="ul-muted tabular">${fmtDateId(c.tanggal)}: ${esc(c.statusLama)} &rarr; ${esc(c.statusDiajukan)} Jam</div>
                       ${(state.role === 'super_admin' || state.role === 'korlap') && !state.settings.payrollLocked ? `
                         <div class="flex gap-1.5 pt-1">
-                          <button onclick="approveCorrection('${c.id}')" class="ul-btn ul-btn-primary ul-btn-sm flex-1">Setujui Koreksi</button>
+                          <button onclick="approveCorrection('${c.id}')" class="ul-btn ul-btn-primary ul-btn-sm flex-1">Setujui</button>
                           <button onclick="openRejectCorrectionModal('${c.id}')" class="ul-btn ul-btn-danger ul-btn-sm">Tolak</button>
                         </div>
                       ` : ''}
@@ -1342,7 +1494,7 @@
               </div>
             </div>
 
-            <div class="ul-card p-4 space-y-2.5">
+            <div class="ul-card ${mob ? 'p-3.5' : 'p-4'} space-y-2.5">
               <div class="flex items-center justify-between">
                 <div class="font-semibold text-sm">Aktivitas Terakhir</div>
                 ${state.role !== 'korlap' ? `<button onclick="goPage('audit')" class="text-xs underline ul-muted cursor-pointer bg-transparent border-0">Lihat Log</button>` : ''}
@@ -1378,6 +1530,68 @@
       const cuti = base.filter(e => e.status === 'Cuti').length;
       const nonaktif = base.filter(e => e.status === 'Resign' || e.status === 'Nonaktif').length;
       const canEdit = state.role === 'super_admin' || state.role === 'korlap';
+      const mob = isMobileView();
+
+      if (mob) {
+        return `
+          <div class="grid grid-cols-4 gap-2 text-center">
+            <div class="ul-card p-2.5"><div class="text-[11px] ul-muted">Total</div><div class="text-base font-semibold tabular">${base.length}</div></div>
+            <div class="ul-card p-2.5"><div class="text-[11px] ul-muted">Aktif</div><div class="text-base font-semibold tabular">${aktif}</div></div>
+            <div class="ul-card p-2.5"><div class="text-[11px] ul-muted">Cuti</div><div class="text-base font-semibold tabular">${cuti}</div></div>
+            <div class="ul-card p-2.5"><div class="text-[11px] ul-muted">Resign</div><div class="text-base font-semibold tabular">${nonaktif}</div></div>
+          </div>
+
+          <div class="ul-card p-3 space-y-2.5">
+            <div class="relative">
+              <input type="text" class="ul-input w-full pl-8" placeholder="Cari nama, NIK, atau No KK..." value="${esc(state.filters.empSearch)}"
+                oninput="state.filters.empSearch=this.value;render();" />
+              <span class="absolute left-2.5 top-2 ul-muted">${icon('search', 14)}</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <select class="ul-input w-full" onchange="state.filters.empLokasi=this.value;render();" ${state.role === 'korlap' ? 'disabled' : ''}>
+                <option value="">Semua Lokasi</option>
+                ${getScopedLocations().map(l => `<option value="${l.id}" ${state.filters.empLokasi === l.id ? 'selected' : ''}>${esc(l.nama)}</option>`).join('')}
+              </select>
+              <select class="ul-input w-full" onchange="state.filters.empStatus=this.value;render();">
+                <option value="">Semua Status</option>
+                ${['Aktif', 'Cuti', 'Nonaktif', 'Resign'].map(s => `<option value="${s}" ${state.filters.empStatus === s ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>
+            </div>
+            ${canEdit ? `
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="openImportEmpModal()" class="ul-btn ul-btn-sm">${icon('upload', 13)} Import CSV</button>
+                <button onclick="openAddEmpModal()" class="ul-btn ul-btn-primary ul-btn-sm">${icon('plus', 13)} Tambah</button>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="space-y-2.5">
+            ${filtered.length === 0 ? `<div class="ul-card p-6 text-center text-xs ul-muted">Tidak ada karyawan sesuai filter.</div>` :
+              filtered.map(e => {
+                const loc = getLoc(e.lokasiId);
+                return `
+                  <div class="ul-card p-3.5 space-y-2 text-xs" onclick="openEmpDrawer('${e.id}')">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="font-semibold text-sm truncate">${esc(e.nama)}</div>
+                        <div class="ul-muted tabular">NIK: ${esc(e.nik)}</div>
+                      </div>
+                      ${statusBadge(e.status)}
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 pt-1.5 border-t ul-border">
+                      <div><div class="ul-muted">Lokasi</div><div class="font-medium truncate">${esc(loc.nama)}</div></div>
+                      <div><div class="ul-muted">Rekening</div><div class="tabular truncate">${esc(e.bank)} &bull; ${esc(e.noRek)}</div></div>
+                    </div>
+                    <div class="flex gap-2 pt-1" onclick="event.stopPropagation()">
+                      <button onclick="openEmpDrawer('${e.id}')" class="ul-btn ul-btn-sm flex-1">Lihat Detail &amp; Upah</button>
+                      ${canEdit ? `<button onclick="resetEmpPassword('${e.id}')" class="ul-btn ul-btn-sm">Reset PW</button>` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+          </div>
+        `;
+      }
 
       return `
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1702,6 +1916,60 @@
       const emps = state.employees.filter(e => e.lokasiId === state.filters.absenLokasi && e.status === 'Aktif');
       const dStr = state.filters.absenDate || TODAY_DATE;
       const opts = ['12', '11', '10', '9', '8', '7', '6', 'Libur', 'Izin', 'Sakit', 'Alpa'];
+      const mob = isMobileView();
+
+      if (mob) {
+        return `
+          ${locked ? `<div class="ul-card p-3 flex items-center gap-2 text-xs ul-badge-danger">${icon('lock', 14)} Periode Desember 2026 terkunci.</div>` : ''}
+          <div class="ul-card p-3 space-y-2.5 text-xs">
+            <div class="grid grid-cols-2 gap-2">
+              <input type="date" class="ul-input w-full tabular" value="${esc(dStr)}" onchange="state.filters.absenDate=this.value;render();" />
+              <select class="ul-input w-full" onchange="state.filters.absenLokasi=this.value;render();" ${state.role === 'korlap' ? 'disabled' : ''}>
+                ${locs.map(l => `<option value="${l.id}" ${state.filters.absenLokasi === l.id ? 'selected' : ''}>${esc(l.nama)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="flex items-center justify-between ul-muted">
+              <span>${emps.length} karyawan aktif</span>
+              <span class="tabular">Tarif 12 Jam: <strong class="text-[var(--foreground,#0F172A)]">${fmtRp(loc.rate12h)}</strong></span>
+            </div>
+            ${!readOnly ? `
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="bulkSetAttendance('12')" class="ul-btn ul-btn-sm">${icon('check', 13)} Semua 12 Jam</button>
+                <button onclick="bulkSetAttendance('Libur')" class="ul-btn ul-btn-sm">${icon('x', 13)} Semua Libur</button>
+              </div>
+              <button onclick="saveBatchAttendance()" class="ul-btn ul-btn-primary w-full">Simpan Absensi (${fmtDateId(dStr)})</button>
+            ` : ''}
+          </div>
+
+          <div class="space-y-2.5">
+            ${emps.length === 0 ? `<div class="ul-card p-6 text-center text-xs ul-muted">Tidak ada karyawan aktif di lokasi ini.</div>` :
+              emps.map(e => {
+                const rec = state.attendance.find(a => a.karyawanId === e.id && a.tanggal === dStr);
+                const curSt = rec ? rec.status : '12';
+                const upah = calcUpah(e.lokasiId, curSt);
+                const cat = rec ? rec.catatan : '';
+                return `
+                  <div class="ul-card p-3.5 space-y-2 text-xs">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="font-semibold text-sm truncate">${esc(e.nama)}</div>
+                        <div class="ul-muted tabular">${esc(e.nik)}</div>
+                      </div>
+                      <span id="att-upah-${e.id}" class="font-semibold tabular shrink-0">${fmtRp(upah)}</span>
+                    </div>
+                    <select data-att-emp="${e.id}" class="ul-input w-full tabular" ${readOnly ? 'disabled' : ''} onchange="previewAttRow(this, '${e.lokasiId}', '${e.id}')">
+                      ${opts.map(o => {
+                        const label = Number.isInteger(Number(o)) ? `${o} Jam (${fmtRp(calcUpah(e.lokasiId, o))})` : `${o} (Rp 0)`;
+                        return `<option value="${o}" ${curSt === o ? 'selected' : ''}>${label}</option>`;
+                      }).join('')}
+                    </select>
+                    <input data-att-note="${e.id}" type="text" class="ul-input w-full" placeholder="Catatan opsional (misal terlambat/izin)..." value="${esc(cat)}" ${readOnly ? 'disabled' : ''} />
+                  </div>
+                `;
+              }).join('')}
+          </div>
+        `;
+      }
 
       return `
         ${locked ? `<div class="ul-card p-3 flex items-center gap-2 text-xs ul-badge-danger">${icon('lock', 15)} <strong>Periode Desember 2026 terkunci.</strong> Input dan perubahan absensi dinonaktifkan.</div>` : ''}
@@ -1822,6 +2090,42 @@
     function renderAbsenKoreksiTab() {
       const list = state.corrections.filter(c => state.role !== 'korlap' || c.lokasiId === state.korlapLokasiId);
       const canAct = (state.role === 'super_admin' || state.role === 'korlap') && !state.settings.payrollLocked;
+      const mob = isMobileView();
+
+      if (mob) {
+        return `
+          <div class="space-y-2.5 text-xs">
+            <div class="ul-muted">Menyetujui koreksi otomatis memperbarui absen &amp; gaji berjalan karyawan.</div>
+            ${list.length === 0 ? `<div class="ul-card p-6 text-center ul-muted">Belum ada pengajuan koreksi absensi.</div>` :
+              list.map(c => {
+                const emp = getEmp(c.karyawanId);
+                const loc = getLoc(c.lokasiId);
+                return `
+                  <div class="ul-card p-3.5 space-y-2">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="font-semibold text-sm truncate">${esc(emp ? emp.nama : '-')}</div>
+                        <div class="ul-muted tabular">${esc(loc.nama)} &bull; ${fmtDateId(c.tanggal)}</div>
+                      </div>
+                      ${statusBadge(c.status)}
+                    </div>
+                    <div class="flex items-center gap-1.5 pt-1">
+                      ${statusBadge(c.statusLama)} <span class="ul-muted">&rarr;</span> ${statusBadge(c.statusDiajukan)}
+                    </div>
+                    <div class="p-2.5 rounded ul-subtle-bg">${esc(c.alasan)}</div>
+                    ${c.alasanTolak ? `<div style="color:#B91C1C;">Ditolak: ${esc(c.alasanTolak)}</div>` : ''}
+                    ${c.status === 'Menunggu' && canAct ? `
+                      <div class="flex gap-2 pt-1">
+                        <button onclick="approveCorrection('${c.id}')" class="ul-btn ul-btn-primary ul-btn-sm flex-1">Setujui Koreksi</button>
+                        <button onclick="openRejectCorrectionModal('${c.id}')" class="ul-btn ul-btn-danger ul-btn-sm">Tolak</button>
+                      </div>
+                    ` : ''}
+                  </div>
+                `;
+              }).join('')}
+          </div>
+        `;
+      }
 
       return `
         <div class="ul-card overflow-hidden">
@@ -1955,6 +2259,64 @@
       const terlambat = rows.filter(r => r.catatan.toLowerCase().includes('terlambat')).length;
       const libur = rows.filter(r => r.status === 'Libur').length;
       const tidakHadir = rows.filter(r => ['Izin', 'Sakit', 'Alpa'].includes(r.status)).length;
+      const mob = isMobileView();
+
+      if (mob) {
+        return `
+          <div class="grid grid-cols-4 gap-2 text-center">
+            <div class="ul-card p-2.5"><div class="text-[11px] ul-muted">Hadir</div><div class="text-base font-semibold tabular">${hadir}</div></div>
+            <div class="ul-card p-2.5"><div class="text-[11px] ul-muted">Telat</div><div class="text-base font-semibold tabular">${terlambat}</div></div>
+            <div class="ul-card p-2.5"><div class="text-[11px] ul-muted">Libur</div><div class="text-base font-semibold tabular">${libur}</div></div>
+            <div class="ul-card p-2.5"><div class="text-[11px] ul-muted">Absen</div><div class="text-base font-semibold tabular">${tidakHadir}</div></div>
+          </div>
+
+          <div class="ul-card p-3 space-y-2.5 text-xs">
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              ${[
+                { id: 'hari_ini', label: 'Hari Ini' },
+                { id: 'minggu_ini', label: '7 Hari' },
+                { id: 'bulan_ini', label: 'Bulan Ini' },
+                { id: 'custom', label: 'Custom' }
+              ].map(p => `<button onclick="state.filters.lapPreset='${p.id}';render();" class="ul-btn ul-btn-sm shrink-0 ${f.lapPreset === p.id ? 'ul-btn-primary' : ''}">${p.label}</button>`).join('')}
+            </div>
+            ${f.lapPreset === 'custom' ? `
+              <div class="grid grid-cols-2 gap-2">
+                <input type="date" class="ul-input w-full tabular" value="${esc(f.lapDari)}" onchange="state.filters.lapDari=this.value;render();" />
+                <input type="date" class="ul-input w-full tabular" value="${esc(f.lapSampai)}" onchange="state.filters.lapSampai=this.value;render();" />
+              </div>
+            ` : ''}
+            <div class="grid grid-cols-2 gap-2">
+              <select class="ul-input w-full" onchange="state.filters.lapLokasi=this.value;render();" ${state.role === 'korlap' ? 'disabled' : ''}>
+                <option value="">Semua Lokasi</option>
+                ${getScopedLocations().map(l => `<option value="${l.id}" ${f.lapLokasi === l.id ? 'selected' : ''}>${esc(l.nama)}</option>`).join('')}
+              </select>
+              <input type="text" class="ul-input w-full" placeholder="Cari nama/NIK..." value="${esc(f.lapSearch)}" oninput="state.filters.lapSearch=this.value;render();" />
+            </div>
+            <button onclick="exportLaporanAbsen('${start}','${end}')" class="ul-btn ul-btn-sm w-full">${icon('download', 13)} Export Laporan Excel (CSV)</button>
+          </div>
+
+          <div class="space-y-2 text-xs">
+            ${rows.slice(0, 25).map(r => {
+              const emp = getEmp(r.karyawanId);
+              const loc = getLoc(r.lokasiId);
+              return `
+                <div class="ul-card p-3 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="font-semibold truncate">${esc(emp ? emp.nama : '-')}</div>
+                    <div class="ul-muted tabular">${fmtDateId(r.tanggal)} &bull; ${esc(loc.nama)}</div>
+                    ${r.catatan ? `<div class="ul-muted truncate">${esc(r.catatan)}</div>` : ''}
+                  </div>
+                  <div class="text-right shrink-0 space-y-1">
+                    ${statusBadge(r.status)}
+                    <div class="tabular font-medium">${fmtRp(r.nominalUpah)}</div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+            <div class="text-center ul-muted pt-1">Menampilkan ${Math.min(rows.length, 25)} dari ${rows.length} catatan.</div>
+          </div>
+        `;
+      }
 
       return `
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -2056,6 +2418,78 @@
       const sumDiproses = state.loans.filter(l => l.status === 'Diproses').reduce((s, l) => s + l.nominal, 0);
       const sumDicairkan = state.loans.filter(l => l.status === 'Dicairkan').reduce((s, l) => s + l.nominal, 0);
       const locked = state.settings.payrollLocked;
+      const mob = isMobileView();
+
+      if (mob) {
+        return `
+          <div class="grid grid-cols-3 gap-2 text-xs">
+            <div class="ul-card p-2.5"><div class="text-[11px] ul-muted">Menunggu</div><div class="font-semibold tabular mt-0.5 truncate">${fmtRp(sumMenunggu)}</div></div>
+            <div class="ul-card p-2.5"><div class="text-[11px] ul-muted">Diproses</div><div class="font-semibold tabular mt-0.5 truncate">${fmtRp(sumDiproses)}</div></div>
+            <div class="ul-card p-2.5"><div class="text-[11px] ul-muted">Cair</div><div class="font-semibold tabular mt-0.5 truncate">${fmtRp(sumDicairkan)}</div></div>
+          </div>
+
+          <div class="ul-card p-3 space-y-2.5 text-xs">
+            <input type="text" class="ul-input w-full" placeholder="Cari nama, NIK, atau kode..." value="${esc(f.loanSearch)}" oninput="state.filters.loanSearch=this.value;render();" />
+            <div class="grid grid-cols-2 gap-2">
+              <select class="ul-input w-full" onchange="state.filters.loanStatus=this.value;render();">
+                <option value="">Semua Status</option>
+                ${['Menunggu', 'Diproses', 'Dicairkan', 'Ditolak', 'Dibatalkan'].map(s => `<option value="${s}" ${f.loanStatus === s ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>
+              <select class="ul-input w-full" onchange="state.filters.loanBank=this.value;render();">
+                <option value="">Semua Bank</option>
+                ${state.banks.map(b => `<option value="${esc(b)}" ${f.loanBank === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="exportLoansBankCsv()" class="ul-btn ul-btn-sm">${icon('download', 13)} Export Bank</button>
+              <button onclick="openAdminAddLoanModal()" class="ul-btn ul-btn-primary ul-btn-sm" ${locked ? 'disabled' : ''}>${icon('plus', 13)} Catat Manual</button>
+            </div>
+          </div>
+
+          <div class="space-y-2.5 text-xs">
+            ${filtered.length === 0 ? `<div class="ul-card p-6 text-center ul-muted">Tidak ada data kasbon sesuai filter.</div>` :
+              filtered.map(l => {
+                const emp = getEmp(l.karyawanId);
+                const loc = emp ? getLoc(emp.lokasiId) : { nama: '-' };
+                return `
+                  <div class="ul-card p-3.5 space-y-2">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="font-semibold text-sm truncate">${esc(emp ? emp.nama : '-')}</div>
+                        <div class="ul-muted tabular">${esc(l.kode)} &bull; ${fmtDateId(l.tanggal)}</div>
+                      </div>
+                      ${statusBadge(l.status)}
+                    </div>
+                    <div class="flex items-center justify-between pt-1.5 border-t ul-border">
+                      <div>
+                        <div class="font-medium">${esc(l.bank)} &bull; <span class="tabular">${esc(l.noRek)}</span></div>
+                        <div class="ul-muted">${esc(loc.nama)}</div>
+                      </div>
+                      <div class="text-right">
+                        <div class="text-sm font-bold tabular">${fmtRp(l.nominal)}</div>
+                        ${l.buktiTransfer ? `<button onclick="openProofModal('${l.id}')" class="underline cursor-pointer bg-transparent border-0 p-0 text-[11px] ul-muted">Bukti TF</button>` : ''}
+                      </div>
+                    </div>
+                    ${l.alasanTolak ? `<div style="color:#B91C1C;">Alasan: ${esc(l.alasanTolak)}</div>` : ''}
+                    <div class="flex flex-wrap gap-1.5 pt-1">
+                      ${l.status === 'Menunggu' && !locked ? `
+                        <button onclick="processLoan('${l.id}')" class="ul-btn ul-btn-primary ul-btn-sm flex-1">Proses</button>
+                        <button onclick="openRejectLoanModal('${l.id}')" class="ul-btn ul-btn-danger ul-btn-sm">Tolak</button>
+                      ` : ''}
+                      ${l.status === 'Diproses' && !locked ? `
+                        <button onclick="openDisburseLoanModal('${l.id}')" class="ul-btn ul-btn-primary ul-btn-sm flex-1">Cairkan &amp; Potong</button>
+                        <button onclick="openRejectLoanModal('${l.id}')" class="ul-btn ul-btn-danger ul-btn-sm">Tolak</button>
+                      ` : ''}
+                      ${['Diproses', 'Dicairkan', 'Ditolak'].includes(l.status) ? `
+                        <button onclick="openWhatsAppModal('${l.id}')" class="ul-btn ul-btn-sm">${icon('message', 13)} Info WA</button>
+                      ` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+          </div>
+        `;
+      }
 
       return `
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2438,6 +2872,56 @@
         return { emp: e, sum: s };
       });
       const locked = state.settings.payrollLocked;
+      const mob = isMobileView();
+
+      if (mob) {
+        return `
+          <div class="ul-card p-3 space-y-2.5 text-xs">
+            <select class="ul-input w-full" onchange="state.filters.payrollLokasi=this.value;render();">
+              <option value="">Semua Lokasi (${rows.length} org)</option>
+              ${state.locations.map(l => `<option value="${l.id}" ${state.filters.payrollLokasi === l.id ? 'selected' : ''}>${esc(l.nama)}</option>`).join('')}
+            </select>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="exportPayrollBankCsv()" class="ul-btn ul-btn-sm">${icon('download', 13)} Export Bank</button>
+              ${!locked ? `
+                <button onclick="togglePayrollLock(true)" class="ul-btn ul-btn-primary ul-btn-sm">${icon('lock', 13)} Kunci Periode</button>
+              ` : state.role === 'super_admin' ? `
+                <button onclick="togglePayrollLock(false)" class="ul-btn ul-btn-danger ul-btn-sm">${icon('unlock', 13)} Buka Kunci</button>
+              ` : `<span class="ul-badge ul-badge-danger justify-center">${icon('lock', 12)} Terkunci</span>`}
+            </div>
+            <div class="p-2.5 rounded ul-subtle-bg flex items-center justify-between">
+              <div><div class="ul-muted">Total Gaji Bersih (${rows.length} org)</div><div class="text-base font-bold tabular">${fmtRp(totBersih)}</div></div>
+              <div class="text-right tabular ul-muted"><div>Kotor ${fmtRp(totKotor)}</div><div>Kasbon -${fmtRp(totKasbon)}</div></div>
+            </div>
+          </div>
+
+          <div class="space-y-2.5 text-xs">
+            ${rows.map(({ emp, sum }) => `
+              <div class="ul-card p-3.5 space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="font-semibold text-sm truncate">${esc(emp.nama)}</div>
+                    <div class="ul-muted truncate">${esc(getLoc(emp.lokasiId).nama)} &bull; ${sum.hadir} hr (${sum.totalJam} j)</div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="text-[11px] ul-muted">Gaji Bersih</div>
+                    <div class="text-sm font-bold tabular">${fmtRp(sum.gajiBersih)}</div>
+                  </div>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5 pt-1.5 border-t ul-border tabular">
+                  <div><div class="ul-muted">Kotor</div><div>${fmtRp(sum.gajiKotor)}</div></div>
+                  <div><div class="ul-muted">Potongan</div><div>-${fmtRp(sum.potNonKasbon)}</div></div>
+                  <div><div class="ul-muted">Kasbon</div><div class="${sum.potKasbon > 0 ? 'font-semibold' : 'ul-muted'}">${sum.potKasbon > 0 ? '-' + fmtRp(sum.potKasbon) : 'Rp 0'}</div></div>
+                </div>
+                <div class="flex items-center justify-between pt-1">
+                  <span class="ul-muted tabular">${esc(emp.bank)} &bull; ${esc(emp.noRek)}</span>
+                  <button onclick="openSlipModal('${emp.id}')" class="ul-btn ul-btn-sm">${icon('printer', 13)} Slip PDF</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
 
       return `
         <div class="ul-card overflow-hidden">
@@ -2542,23 +3026,24 @@
         byJenis[p.jenis].count += 1;
       });
       const activeEmps = state.employees.filter(e => e.status !== 'Resign');
+      const mob = isMobileView();
 
       return `
         ${locked ? `<div class="ul-card p-3 flex items-center gap-2 text-xs ul-badge-danger">${icon('lock', 15)} Periode terkunci. Perubahan potongan dinonaktifkan.</div>` : ''}
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div class="grid ${mob ? 'grid-cols-2 gap-2.5' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3'}">
           ${Object.entries(byJenis).map(([jenis, info]) => `
-            <div class="ul-card p-3.5">
+            <div class="ul-card ${mob ? 'p-3' : 'p-3.5'}">
               <div class="flex items-center justify-between gap-1">
                 <span class="text-xs font-medium ul-muted truncate">${esc(jenis)}</span>
                 ${info.isSystem ? '<span class="ul-badge ul-badge-info text-[10px]">Auto</span>' : ''}
               </div>
-              <div class="text-lg font-semibold tabular mt-1">${fmtRp(info.total)}</div>
+              <div class="${mob ? 'text-base' : 'text-lg'} font-semibold tabular mt-1">${fmtRp(info.total)}</div>
               <div class="text-xs ul-muted tabular">${info.count} karyawan</div>
             </div>
           `).join('')}
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="grid ${mob ? 'grid-cols-1 gap-3' : 'grid-cols-1 lg:grid-cols-2 gap-4'}">
           <div class="ul-card p-4 space-y-3">
             <div>
               <h3 class="font-semibold text-sm">Isi Potongan Massal</h3>
@@ -2766,21 +3251,22 @@
     // =========================================================================
     function renderSettingsPage() {
       const s = state.settings;
+      const mob = isMobileView();
       return `
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div class="ul-card p-4 space-y-3">
+        <div class="grid ${mob ? 'grid-cols-1 gap-3' : 'grid-cols-1 lg:grid-cols-2 gap-4'}">
+          <div class="ul-card ${mob ? 'p-3.5' : 'p-4'} space-y-3">
             <div>
               <h2 class="font-semibold text-sm">Jadwal Operasional &amp; Aturan Kasbon</h2>
               <p class="text-xs ul-muted">Perubahan langsung diterapkan secara real-time pada Portal Karyawan.</p>
             </div>
             <form onsubmit="saveKoperasiSettings(event)" class="space-y-3 text-xs">
-              <div class="grid grid-cols-2 gap-3">
+              <div class="grid grid-cols-2 gap-2.5">
                 <div><label class="block font-medium mb-1">Tanggal Buka (1–28)</label><input name="openDay" type="number" min="1" max="28" value="${s.koperasiOpenDay}" class="ul-input w-full tabular" /></div>
                 <div><label class="block font-medium mb-1">Tanggal Tutup (1–31)</label><input name="closeDay" type="number" min="1" max="31" value="${s.koperasiCloseDay}" class="ul-input w-full tabular" /></div>
-                <div><label class="block font-medium mb-1">Limit Maksimal (% Gaji Berjalan)</label><input name="limitPercent" type="number" min="10" max="90" value="${s.limitPercent}" class="ul-input w-full tabular" /></div>
-                <div><label class="block font-medium mb-1">Biaya Admin Flat (Rp)</label><input name="flatAdminFee" type="number" min="0" step="1000" value="${s.flatAdminFee}" class="ul-input w-full tabular" /></div>
+                <div><label class="block font-medium mb-1">Limit (% Gaji)</label><input name="limitPercent" type="number" min="10" max="90" value="${s.limitPercent}" class="ul-input w-full tabular" /></div>
+                <div><label class="block font-medium mb-1">Admin Flat (Rp)</label><input name="flatAdminFee" type="number" min="0" step="1000" value="${s.flatAdminFee}" class="ul-input w-full tabular" /></div>
               </div>
-              <div class="grid grid-cols-2 gap-3">
+              <div class="grid ${mob ? 'grid-cols-1 gap-2.5' : 'grid-cols-2 gap-3'}">
                 <div>
                   <label class="block font-medium mb-1">Override Darurat</label>
                   <select name="overrideMode" class="ul-input w-full">
@@ -2789,18 +3275,18 @@
                     <option value="force_closed" ${s.overrideMode === 'force_closed' ? 'selected' : ''}>Paksa Tutup Sementara</option>
                   </select>
                 </div>
-                <div class="flex items-end pb-1.5">
+                <div class="flex items-end pb-1">
                   <label class="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" name="weekdaysOnly" ${s.weekdaysOnly ? 'checked' : ''} />
                     <span>Tutup Sabtu &amp; Minggu</span>
                   </label>
                 </div>
               </div>
-              <button type="submit" class="ul-btn ul-btn-primary">Simpan Pengaturan Koperasi</button>
+              <button type="submit" class="ul-btn ul-btn-primary ${mob ? 'w-full' : ''}">Simpan Pengaturan Koperasi</button>
             </form>
           </div>
 
-          <div class="ul-card p-4 space-y-3">
+          <div class="ul-card ${mob ? 'p-3.5' : 'p-4'} space-y-3">
             <div>
               <h2 class="font-semibold text-sm">Master Bank Aktif (${state.banks.length})</h2>
               <p class="text-xs ul-muted">Otomatis sinkron di profil karyawan, filter Koperasi, dan export transfer.</p>
@@ -2809,35 +3295,53 @@
               ${state.banks.map(b => `<span class="ul-badge ul-badge-neutral">${esc(b)}</span>`).join('')}
             </div>
             <form onsubmit="addBankMaster(event)" class="flex gap-2 pt-2">
-              <input name="bankName" required placeholder="Tambah nama bank (misal: BSI / CIMB)" class="ul-input flex-1" />
+              <input name="bankName" required placeholder="Tambah nama bank (misal: BSI)" class="ul-input flex-1 min-w-0" />
               <button type="submit" class="ul-btn">Tambah</button>
             </form>
           </div>
 
-          <div class="ul-card lg:col-span-2 overflow-hidden">
-            <div class="px-4 py-3 border-b ul-border flex items-center justify-between">
-              <div class="font-semibold text-sm">Master Lokasi Penempatan &amp; Tarif Upah</div>
-              <span class="text-xs ul-muted">Ubah tarif langsung memengaruhi input absensi baru</span>
+          <div class="ul-card ${mob ? 'p-3.5 space-y-2.5' : 'lg:col-span-2 overflow-hidden'}">
+            <div class="${mob ? '' : 'px-4 py-3 border-b ul-border'} flex flex-wrap items-center justify-between gap-1">
+              <div class="font-semibold text-sm">Lokasi Penempatan &amp; Tarif Upah</div>
+              <span class="text-xs ul-muted">Ubah tarif per 12 jam langsung di bawah</span>
             </div>
-            <div class="overflow-x-auto">
-              <table class="ul-table">
-                <thead><tr><th>Kode</th><th>Nama Lokasi Klien</th><th>Jam Standar</th><th class="text-right">Tarif 12 Jam</th><th class="text-right">Tarif / Jam</th></tr></thead>
-                <tbody>
-                  ${state.locations.map(l => `
-                    <tr>
-                      <td class="tabular font-medium">${esc(l.kode)}</td>
-                      <td class="font-medium">${esc(l.nama)}</td>
-                      <td class="tabular text-xs">${l.jamMasuk} – ${l.jamPulang}</td>
-                      <td class="text-right">
-                        <input type="number" step="5000" min="50000" value="${l.rate12h}" class="ul-input w-28 text-right tabular"
-                          onchange="updateLocationRate('${l.id}', this.value)" />
-                      </td>
-                      <td class="text-right tabular ul-muted">${fmtRp(l.rate12h / 12)}</td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
+            ${mob ? `
+              <div class="space-y-2 text-xs">
+                ${state.locations.map(l => `
+                  <div class="p-2.5 rounded-md border ul-border flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="font-semibold truncate">${esc(l.nama)}</div>
+                      <div class="ul-muted tabular">${esc(l.kode)} &bull; ${l.jamMasuk}–${l.jamPulang}</div>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <input type="number" step="5000" min="50000" value="${l.rate12h}" class="ul-input w-24 text-right tabular"
+                        onchange="updateLocationRate('${l.id}', this.value)" />
+                      <div class="text-[11px] ul-muted tabular mt-0.5">${fmtRp(l.rate12h / 12)}/jam</div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : `
+              <div class="overflow-x-auto">
+                <table class="ul-table">
+                  <thead><tr><th>Kode</th><th>Nama Lokasi Klien</th><th>Jam Standar</th><th class="text-right">Tarif 12 Jam</th><th class="text-right">Tarif / Jam</th></tr></thead>
+                  <tbody>
+                    ${state.locations.map(l => `
+                      <tr>
+                        <td class="tabular font-medium">${esc(l.kode)}</td>
+                        <td class="font-medium">${esc(l.nama)}</td>
+                        <td class="tabular text-xs">${l.jamMasuk} – ${l.jamPulang}</td>
+                        <td class="text-right">
+                          <input type="number" step="5000" min="50000" value="${l.rate12h}" class="ul-input w-28 text-right tabular"
+                            onchange="updateLocationRate('${l.id}', this.value)" />
+                        </td>
+                        <td class="text-right tabular ul-muted">${fmtRp(l.rate12h / 12)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `}
           </div>
         </div>
       `;
@@ -2885,6 +3389,33 @@
     function renderAuditPage() {
       const mod = state.filters.auditModul || '';
       const logs = state.auditLogs.filter(l => !mod || l.modul === mod);
+      const mob = isMobileView();
+
+      if (mob) {
+        return `
+          <div class="ul-card p-3 flex items-center justify-between gap-2 text-xs">
+            <select class="ul-input flex-1" onchange="state.filters.auditModul=this.value;render();">
+              <option value="">Semua Modul (${logs.length})</option>
+              ${['Karyawan', 'Absensi', 'Koperasi', 'Potongan', 'Payroll', 'Pengaturan'].map(m => `<option value="${m}" ${mod === m ? 'selected' : ''}>${m}</option>`).join('')}
+            </select>
+            <span class="ul-muted shrink-0">Read-only</span>
+          </div>
+          <div class="space-y-2 text-xs">
+            ${logs.map(l => `
+              <div class="ul-card p-3 space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="ul-badge ul-badge-neutral">${esc(l.modul)}</span>
+                  <span class="ul-muted tabular">${esc(l.time)}</span>
+                </div>
+                <div class="font-semibold">${esc(l.aksi)} &bull; ${esc(l.target)}</div>
+                <div class="ul-muted">${esc(l.detail)}</div>
+                <div class="text-[11px] ul-muted pt-1 border-t ul-border">${esc(l.actor)} (${esc(l.role)})</div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
       return `
         <div class="ul-card overflow-hidden">
           <div class="p-3.5 border-b ul-border flex flex-wrap items-center justify-between gap-2">
@@ -2946,11 +3477,11 @@
       return `
         <div class="flex flex-col ul-surface" style="min-height: 760px;">
           ${renderDemoBar()}
-          <div class="flex-1 flex flex-col items-center py-4 px-3">
-            <div class="w-full max-w-[430px] ul-card overflow-hidden flex flex-col" style="min-height: 680px;">
-              <header class="px-4 py-3 border-b ul-border flex items-center justify-between" style="background: var(--primary,#0F2D52); color: var(--primary-foreground,#FFFFFF);">
+          <div class="flex-1 flex flex-col items-center sm:py-4 sm:px-3">
+            <div class="w-full sm:max-w-[430px] ul-card sm:rounded-xl rounded-none overflow-hidden flex flex-col" style="min-height: 700px;">
+              <header class="px-4 py-3 border-b ul-border flex items-center justify-between sticky top-0 z-20" style="background: var(--primary,#0F2D52); color: var(--primary-foreground,#FFFFFF);">
                 <div class="min-w-0">
-                  <div class="text-xs opacity-80">Portal Karyawan PPS</div>
+                  <div class="text-[11px] opacity-85">Portal Karyawan PPS</div>
                   <div class="font-semibold text-sm truncate">${esc(emp.nama)}</div>
                 </div>
                 <select class="text-xs rounded px-2 py-1 border-0" style="background: rgba(255,255,255,0.16); color: inherit;" onchange="state.activeEmployeeId=this.value;saveState();render();" title="Ganti akun karyawan demo">
@@ -2958,7 +3489,7 @@
                 </select>
               </header>
 
-              <main class="flex-1 p-4 space-y-4 overflow-y-auto ul-surface">
+              <main class="flex-1 p-3.5 space-y-3.5 overflow-y-auto ul-surface">
                 ${body}
               </main>
 
