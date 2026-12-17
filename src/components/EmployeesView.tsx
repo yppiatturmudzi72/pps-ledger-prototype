@@ -112,7 +112,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari nama, NIK, No KK..."
-              className="w-full pl-8 pr-3 py-2 rounded-md border border-slate-300 focus:outline-none focus:border-[#0F2D52]"
+              className="w-full pl-8 pr-3 py-2 rounded-md border border-slate-300 focus:outline-none focus:border-brand"
             />
           </div>
           <select
@@ -139,7 +139,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
             <button onClick={() => setShowImport(true)} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 bg-white font-medium hover:bg-slate-50 cursor-pointer">
               <Upload className="w-3.5 h-3.5" /> Import CSV
             </button>
-            <button onClick={openAddModal} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#0F2D52] text-white font-medium hover:bg-[#163D6E] cursor-pointer">
+            <button onClick={openAddModal} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white font-medium hover:bg-brand-hover cursor-pointer">
               <Plus className="w-3.5 h-3.5" /> Tambah
             </button>
           </div>
@@ -243,7 +243,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                     setDrawerEmpId(null);
                     setSlipEmpId(id);
                   }}
-                  className="w-full mt-2 py-2 rounded-md bg-[#0F2D52] text-white font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full mt-2 py-2 rounded-md bg-brand text-white font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" /> Lihat &amp; Cetak Slip PDF
                 </button>
@@ -355,7 +355,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
               <div><label className="block font-medium mb-1">Alamat*</label><textarea name="alamat" rows={2} required className="w-full px-2.5 py-2 rounded border border-slate-300" /></div>
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button type="button" onClick={() => setShowAdd(false)} className="px-3 py-2 rounded-md border border-slate-200 cursor-pointer">Batal</button>
-                <button type="submit" className="px-4 py-2 rounded-md bg-[#0F2D52] text-white font-medium cursor-pointer">Simpan</button>
+                <button type="submit" className="px-4 py-2 rounded-md bg-brand text-white font-medium cursor-pointer">Simpan</button>
               </div>
             </form>
           </div>
@@ -388,7 +388,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                   importSampleEmployees();
                   setShowImport(false);
                 }}
-                className="px-3.5 py-1.5 rounded-md bg-[#0F2D52] text-white font-medium cursor-pointer"
+                className="px-3.5 py-1.5 rounded-md bg-brand text-white font-medium cursor-pointer"
               >
                 Konfirmasi Import
               </button>

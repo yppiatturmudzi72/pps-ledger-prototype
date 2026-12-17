@@ -97,7 +97,7 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
           <button
             disabled={locked}
             onClick={() => { setManualErr(null); setShowManual(true); }}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#0F2D52] text-white font-medium disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white font-medium disabled:opacity-50 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" /> Catat Manual
           </button>
@@ -137,13 +137,13 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {l.status === "Menunggu" && !locked && (
                     <>
-                      <button onClick={() => processLoan(l.id)} className="flex-1 py-1.5 rounded-md bg-[#0F2D52] text-white font-medium cursor-pointer">Proses</button>
+                      <button onClick={() => processLoan(l.id)} className="flex-1 py-1.5 rounded-md bg-brand text-white font-medium cursor-pointer">Proses</button>
                       <button onClick={() => setRejectLoanObj(l)} className="px-3 py-1.5 rounded-md border border-red-200 text-red-700 font-medium cursor-pointer">Tolak</button>
                     </>
                   )}
                   {l.status === "Diproses" && !locked && (
                     <>
-                      <button onClick={() => { setProofFileName(""); setDisburseLoanObj(l); }} className="flex-1 py-1.5 rounded-md bg-[#0F2D52] text-white font-medium cursor-pointer">Cairkan &amp; Potong</button>
+                      <button onClick={() => { setProofFileName(""); setDisburseLoanObj(l); }} className="flex-1 py-1.5 rounded-md bg-brand text-white font-medium cursor-pointer">Cairkan &amp; Potong</button>
                       <button onClick={() => setRejectLoanObj(l)} className="px-3 py-1.5 rounded-md border border-red-200 text-red-700 font-medium cursor-pointer">Tolak</button>
                     </>
                   )}
@@ -191,13 +191,13 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                   <td className="py-2.5 px-3.5 text-right space-x-1.5 whitespace-nowrap">
                     {l.status === "Menunggu" && !locked && (
                       <>
-                        <button onClick={() => processLoan(l.id)} className="px-2.5 py-1 rounded bg-[#0F2D52] text-white font-medium cursor-pointer">Proses</button>
+                        <button onClick={() => processLoan(l.id)} className="px-2.5 py-1 rounded bg-brand text-white font-medium cursor-pointer">Proses</button>
                         <button onClick={() => setRejectLoanObj(l)} className="px-2.5 py-1 rounded border border-red-200 text-red-700 cursor-pointer">Tolak</button>
                       </>
                     )}
                     {l.status === "Diproses" && !locked && (
                       <>
-                        <button onClick={() => { setProofFileName(""); setDisburseLoanObj(l); }} className="px-2.5 py-1 rounded bg-[#0F2D52] text-white font-medium cursor-pointer">Cairkan</button>
+                        <button onClick={() => { setProofFileName(""); setDisburseLoanObj(l); }} className="px-2.5 py-1 rounded bg-brand text-white font-medium cursor-pointer">Cairkan</button>
                         <button onClick={() => setRejectLoanObj(l)} className="px-2.5 py-1 rounded border border-red-200 text-red-700 cursor-pointer">Tolak</button>
                       </>
                     )}
@@ -241,7 +241,7 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
             <div className="text-slate-500">Auto-sync: otomatis menambahkan potongan <strong>Kasbon Koperasi</strong> di payroll Desember 2026.</div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setDisburseLoanObj(null)} className="px-3 py-1.5 rounded border border-slate-200 cursor-pointer">Batal</button>
-              <button type="submit" className="px-4 py-1.5 rounded bg-[#0F2D52] text-white font-medium cursor-pointer">Konfirmasi Cairkan</button>
+              <button type="submit" className="px-4 py-1.5 rounded bg-brand text-white font-medium cursor-pointer">Konfirmasi Cairkan</button>
             </div>
           </form>
         </div>
@@ -313,7 +313,7 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
             </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setShowManual(false)} className="px-3 py-1.5 rounded border border-slate-200 cursor-pointer">Batal</button>
-              <button type="submit" className="px-4 py-1.5 rounded bg-[#0F2D52] text-white font-medium cursor-pointer">Simpan</button>
+              <button type="submit" className="px-4 py-1.5 rounded bg-brand text-white font-medium cursor-pointer">Simpan</button>
             </div>
           </form>
         </div>

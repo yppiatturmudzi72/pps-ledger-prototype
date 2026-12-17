@@ -140,7 +140,7 @@ export function DashboardView() {
             <button
               onClick={() => setDashLokasi("")}
               className={`px-2.5 py-1 rounded-md border font-medium shrink-0 cursor-pointer ${
-                !activeLocId ? "bg-[#0F2D52] text-white border-[#0F2D52]" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                !activeLocId ? "bg-brand text-white border-brand" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
               }`}
             >
               Semua ({scopedLocs.length})
@@ -154,7 +154,7 @@ export function DashboardView() {
                 disabled={isKorlap}
                 onClick={() => toggleLoc(l.id)}
                 className={`px-2.5 py-1 rounded-md border font-medium shrink-0 cursor-pointer disabled:cursor-default ${
-                  activeLocId === l.id ? "bg-[#0F2D52] text-white border-[#0F2D52]" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  activeLocId === l.id ? "bg-brand text-white border-brand" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                 }`}
               >
                 {l.nama}
@@ -167,7 +167,7 @@ export function DashboardView() {
             <button
               onClick={() => setDashRange("7d")}
               className={`px-2.5 py-1 rounded-md border font-medium cursor-pointer ${
-                dashRange === "7d" ? "bg-[#0F2D52] text-white border-[#0F2D52]" : "bg-white text-slate-700 border-slate-200"
+                dashRange === "7d" ? "bg-brand text-white border-brand" : "bg-white text-slate-700 border-slate-200"
               }`}
             >
               7 Hari
@@ -175,7 +175,7 @@ export function DashboardView() {
             <button
               onClick={() => setDashRange("16d")}
               className={`px-2.5 py-1 rounded-md border font-medium cursor-pointer ${
-                dashRange === "16d" ? "bg-[#0F2D52] text-white border-[#0F2D52]" : "bg-white text-slate-700 border-slate-200"
+                dashRange === "16d" ? "bg-brand text-white border-brand" : "bg-white text-slate-700 border-slate-200"
               }`}
             >
               Des 1–16
@@ -188,7 +188,7 @@ export function DashboardView() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <button
           onClick={() => navigateTo({ page: "employees", lokasiId: activeLocId })}
-          className="bg-white border border-slate-200 hover:border-[#0F2D52] rounded-lg p-3.5 text-left transition cursor-pointer"
+          className="bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer"
         >
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-[11px] font-semibold uppercase tracking-wide">Karyawan</span>
@@ -202,7 +202,7 @@ export function DashboardView() {
 
         <button
           onClick={() => navigateTo({ page: "absensi", subTab: "input", date: TODAY_DATE, lokasiId: activeLocId || scopedLocs[0]?.id })}
-          className="bg-white border border-slate-200 hover:border-[#0F2D52] rounded-lg p-3.5 text-left transition cursor-pointer"
+          className="bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer"
         >
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-[11px] font-semibold uppercase tracking-wide">Hadir 16 Des</span>
@@ -212,13 +212,13 @@ export function DashboardView() {
             {todayInfo.hadir} <span className="text-xs font-normal text-slate-400">/ {aktif}</span>
           </div>
           <div className="mt-2 h-1.5 rounded-full bg-slate-100 overflow-hidden">
-            <div className="h-full bg-[#0F2D52] rounded-full transition-all" style={{ width: `${hadirPct}%` }} />
+            <div className="h-full bg-brand rounded-full transition-all" style={{ width: `${hadirPct}%` }} />
           </div>
         </button>
 
         <button
           onClick={() => navigateTo({ page: isKorlap ? "absensi" : "payroll" })}
-          className="bg-white border border-slate-200 hover:border-[#0F2D52] rounded-lg p-3.5 text-left transition cursor-pointer"
+          className="bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer"
         >
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-[11px] font-semibold uppercase tracking-wide">Gaji Bersih</span>
@@ -230,7 +230,7 @@ export function DashboardView() {
 
         <button
           onClick={() => navigateTo(isKorlap ? { page: "absensi", subTab: "koreksi" } : { page: "koperasi" })}
-          className="bg-white border border-slate-200 hover:border-[#0F2D52] rounded-lg p-3.5 text-left transition cursor-pointer"
+          className="bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer"
         >
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-[11px] font-semibold uppercase tracking-wide">{isKorlap ? "Koreksi" : "Kasbon Cair"}</span>
@@ -259,7 +259,7 @@ export function DashboardView() {
               <button
                 onClick={() => setDashMetric("hadir")}
                 className={`px-2.5 py-1 rounded-md border font-medium cursor-pointer ${
-                  !isUpah ? "bg-[#0F2D52] text-white border-[#0F2D52]" : "bg-white text-slate-600 border-slate-200"
+                  !isUpah ? "bg-brand text-white border-brand" : "bg-white text-slate-600 border-slate-200"
                 }`}
               >
                 Hadir
@@ -267,7 +267,7 @@ export function DashboardView() {
               <button
                 onClick={() => setDashMetric("upah")}
                 className={`px-2.5 py-1 rounded-md border font-medium cursor-pointer ${
-                  isUpah ? "bg-[#0F2D52] text-white border-[#0F2D52]" : "bg-white text-slate-600 border-slate-200"
+                  isUpah ? "bg-brand text-white border-brand" : "bg-white text-slate-600 border-slate-200"
                 }`}
               >
                 Upah
@@ -390,7 +390,7 @@ export function DashboardView() {
                   <button
                     key={item.st}
                     onClick={() => navigateTo({ page: "koperasi", loanStatus: item.st, lokasiId: activeLocId })}
-                    className="px-2.5 py-1.5 rounded-md border border-slate-200 hover:border-[#0F2D52] flex items-center justify-between cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-md border border-slate-200 hover:border-brand flex items-center justify-between cursor-pointer"
                   >
                     <span className="text-slate-600">{item.st}</span>
                     <strong className="tabular text-slate-900">{item.cnt}</strong>
@@ -428,7 +428,7 @@ export function DashboardView() {
                   key={r.loc.id}
                   onClick={() => toggleLoc(r.loc.id)}
                   className={`p-2.5 rounded-md border transition cursor-pointer ${
-                    isSel ? "border-[#0F2D52] bg-slate-50" : "border-slate-200 hover:bg-slate-50/60"
+                    isSel ? "border-brand bg-slate-50" : "border-slate-200 hover:bg-slate-50/60"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
@@ -475,14 +475,14 @@ export function DashboardView() {
                         {l.status === "Menunggu" ? (
                           <button
                             onClick={() => processLoan(l.id)}
-                            className="flex-1 py-1.5 rounded-md bg-[#0F2D52] text-white font-medium hover:bg-[#163D6E] cursor-pointer"
+                            className="flex-1 py-1.5 rounded-md bg-brand text-white font-medium hover:bg-brand-hover cursor-pointer"
                           >
                             Proses
                           </button>
                         ) : (
                           <button
                             onClick={() => setDisburseTargetId(l.id)}
-                            className="flex-1 py-1.5 rounded-md bg-[#0F2D52] text-white font-medium hover:bg-[#163D6E] cursor-pointer"
+                            className="flex-1 py-1.5 rounded-md bg-brand text-white font-medium hover:bg-brand-hover cursor-pointer"
                           >
                             Cairkan
                           </button>
@@ -514,7 +514,7 @@ export function DashboardView() {
                     <div className="flex gap-1.5 pt-1">
                       <button
                         onClick={() => approveCorrection(c.id)}
-                        className="flex-1 py-1.5 rounded-md bg-[#0F2D52] text-white font-medium hover:bg-[#163D6E] cursor-pointer"
+                        className="flex-1 py-1.5 rounded-md bg-brand text-white font-medium hover:bg-brand-hover cursor-pointer"
                       >
                         Setujui
                       </button>
@@ -555,7 +555,7 @@ export function DashboardView() {
                   disburseLoan(disburseLoanObj.id, "");
                   setDisburseTargetId(null);
                 }}
-                className="px-3 py-1.5 rounded-md bg-[#0F2D52] text-white font-medium cursor-pointer"
+                className="px-3 py-1.5 rounded-md bg-brand text-white font-medium cursor-pointer"
               >
                 Konfirmasi Cairkan
               </button>
@@ -585,7 +585,7 @@ export function DashboardView() {
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               placeholder="Tuliskan alasan penolakan..."
-              className="w-full p-2.5 rounded-md border border-slate-300 text-xs focus:outline-none focus:border-[#0F2D52]"
+              className="w-full p-2.5 rounded-md border border-slate-300 text-xs focus:outline-none focus:border-brand"
             />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setRejectTarget(null)} className="px-3 py-1.5 rounded-md border border-slate-200 cursor-pointer">Batal</button>

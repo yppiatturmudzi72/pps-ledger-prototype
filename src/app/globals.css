@@ -1,13 +1,27 @@
 @import "tailwindcss";
 
+/* Design tokens: palet warna ditetapkan (Utilitarian Ledger).
+   Ubah di sini saja; seluruh aplikasi mengikuti. */
+@theme {
+  --color-brand: #0f2d52;        /* aksen utama: navy */
+  --color-brand-hover: #163d6e;  /* hover tombol/aksi utama */
+  --color-canvas: #f7f8fa;       /* latar halaman */
+  --color-ink: #0f172a;          /* teks utama */
+  --color-muted: #64748b;        /* teks sekunder */
+  --color-line: #e2e8f0;         /* garis 1px */
+  --color-ok: #0d9488;           /* sukses/hadir (teal) */
+  --color-warn: #d97706;         /* peringatan/terlambat (amber) */
+  --color-danger: #dc2626;       /* galat/alpa (merah) */
+}
+
 @layer base {
   html,
   body {
     height: 100%;
     margin: 0;
     padding: 0;
-    background-color: #f7f8fa;
-    color: #0f172a;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
     font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
     -webkit-font-smoothing: antialiased;

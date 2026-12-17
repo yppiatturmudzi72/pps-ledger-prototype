@@ -50,7 +50,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
         <button
           onClick={() => setSubTab("rekap")}
           className={`px-3.5 py-2.5 font-medium border-b-2 cursor-pointer ${
-            subTab === "rekap" ? "border-[#0F2D52] text-[#0F2D52] font-semibold" : "border-transparent text-slate-500"
+            subTab === "rekap" ? "border-brand text-brand font-semibold" : "border-transparent text-slate-500"
           }`}
         >
           Rekap Payroll &amp; Slip PDF
@@ -58,7 +58,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
         <button
           onClick={() => setSubTab("potongan")}
           className={`px-3.5 py-2.5 font-medium border-b-2 cursor-pointer ${
-            subTab === "potongan" ? "border-[#0F2D52] text-[#0F2D52] font-semibold" : "border-transparent text-slate-500"
+            subTab === "potongan" ? "border-brand text-brand font-semibold" : "border-transparent text-slate-500"
           }`}
         >
           Potongan Gaji
@@ -104,7 +104,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               {!locked ? (
                 <button
                   onClick={() => togglePayrollLock(true)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#0F2D52] text-white font-medium cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white font-medium cursor-pointer"
                 >
                   <Lock className="w-3.5 h-3.5" /> Kunci Periode
                 </button>
@@ -287,7 +287,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                   <input name="keterangan" disabled={locked} defaultValue="Potongan Desember 2026" className="w-full px-2.5 py-2 rounded border border-slate-300" />
                 </div>
               </div>
-              <button disabled={locked} type="submit" className="w-full sm:w-auto px-4 py-2 rounded-md bg-[#0F2D52] text-white font-medium disabled:opacity-50 cursor-pointer">
+              <button disabled={locked} type="submit" className="w-full sm:w-auto px-4 py-2 rounded-md bg-brand text-white font-medium disabled:opacity-50 cursor-pointer">
                 Terapkan Massal
               </button>
             </form>

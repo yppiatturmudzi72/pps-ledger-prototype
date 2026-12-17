@@ -65,7 +65,7 @@ export function EmployeePortalView({
             <div className="text-xl font-bold tabular text-slate-900">{fmtRp(sum.sisaLimit)}</div>
             <div className="text-xs text-slate-500">{sched.reason}</div>
             <div className="grid grid-cols-2 gap-2 pt-1">
-              <button onClick={() => onChangeTab("kasbon")} className="py-2 rounded-md bg-[#0F2D52] text-white text-xs font-semibold cursor-pointer">
+              <button onClick={() => onChangeTab("kasbon")} className="py-2 rounded-md bg-brand text-white text-xs font-semibold cursor-pointer">
                 Ajukan Kasbon
               </button>
               <button onClick={() => setSlipEmpId(emp.id)} className="py-2 rounded-md border border-slate-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
@@ -158,7 +158,7 @@ export function EmployeePortalView({
               <span>Gaji Bersih</span><span className="tabular">{fmtRp(sum.gajiBersih)}</span>
             </div>
           </div>
-          <button onClick={() => setSlipEmpId(emp.id)} className="w-full py-2.5 rounded-md bg-[#0F2D52] text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+          <button onClick={() => setSlipEmpId(emp.id)} className="w-full py-2.5 rounded-md bg-brand text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
             <Printer className="w-4 h-4" /> Unduh / Cetak Slip PDF
           </button>
         </div>
@@ -192,7 +192,7 @@ export function EmployeePortalView({
                   setLoanNote("");
                   setLoanStep(1);
                 }}
-                className="w-full py-2.5 rounded-md bg-[#0F2D52] text-white font-semibold disabled:opacity-45 cursor-pointer"
+                className="w-full py-2.5 rounded-md bg-brand text-white font-semibold disabled:opacity-45 cursor-pointer"
               >
                 {canApplyLoan ? "Ajukan Kasbon Baru" : "Sisa Limit Belum Mencukupi"}
               </button>
@@ -260,7 +260,7 @@ export function EmployeePortalView({
             {pwErr && <div className="p-2 rounded bg-red-50 border border-red-200 text-red-700">{pwErr}</div>}
             <input name="oldPw" type="password" required placeholder="Password saat ini" className="w-full px-3 py-2 rounded-md border border-slate-300" />
             <input name="newPw" type="password" required minLength={5} placeholder="Password baru (min. 5 karakter)" className="w-full px-3 py-2 rounded-md border border-slate-300" />
-            <button type="submit" className="w-full py-2 rounded-md bg-[#0F2D52] text-white font-semibold cursor-pointer">Simpan Password</button>
+            <button type="submit" className="w-full py-2 rounded-md bg-brand text-white font-semibold cursor-pointer">Simpan Password</button>
           </form>
 
           <button onClick={logout} className="w-full py-2.5 rounded-md border border-red-200 bg-white text-red-700 font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
@@ -298,7 +298,7 @@ export function EmployeePortalView({
             </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setCorTarget(null)} className="px-3 py-1.5 rounded border border-slate-200 cursor-pointer">Batal</button>
-              <button type="submit" className="px-4 py-1.5 rounded bg-[#0F2D52] text-white font-medium cursor-pointer">Kirim ke Korlap</button>
+              <button type="submit" className="px-4 py-1.5 rounded bg-brand text-white font-medium cursor-pointer">Kirim ke Korlap</button>
             </div>
           </form>
         </div>
@@ -357,7 +357,7 @@ export function EmployeePortalView({
                       setLoanErr(null);
                       setLoanStep(2);
                     }}
-                    className="px-4 py-1.5 rounded bg-[#0F2D52] text-white font-medium cursor-pointer"
+                    className="px-4 py-1.5 rounded bg-brand text-white font-medium cursor-pointer"
                   >
                     Lihat Rincian &rarr;
                   </button>
@@ -380,7 +380,7 @@ export function EmployeePortalView({
                       if (!res.ok) { setLoanErr(res.error || "Gagal"); setLoanStep(1); }
                       else setLoanStep(0);
                     }}
-                    className="px-4 py-1.5 rounded bg-[#0F2D52] text-white font-medium cursor-pointer"
+                    className="px-4 py-1.5 rounded bg-brand text-white font-medium cursor-pointer"
                   >
                     Kirim Pengajuan
                   </button>

@@ -55,7 +55,7 @@ export function SlipGajiModal() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#0F2D52] text-white text-xs font-medium hover:bg-[#163D6E] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs font-medium hover:bg-brand-hover cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" /> Cetak / PDF
             </button>
@@ -203,7 +203,7 @@ export function WhatsAppModal({ loan, empName, phone, onClose }: { loan: LoanReq
           <textarea readOnly rows={5} value={msg} className="w-full p-2.5 rounded-md border border-slate-200 bg-slate-50 text-slate-800 text-xs" />
           <div className="flex justify-end gap-2">
             <button onClick={onClose} className="px-3 py-2 rounded-md border border-slate-200 font-medium cursor-pointer">Tutup</button>
-            <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#0F2D52] text-white font-medium hover:bg-[#163D6E]">
+            <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white font-medium hover:bg-brand-hover">
               <MessageSquare className="w-3.5 h-3.5" /> Buka WhatsApp
             </a>
           </div>

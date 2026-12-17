@@ -34,7 +34,7 @@ export function LoginView() {
   };
 
   return (
-    <div className="min-h-dvh bg-[#F7F8FA] flex flex-col items-center justify-center px-4 py-8">
+    <div className="min-h-dvh bg-canvas flex flex-col items-center justify-center px-4 py-8">
       <div className="w-full max-w-[400px] space-y-4">
         {/* Main Login Card */}
         <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
@@ -61,7 +61,7 @@ export function LoginView() {
                 setError(null);
               }}
               className={`py-1.5 rounded transition cursor-pointer ${
-                loginMode === "employee" ? "bg-white text-[#0F2D52] font-semibold shadow-xs" : "text-slate-600"
+                loginMode === "employee" ? "bg-white text-brand font-semibold shadow-xs" : "text-slate-600"
               }`}
             >
               Karyawan (NIK)
@@ -74,7 +74,7 @@ export function LoginView() {
                 setError(null);
               }}
               className={`py-1.5 rounded transition cursor-pointer ${
-                loginMode === "staff" ? "bg-white text-[#0F2D52] font-semibold shadow-xs" : "text-slate-600"
+                loginMode === "staff" ? "bg-white text-brand font-semibold shadow-xs" : "text-slate-600"
               }`}
             >
               Admin / Korlap
@@ -95,7 +95,7 @@ export function LoginView() {
                   showCounter
                   required
                   placeholder="3204011205960001"
-                  className="w-full px-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2D52]"
+                  className="w-full px-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand"
                 />
               ) : (
                 <div className="relative">
@@ -107,7 +107,7 @@ export function LoginView() {
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     placeholder="admin / korlap / keuangan"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2D52]"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand"
                   />
                 </div>
               )}
@@ -126,7 +126,7 @@ export function LoginView() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Masukkan password Anda"
-                  className="w-full pl-9 pr-10 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2D52]"
+                  className="w-full pl-9 pr-10 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand"
                 />
                 <button
                   type="button"
@@ -147,7 +147,7 @@ export function LoginView() {
 
             <button
               type="submit"
-              className="w-full py-2.5 rounded-md bg-[#0F2D52] text-white text-sm font-semibold hover:bg-[#163D6E] active:opacity-95 transition cursor-pointer"
+              className="w-full py-2.5 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover active:opacity-95 transition cursor-pointer"
             >
               Masuk
             </button>
@@ -167,7 +167,7 @@ export function LoginView() {
             className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
             <span className="flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-[#0F2D52]" />
+              <ShieldCheck className="w-4 h-4 text-brand" />
               Akun Demo Pengujian (Data Dummy • 4 Peran)
             </span>
             {showDemoHelp ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
@@ -184,7 +184,7 @@ export function LoginView() {
                     key={acc.username}
                     type="button"
                     onClick={() => quickLogin(acc.username, acc.password)}
-                    className="w-full text-left p-2.5 rounded-md border border-slate-200 hover:border-[#0F2D52] hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
+                    className="w-full text-left p-2.5 rounded-md border border-slate-200 hover:border-brand hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
                   >
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-900">{acc.user.roleLabel}</div>
@@ -199,7 +199,7 @@ export function LoginView() {
                 <button
                   type="button"
                   onClick={() => quickLogin(DEMO_EMPLOYEE_LOGIN.username, DEMO_EMPLOYEE_LOGIN.password)}
-                  className="w-full text-left p-2.5 rounded-md border border-slate-200 hover:border-[#0F2D52] hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
+                  className="w-full text-left p-2.5 rounded-md border border-slate-200 hover:border-brand hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
                 >
                   <div className="min-w-0">
                     <div className="font-semibold text-slate-900">Karyawan ({DEMO_EMPLOYEE_LOGIN.name})</div>

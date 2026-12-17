@@ -73,7 +73,7 @@ export function SettingsView() {
               <span>Tutup Sabtu &amp; Minggu</span>
             </label>
           </div>
-          <button type="submit" className="w-full sm:w-auto px-4 py-2 rounded-md bg-[#0F2D52] text-white font-medium cursor-pointer">
+          <button type="submit" className="w-full sm:w-auto px-4 py-2 rounded-md bg-brand text-white font-medium cursor-pointer">
             Simpan Pengaturan
           </button>
         </form>

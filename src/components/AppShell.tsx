@@ -83,7 +83,7 @@ export function AppShell() {
 
   if (!hydrated) {
     return (
-      <div className="min-h-dvh bg-[#F7F8FA] flex items-center justify-center text-xs text-slate-500">
+      <div className="min-h-dvh bg-canvas flex items-center justify-center text-xs text-slate-500">
         Memuat aplikasi…
       </div>
     );
@@ -171,7 +171,7 @@ export function AppShell() {
   const currentTitle = isEmployee ? EMP_TITLES[empTab] : PAGE_TITLES[page] || "HRIS & Koperasi";
 
   return (
-    <div className="h-dvh w-full flex flex-col lg:flex-row overflow-hidden bg-[#F7F8FA]">
+    <div className="h-dvh w-full flex flex-col lg:flex-row overflow-hidden bg-canvas">
       {/* DESKTOP FIXED SIDEBAR */}
       <aside className="hidden lg:flex lg:flex-col w-60 shrink-0 h-dvh bg-white border-r border-slate-200 no-print">
         <div className="p-4 border-b border-slate-200 flex items-center gap-2.5">
@@ -195,7 +195,7 @@ export function AppShell() {
                 onClick={item.onClick}
                 className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium transition cursor-pointer ${
                   item.active
-                    ? "bg-slate-100 text-[#0F2D52] font-semibold border border-slate-200"
+                    ? "bg-slate-100 text-brand font-semibold border border-slate-200"
                     : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 border border-transparent"
                 }`}
               >
@@ -228,7 +228,7 @@ export function AppShell() {
       {/* MAIN COLUMN (Fixed Header + Independently Scrolling Content) */}
       <div className="flex-1 flex flex-col min-w-0 h-dvh overflow-hidden">
         {/* TOP APP BAR — Pinned at top on both Mobile & Desktop */}
-        <header className="shrink-0 z-20 no-print bg-[#0F2D52] text-white lg:bg-white lg:text-slate-900 border-b border-slate-200 px-4 lg:px-6 py-3 flex items-center justify-between gap-2">
+        <header className="shrink-0 z-20 no-print bg-brand text-white lg:bg-white lg:text-slate-900 border-b border-slate-200 px-4 lg:px-6 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="lg:hidden w-8 h-8 rounded-md bg-white p-1 flex items-center justify-center shrink-0">
               <img src="./logo-mark.png" alt="Logo" className="w-full h-full object-contain select-none" />
@@ -358,7 +358,7 @@ export function AppShell() {
               onClick={tab.onClick}
               className={`relative py-2.5 flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer border-t-2 transition ${
                 tab.active
-                  ? "border-[#0F2D52] text-[#0F2D52] font-semibold"
+                  ? "border-brand text-brand font-semibold"
                   : "border-transparent text-slate-500"
               }`}
             >
