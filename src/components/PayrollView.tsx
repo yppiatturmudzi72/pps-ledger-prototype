@@ -1,5 +1,7 @@
 "use client";
 
+import Select from "./Select";
+import Pager, { usePaged } from "./Pager";
 import React, { useEffect, useState } from "react";
 import { Download, Lock, Printer, Unlock } from "lucide-react";
 import { useApp } from "@/lib/store";
@@ -44,6 +46,8 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
     byJenis[p.jenis].count += 1;
   });
 
+  const pg = usePaged(rows);
+
   return (
     <div className="space-y-4">
       <div className="border-b border-slate-200 flex items-center gap-1 text-xs sm:text-sm">
@@ -69,10 +73,10 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
         <div className="space-y-3">
           <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
             <div className="flex items-center gap-2">
-              <select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="flex-1 lg:flex-none px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+              <Select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="flex-1 lg:flex-none px-2.5 py-2 rounded-md border border-slate-300 bg-white">
                 <option value="">Semua Lokasi ({rows.length} org)</option>
                 {data.locations.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
-              </select>
+              </Select>
             </div>
             <div className="grid grid-cols-2 lg:flex items-center gap-2">
               <button
@@ -135,7 +139,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 <div>Kasbon -{fmtRp(totKasbon)}</div>
               </div>
             </div>
-            {rows.map(({ emp, sum }) => (
+            {pg.rows.map(({ emp, sum }) => (
               <div key={emp.id} className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -180,7 +184,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {rows.map(({ emp, sum }) => (
+                {pg.rows.map(({ emp, sum }) => (
                   <tr key={emp.id} className="hover:bg-slate-50">
                     <td className="py-2.5 px-3.5"><div className="font-semibold">{emp.nama}</div><div className="text-slate-500 tabular">{emp.bank} &bull; {emp.noRek}</div></td>
                     <td className="py-2.5 px-3.5">{data.locations.find((l) => l.id === emp.lokasiId)?.nama}</td>
@@ -209,6 +213,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               </tfoot>
             </table>
           </div>
+          <Pager p={pg.pager} />
         </div>
       ) : (
         <div className="space-y-4">
@@ -259,10 +264,10 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block font-medium mb-1">Lokasi</label>
-                  <select name="lokasiId" disabled={locked} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
+                  <Select name="lokasiId" disabled={locked} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
                     <option value="">Semua Lokasi</option>
                     {data.locations.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="block font-medium mb-1">Jenis Potongan*</label>
@@ -314,15 +319,15 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block font-medium mb-1">Karyawan*</label>
-                  <select name="karyawanId" disabled={locked} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
+                  <Select name="karyawanId" disabled={locked} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
                     {data.employees.filter((e) => e.status !== "Resign").map((e) => <option key={e.id} value={e.id}>{e.nama}</option>)}
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="block font-medium mb-1">Jenis*</label>
-                  <select name="jenis" disabled={locked} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
+                  <Select name="jenis" disabled={locked} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
                     {["Admin Bank", "BPU / BPJS", "Seragam", "Claim"].map((j) => <option key={j} value={j}>{j}</option>)}
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="block font-medium mb-1">Nominal Baru*</label>

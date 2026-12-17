@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-/** Angka yang bergerak naik dari 0 ke nilai akhir (ease-out). Menghormati prefers-reduced-motion. */
+/** Angka yang bergerak naik dari 0 ke nilai akhir (ease-out). */
 export default function CountUp({
   value,
   format = (n: number) => String(Math.round(n)),
@@ -16,9 +16,8 @@ export default function CountUp({
   const prev = useRef(0);
 
   useEffect(() => {
-    const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const from = prev.current;
-    if (reduce || from === value) {
+        const from = prev.current;
+    if (from === value) {
       setShown(value);
       prev.current = value;
       return;

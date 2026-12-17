@@ -1,5 +1,6 @@
 "use client";
 
+import Select from "./Select";
 import React, { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useApp } from "@/lib/store";
@@ -62,11 +63,11 @@ export function SettingsView() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block font-medium mb-1">Override Darurat</label>
-              <select name="overrideMode" defaultValue={s.overrideMode} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
+              <Select name="overrideMode" defaultValue={s.overrideMode} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
                 <option value="auto">Otomatis Sesuai Jadwal</option>
                 <option value="force_open">Paksa Buka Sekarang</option>
                 <option value="force_closed">Paksa Tutup Sementara</option>
-              </select>
+              </Select>
             </div>
             <label className="flex items-center gap-2 pt-2 sm:pt-6 cursor-pointer">
               <input type="checkbox" name="weekdaysOnly" defaultChecked={s.weekdaysOnly} />
@@ -154,10 +155,10 @@ export function AuditLogView() {
   return (
     <div className="space-y-3 text-xs">
       <div className="bg-white border border-slate-200 rounded-lg p-3 flex items-center justify-between gap-2">
-        <select value={modul} onChange={(e) => setModul(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+        <Select value={modul} onChange={(e) => setModul(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white">
           <option value="">Semua Modul ({logs.length})</option>
           {["Karyawan", "Absensi", "Koperasi", "Potongan", "Payroll", "Pengaturan"].map((m) => <option key={m} value={m}>{m}</option>)}
-        </select>
+        </Select>
         <span className="text-slate-500">Log permanen (read-only)</span>
       </div>
 

@@ -1,5 +1,7 @@
 "use client";
 
+import Select from "./Select";
+import Pager, { usePaged } from "./Pager";
 import React, { useEffect, useState } from "react";
 import { Download, MessageSquare, Plus, X } from "lucide-react";
 import { useApp } from "@/lib/store";
@@ -52,6 +54,8 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
 
   const manualSum = getPayrollSummary(data, manualEmpId);
 
+  const pg = usePaged(filtered);
+
   return (
     <div className="space-y-4">
       {/* KPI Strip */}
@@ -65,18 +69,18 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
       <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
         <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2">
           <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama, NIK, kode..." className="col-span-2 lg:w-52 px-3 py-2 rounded-md border border-slate-300" />
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white">
             <option value="">Semua Status</option>
             {["Menunggu", "Diproses", "Dicairkan", "Ditolak", "Dibatalkan"].map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <select value={bankFilter} onChange={(e) => setBankFilter(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+          </Select>
+          <Select value={bankFilter} onChange={(e) => setBankFilter(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white">
             <option value="">Semua Bank ({data.banks.length})</option>
             {data.banks.map((b) => <option key={b} value={b}>{b}</option>)}
-          </select>
-          <select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="col-span-2 lg:col-span-1 px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+          </Select>
+          <Select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="col-span-2 lg:col-span-1 px-2.5 py-2 rounded-md border border-slate-300 bg-white">
             <option value="">Semua Lokasi</option>
             {data.locations.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
-          </select>
+          </Select>
         </div>
 
         <div className="grid grid-cols-2 lg:flex items-center gap-2">
@@ -109,7 +113,7 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
         {filtered.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-lg p-6 text-center text-slate-500">Tidak ada kasbon sesuai filter.</div>
         ) : (
-          filtered.map((l) => {
+          pg.rows.map((l) => {
             const emp = data.employees.find((e) => e.id === l.karyawanId);
             const loc = data.locations.find((x) => x.id === emp?.lokasiId);
             return (
@@ -173,7 +177,7 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
-            {filtered.map((l) => {
+            {pg.rows.map((l) => {
               const emp = data.employees.find((e) => e.id === l.karyawanId);
               const loc = data.locations.find((x) => x.id === emp?.lokasiId);
               return (
@@ -213,6 +217,8 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
           </tbody>
         </table>
       </div>
+
+      <Pager p={pg.pager} />
 
       {/* Disburse Modal */}
       {disburseLoanObj && (
@@ -289,9 +295,9 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
             {manualErr && <div className="p-2 rounded bg-red-50 border border-red-200 text-red-700">{manualErr}</div>}
             <div>
               <label className="block font-medium mb-1">Karyawan</label>
-              <select value={manualEmpId} onChange={(e) => setManualEmpId(e.target.value)} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
+              <Select value={manualEmpId} onChange={(e) => setManualEmpId(e.target.value)} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
                 {data.employees.filter((e) => e.status === "Aktif").map((e) => <option key={e.id} value={e.id}>{e.nama}</option>)}
-              </select>
+              </Select>
               <div className="text-slate-500 tabular mt-1">Gaji berjalan: {fmtRp(manualSum.gajiKotor)} &bull; Sisa limit: <strong>{fmtRp(manualSum.sisaLimit)}</strong></div>
             </div>
             <div>

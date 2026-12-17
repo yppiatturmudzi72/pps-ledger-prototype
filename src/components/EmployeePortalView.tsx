@@ -1,5 +1,6 @@
 "use client";
 
+import Select from "./Select";
 import React, { useState } from "react";
 import { FileText, LogOut, Printer, X } from "lucide-react";
 import { useApp } from "@/lib/store";
@@ -288,9 +289,9 @@ export function EmployeePortalView({
             <div className="flex justify-between"><span className="text-slate-500">Tanggal</span><strong className="tabular">{fmtDateId(corTarget.tanggal)}</strong></div>
             <div>
               <label className="block font-medium mb-1">Status Seharusnya</label>
-              <select value={corStatus} onChange={(e) => setCorStatus(e.target.value)} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
+              <Select value={corStatus} onChange={(e) => setCorStatus(e.target.value)} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
                 {["12", "11", "10", "9", "8", "7", "6", "Izin", "Sakit"].map((o) => <option key={o} value={o}>{Number.isInteger(Number(o)) ? `${o} Jam` : o}</option>)}
-              </select>
+              </Select>
             </div>
             <div>
               <label className="block font-medium mb-1">Alasan*</label>

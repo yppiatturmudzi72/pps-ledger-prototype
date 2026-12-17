@@ -1,5 +1,7 @@
 "use client";
 
+import Select from "./Select";
+import Pager, { usePaged } from "./Pager";
 import React, { useState } from "react";
 import { Plus, Search, Upload, X, Printer, Download } from "lucide-react";
 import { useApp } from "@/lib/store";
@@ -92,6 +94,8 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
     else setShowAdd(false);
   };
 
+  const pg = usePaged(filtered);
+
   return (
     <div className="space-y-4">
       {/* KPI */}
@@ -115,7 +119,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
               className="w-full pl-8 pr-3 py-2 rounded-md border border-slate-300 focus:outline-none focus:border-brand"
             />
           </div>
-          <select
+          <Select
             disabled={isKorlap}
             value={lokasi}
             onChange={(e) => setLokasi(e.target.value)}
@@ -125,13 +129,13 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
             {scopedLocs.map((l) => (
               <option key={l.id} value={l.id}>{l.nama}</option>
             ))}
-          </select>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+          </Select>
+          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white">
             <option value="">Semua Status</option>
             {["Aktif", "Cuti", "Nonaktif", "Resign"].map((s) => (
               <option key={s} value={s}>{s}</option>
             ))}
-          </select>
+          </Select>
         </div>
 
         {canEdit && (
@@ -151,7 +155,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
         {filtered.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-lg p-6 text-center text-slate-500">Tidak ada karyawan sesuai filter.</div>
         ) : (
-          filtered.map((e) => {
+          pg.rows.map((e) => {
             const loc = data.locations.find((l) => l.id === e.lokasiId);
             return (
               <div key={e.id} onClick={() => setDrawerEmpId(e.id)} className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2 cursor-pointer">
@@ -194,7 +198,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {filtered.map((e) => {
+              {pg.rows.map((e) => {
                 const loc = data.locations.find((l) => l.id === e.lokasiId);
                 return (
                   <tr key={e.id} onClick={() => setDrawerEmpId(e.id)} className="hover:bg-slate-50 cursor-pointer">
@@ -215,6 +219,8 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
           </table>
         </div>
       </div>
+
+      <Pager p={pg.pager} />
 
       {/* Employee Side Drawer */}
       {drawerEmp && drawerSum && (
@@ -319,21 +325,21 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                 <div><label className="block font-medium mb-1">Tanggal Lahir*</label><input name="tglLahir" type="date" defaultValue="1998-05-10" required className="w-full px-2.5 py-2 rounded border border-slate-300" /></div>
                 <div>
                   <label className="block font-medium mb-1">Lokasi*</label>
-                  <select name="lokasiId" className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
+                  <Select name="lokasiId" className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
                     {scopedLocs.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="block font-medium mb-1">Pendidikan*</label>
-                  <select name="pendidikan" defaultValue="SMA/SMK" className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
+                  <Select name="pendidikan" defaultValue="SMA/SMK" className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
                     {["SD", "SMP", "SMA/SMK", "D3", "S1", "S2"].map((p) => <option key={p} value={p}>{p}</option>)}
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="block font-medium mb-1">Bank*</label>
-                  <select name="bank" className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
+                  <Select name="bank" className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
                     {data.banks.map((b) => <option key={b} value={b}>{b}</option>)}
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="block font-medium mb-1">No Rekening*</label>

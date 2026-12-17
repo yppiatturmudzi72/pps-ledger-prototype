@@ -1,5 +1,7 @@
 "use client";
 
+import Select from "./Select";
+import Pager, { usePaged } from "./Pager";
 import React, { useEffect, useState } from "react";
 import { Check, Download, Lock, X } from "lucide-react";
 import { useApp } from "@/lib/store";
@@ -113,6 +115,10 @@ export function AbsensiView({
     return true;
   });
 
+  const pgInput = usePaged(activeEmps);
+  const pgCor = usePaged(pendingCorList);
+  const pgLap = usePaged(lapRows);
+
   return (
     <div className="space-y-4">
       {/* Sub-tabs */}
@@ -149,9 +155,9 @@ export function AbsensiView({
           <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
             <div className="grid grid-cols-2 lg:flex items-center gap-2">
               <input type="date" value={dStr} onChange={(e) => setDStr(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 tabular bg-white" />
-              <select disabled={isKorlap} value={locId} onChange={(e) => setLocId(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50">
+              <Select disabled={isKorlap} value={locId} onChange={(e) => setLocId(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50">
                 {scopedLocs.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
-              </select>
+              </Select>
               <span className="col-span-2 text-slate-500 tabular">
                 {activeEmps.length} karyawan aktif &bull; Tarif 12 Jam: <strong className="text-slate-900">{fmtRp(loc?.rate12h || 100000)}</strong>
               </span>
@@ -174,7 +180,7 @@ export function AbsensiView({
 
           {/* Mobile Cards */}
           <div className="lg:hidden space-y-2.5 text-xs">
-            {activeEmps.map((e) => {
+            {pgInput.rows.map((e) => {
               const cur = draft[e.id] || { status: "12", catatan: "" };
               return (
                 <div key={e.id} className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
@@ -185,7 +191,7 @@ export function AbsensiView({
                     </div>
                     <span className="font-bold tabular text-slate-900">{fmtRp(calcUpah(data.locations, locId, cur.status))}</span>
                   </div>
-                  <select
+                  <Select
                     disabled={readOnly}
                     value={cur.status}
                     onChange={(ev) => setDraft((prev) => ({ ...prev, [e.id]: { ...cur, status: ev.target.value } }))}
@@ -196,7 +202,7 @@ export function AbsensiView({
                         {Number.isInteger(Number(o)) ? `${o} Jam (${fmtRp(calcUpah(data.locations, locId, o))})` : `${o} (Rp 0)`}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <input
                     disabled={readOnly}
                     type="text"
@@ -222,13 +228,13 @@ export function AbsensiView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {activeEmps.map((e) => {
+                {pgInput.rows.map((e) => {
                   const cur = draft[e.id] || { status: "12", catatan: "" };
                   return (
                     <tr key={e.id}>
                       <td className="py-2.5 px-3.5"><div className="font-semibold text-slate-900">{e.nama}</div><div className="text-slate-500 tabular">{e.nik}</div></td>
                       <td className="py-2.5 px-3.5">
-                        <select
+                        <Select
                           disabled={readOnly}
                           value={cur.status}
                           onChange={(ev) => setDraft((prev) => ({ ...prev, [e.id]: { ...cur, status: ev.target.value } }))}
@@ -239,7 +245,7 @@ export function AbsensiView({
                               {Number.isInteger(Number(o)) ? `${o} Jam (${fmtRp(calcUpah(data.locations, locId, o))})` : `${o} (Rp 0)`}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </td>
                       <td className="py-2.5 px-3.5 text-right font-semibold tabular">{fmtRp(calcUpah(data.locations, locId, cur.status))}</td>
                       <td className="py-2.5 px-3.5">
@@ -258,6 +264,7 @@ export function AbsensiView({
               </tbody>
             </table>
           </div>
+          <Pager p={pgInput.pager} />
         </div>
       )}
 
@@ -267,7 +274,7 @@ export function AbsensiView({
           {pendingCorList.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-lg p-6 text-center text-slate-500">Belum ada pengajuan koreksi absensi.</div>
           ) : (
-            pendingCorList.map((c) => {
+            pgCor.rows.map((c) => {
               const emp = data.employees.find((e) => e.id === c.karyawanId);
               const l = data.locations.find((x) => x.id === c.lokasiId);
               return (
@@ -294,6 +301,7 @@ export function AbsensiView({
               );
             })
           )}
+          <Pager p={pgCor.pager} />
         </div>
       )}
 
@@ -351,16 +359,16 @@ export function AbsensiView({
               </div>
             )}
             <div className="grid grid-cols-2 gap-2 max-w-md">
-              <select disabled={isKorlap} value={lapLokasi} onChange={(e) => setLapLokasi(e.target.value)} className="px-2.5 py-1.5 rounded border border-slate-300 bg-white">
+              <Select disabled={isKorlap} value={lapLokasi} onChange={(e) => setLapLokasi(e.target.value)} className="px-2.5 py-1.5 rounded border border-slate-300 bg-white">
                 <option value="">Semua Lokasi</option>
                 {scopedLocs.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
-              </select>
+              </Select>
               <input type="text" value={lapSearch} onChange={(e) => setLapSearch(e.target.value)} placeholder="Cari nama / NIK..." className="px-2.5 py-1.5 rounded border border-slate-300" />
             </div>
           </div>
 
           <div className="space-y-2">
-            {lapRows.slice(0, 30).map((r) => {
+            {pgLap.rows.map((r) => {
               const emp = data.employees.find((e) => e.id === r.karyawanId);
               const l = data.locations.find((x) => x.id === r.lokasiId);
               return (
@@ -377,6 +385,7 @@ export function AbsensiView({
               );
             })}
           </div>
+          <Pager p={pgLap.pager} />
         </div>
       )}
 
