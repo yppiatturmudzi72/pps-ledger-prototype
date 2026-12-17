@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Download, Lock, Printer, Unlock } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, downloadCsv, fmtRp, getPayrollSummary } from "@/lib/seed";
+import { NumericInput } from "./NumericInput";
 
 export function PayrollView({ initialTab }: { initialTab?: string }) {
   const { data, togglePayrollLock, applyBulkDeduction, saveSingleDeduction, setSlipEmpId, showToast } = useApp();
@@ -13,6 +14,8 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   const [subTab, setSubTab] = useState<"rekap" | "potongan">(initialTab === "potongan" ? "potongan" : "rekap");
   const [locFilter, setLocFilter] = useState("");
   const [bulkErr, setBulkErr] = useState<string | null>(null);
+  const [bulkNominal, setBulkNominal] = useState("");
+  const [singleNominal, setSingleNominal] = useState("");
 
   useEffect(() => {
     if (initialTab === "rekap" || initialTab === "potongan") setSubTab(initialTab);
@@ -237,11 +240,14 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 const res = applyBulkDeduction(
                   String(fd.get("lokasiId")),
                   String(fd.get("jenis")),
-                  Number(fd.get("nominal")),
+                  Number(bulkNominal || 0),
                   String(fd.get("keterangan"))
                 );
                 if (!res.ok) setBulkErr(res.error || "Gagal");
-                else e.currentTarget.reset();
+                else {
+                  setBulkNominal("");
+                  e.currentTarget.reset();
+                }
               }}
               className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 text-xs"
             >
@@ -263,8 +269,18 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                   <input name="jenis" required disabled={locked} placeholder="Seragam / Claim" className="w-full px-2.5 py-2 rounded border border-slate-300" />
                 </div>
                 <div>
-                  <label className="block font-medium mb-1">Nominal (Rp)*</label>
-                  <input name="nominal" type="number" min={0} step={500} required disabled={locked} placeholder="25000" className="w-full px-2.5 py-2 rounded border border-slate-300 tabular" />
+                  <label className="block font-medium mb-1">Nominal*</label>
+                  <NumericInput
+                    value={bulkNominal}
+                    onValueChange={setBulkNominal}
+                    maxLength={8}
+                    formatThousands
+                    prefix="Rp"
+                    required
+                    disabled={locked}
+                    placeholder="25.000"
+                    className="w-full px-2.5 py-2 rounded border border-slate-300"
+                  />
                 </div>
                 <div>
                   <label className="block font-medium mb-1">Keterangan</label>
@@ -283,9 +299,10 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 saveSingleDeduction(
                   String(fd.get("karyawanId")),
                   String(fd.get("jenis")),
-                  Number(fd.get("nominal")),
+                  Number(singleNominal || 0),
                   String(fd.get("keterangan")) || "Koreksi individual"
                 );
+                setSingleNominal("");
                 e.currentTarget.reset();
               }}
               className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 text-xs"
@@ -309,7 +326,17 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 </div>
                 <div>
                   <label className="block font-medium mb-1">Nominal Baru*</label>
-                  <input name="nominal" type="number" min={0} step={500} required disabled={locked} className="w-full px-2.5 py-2 rounded border border-slate-300 tabular" />
+                  <NumericInput
+                    value={singleNominal}
+                    onValueChange={setSingleNominal}
+                    maxLength={8}
+                    formatThousands
+                    prefix="Rp"
+                    required
+                    disabled={locked}
+                    placeholder="0"
+                    className="w-full px-2.5 py-2 rounded border border-slate-300"
+                  />
                 </div>
                 <div>
                   <label className="block font-medium mb-1">Keterangan</label>

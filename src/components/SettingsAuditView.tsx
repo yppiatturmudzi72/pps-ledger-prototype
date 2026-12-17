@@ -4,12 +4,20 @@ import React, { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { fmtRp } from "@/lib/seed";
+import { NumericInput } from "./NumericInput";
 
 export function SettingsView() {
   const { data, updateSettings, addBank, updateLocationRate, resetDemoData } = useApp();
   const s = data.settings;
   const [bankInput, setBankInput] = useState("");
   const [bankErr, setBankErr] = useState<string | null>(null);
+  const [openDay, setOpenDay] = useState(String(s.koperasiOpenDay));
+  const [closeDay, setCloseDay] = useState(String(s.koperasiCloseDay));
+  const [limitPercent, setLimitPercent] = useState(String(s.limitPercent));
+  const [flatAdminFee, setFlatAdminFee] = useState(String(s.flatAdminFee));
+  const [locRates, setLocRates] = useState<Record<string, string>>(() =>
+    Object.fromEntries(data.locations.map((l) => [l.id, String(l.rate12h)]))
+  );
 
   return (
     <div className="space-y-4">
@@ -19,10 +27,10 @@ export function SettingsView() {
             e.preventDefault();
             const fd = new FormData(e.currentTarget);
             updateSettings({
-              koperasiOpenDay: Number(fd.get("openDay")),
-              koperasiCloseDay: Number(fd.get("closeDay")),
-              limitPercent: Number(fd.get("limitPercent")),
-              flatAdminFee: Number(fd.get("flatAdminFee")),
+              koperasiOpenDay: Math.min(28, Math.max(1, Number(openDay) || 5)),
+              koperasiCloseDay: Math.min(31, Math.max(1, Number(closeDay) || 25)),
+              limitPercent: Math.min(90, Math.max(10, Number(limitPercent) || 60)),
+              flatAdminFee: Number(flatAdminFee) || 0,
               overrideMode: String(fd.get("overrideMode")) as "auto" | "force_open" | "force_closed",
               weekdaysOnly: fd.get("weekdaysOnly") === "on",
             });
@@ -34,10 +42,22 @@ export function SettingsView() {
             <p className="text-slate-500">Berlaku langsung secara real-time di Portal Karyawan.</p>
           </div>
           <div className="grid grid-cols-2 gap-2.5">
-            <div><label className="block font-medium mb-1">Tgl Buka (1–28)</label><input name="openDay" type="number" min={1} max={28} defaultValue={s.koperasiOpenDay} className="w-full px-2.5 py-2 rounded border border-slate-300 tabular" /></div>
-            <div><label className="block font-medium mb-1">Tgl Tutup (1–31)</label><input name="closeDay" type="number" min={1} max={31} defaultValue={s.koperasiCloseDay} className="w-full px-2.5 py-2 rounded border border-slate-300 tabular" /></div>
-            <div><label className="block font-medium mb-1">Limit (% Gaji)</label><input name="limitPercent" type="number" min={10} max={90} defaultValue={s.limitPercent} className="w-full px-2.5 py-2 rounded border border-slate-300 tabular" /></div>
-            <div><label className="block font-medium mb-1">Admin Flat (Rp)</label><input name="flatAdminFee" type="number" min={0} step={1000} defaultValue={s.flatAdminFee} className="w-full px-2.5 py-2 rounded border border-slate-300 tabular" /></div>
+            <div>
+              <label className="block font-medium mb-1">Tgl Buka (1–28)</label>
+              <NumericInput value={openDay} onValueChange={setOpenDay} maxLength={2} required className="w-full px-2.5 py-2 rounded border border-slate-300" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Tgl Tutup (1–31)</label>
+              <NumericInput value={closeDay} onValueChange={setCloseDay} maxLength={2} required className="w-full px-2.5 py-2 rounded border border-slate-300" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Limit (% Gaji)</label>
+              <NumericInput value={limitPercent} onValueChange={setLimitPercent} maxLength={2} required className="w-full px-2.5 py-2 rounded border border-slate-300" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Admin Flat</label>
+              <NumericInput value={flatAdminFee} onValueChange={setFlatAdminFee} maxLength={7} formatThousands prefix="Rp" required className="w-full px-2.5 py-2 rounded border border-slate-300" />
+            </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
@@ -106,14 +126,15 @@ export function SettingsView() {
                 <div className="font-semibold text-slate-900 truncate">{l.nama}</div>
                 <div className="text-slate-500 tabular">{l.kode} &bull; {l.jamMasuk}–{l.jamPulang}</div>
               </div>
-              <div className="text-right shrink-0">
-                <input
-                  type="number"
-                  step={5000}
-                  min={50000}
-                  defaultValue={l.rate12h}
-                  onBlur={(e) => updateLocationRate(l.id, Number(e.target.value) || 100000)}
-                  className="w-28 px-2.5 py-1.5 rounded border border-slate-300 text-right tabular font-medium"
+              <div className="text-right shrink-0 w-32">
+                <NumericInput
+                  value={locRates[l.id] ?? String(l.rate12h)}
+                  onValueChange={(digits) => setLocRates((prev) => ({ ...prev, [l.id]: digits }))}
+                  onBlur={() => updateLocationRate(l.id, Number(locRates[l.id]) || 100000)}
+                  maxLength={7}
+                  formatThousands
+                  prefix="Rp"
+                  className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-right font-medium"
                 />
                 <div className="text-[11px] text-slate-500 tabular mt-0.5">{fmtRp(l.rate12h / 12)}/jam</div>
               </div>

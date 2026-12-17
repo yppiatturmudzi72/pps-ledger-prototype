@@ -4,9 +4,11 @@ import React, { useState } from "react";
 import { Eye, EyeOff, Lock, User, ChevronDown, ChevronUp, ShieldCheck } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { DEMO_EMPLOYEE_LOGIN, STAFF_ACCOUNTS } from "@/lib/seed";
+import { NumericInput } from "./NumericInput";
 
 export function LoginView() {
   const { login, data } = useApp();
+  const [loginMode, setLoginMode] = useState<"employee" | "staff">("employee");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
@@ -16,6 +18,10 @@ export function LoginView() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (loginMode === "employee" && identifier.length !== 16) {
+      setError("NIK Karyawan wajib tepat 16 digit angka.");
+      return;
+    }
     const res = login(identifier, password);
     if (!res.ok) setError(res.error || "Gagal masuk.");
   };
@@ -44,23 +50,65 @@ export function LoginView() {
             </div>
           </div>
 
+          <div className="grid grid-cols-2 p-1 rounded-md bg-slate-100 border border-slate-200 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => {
+                setLoginMode("employee");
+                setIdentifier("");
+                setError(null);
+              }}
+              className={`py-1.5 rounded transition cursor-pointer ${
+                loginMode === "employee" ? "bg-white text-[#0F2D52] font-semibold shadow-xs" : "text-slate-600"
+              }`}
+            >
+              Karyawan (NIK)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLoginMode("staff");
+                setIdentifier("");
+                setError(null);
+              }}
+              className={`py-1.5 rounded transition cursor-pointer ${
+                loginMode === "staff" ? "bg-white text-[#0F2D52] font-semibold shadow-xs" : "text-slate-600"
+              }`}
+            >
+              Admin / Korlap
+            </button>
+          </div>
+
           <form onSubmit={handleSubmit} className="space-y-3.5" autoComplete="off">
             <div>
               <label htmlFor="login-id" className="block text-xs font-medium text-slate-700 mb-1">
-                Username Admin atau NIK Karyawan
+                {loginMode === "employee" ? "NIK Karyawan (16 Digit)" : "Username Admin / Korlap"}
               </label>
-              <div className="relative">
-                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
+              {loginMode === "employee" ? (
+                <NumericInput
                   id="login-id"
-                  type="text"
-                  required
                   value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="Contoh: admin atau 3204011205960001"
-                  className="w-full pl-9 pr-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2D52] tabular"
+                  onValueChange={setIdentifier}
+                  exactLength={16}
+                  showCounter
+                  required
+                  placeholder="3204011205960001"
+                  className="w-full px-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2D52]"
                 />
-              </div>
+              ) : (
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="login-id"
+                    type="text"
+                    required
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="admin / korlap / keuangan"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2D52]"
+                  />
+                </div>
+              )}
             </div>
 
             <div>

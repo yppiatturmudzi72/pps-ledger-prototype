@@ -5,6 +5,7 @@ import { Plus, Search, Upload, X, Printer, Download } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { TODAY_DATE, downloadCsv, fmtDateId, fmtRp, getPayrollSummary } from "@/lib/seed";
 import { StatusBadge } from "./ui";
+import { NumericInput } from "./NumericInput";
 
 export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const { data, addEmployee, importSampleEmployees, resetEmployeePassword, setSlipEmpId } = useApp();
@@ -19,6 +20,12 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const [showAdd, setShowAdd] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+
+  // Strict numeric form fields
+  const [nikVal, setNikVal] = useState("");
+  const [noKkVal, setNoKkVal] = useState("");
+  const [noHpVal, setNoHpVal] = useState("");
+  const [noRekVal, setNoRekVal] = useState("");
 
   const scopedLocs = isKorlap ? data.locations.filter((l) => l.id === session.lokasiId) : data.locations;
   const base = isKorlap ? data.employees.filter((e) => e.lokasiId === session.lokasiId) : data.employees;
@@ -37,24 +44,49 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const drawerEmp = drawerEmpId ? data.employees.find((e) => e.id === drawerEmpId) : null;
   const drawerSum = drawerEmp ? getPayrollSummary(data, drawerEmp.id) : null;
 
+  const openAddModal = () => {
+    setAddError(null);
+    setNikVal("");
+    setNoKkVal("");
+    setNoHpVal("");
+    setNoRekVal("");
+    setShowAdd(true);
+  };
+
   const handleAdd = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setAddError(null);
+    if (nikVal.length !== 16) {
+      setAddError("NIK wajib tepat 16 digit angka.");
+      return;
+    }
+    if (noKkVal.length !== 16) {
+      setAddError("No KK wajib tepat 16 digit angka.");
+      return;
+    }
+    if (noHpVal.length < 10) {
+      setAddError("No HP / WA minimal 10 digit angka.");
+      return;
+    }
+    if (noRekVal.length < 6) {
+      setAddError("No Rekening minimal 6 digit angka.");
+      return;
+    }
     const fd = new FormData(e.currentTarget);
     const res = addEmployee({
-      nik: String(fd.get("nik")),
-      noKk: String(fd.get("noKk")),
+      nik: nikVal,
+      noKk: noKkVal,
       nama: String(fd.get("nama")),
       tempatLahir: String(fd.get("tempatLahir")),
       tglLahir: String(fd.get("tglLahir")),
       alamat: String(fd.get("alamat")),
-      noHp: String(fd.get("noHp")),
+      noHp: noHpVal,
       pendidikan: String(fd.get("pendidikan")),
       ibuKandung: String(fd.get("ibuKandung")),
       tglJoin: String(fd.get("tglJoin")),
       lokasiId: String(fd.get("lokasiId")),
       bank: String(fd.get("bank")),
-      noRek: String(fd.get("noRek")),
+      noRek: noRekVal,
     });
     if (!res.ok) setAddError(res.error || "Gagal menyimpan");
     else setShowAdd(false);
@@ -107,7 +139,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
             <button onClick={() => setShowImport(true)} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 bg-white font-medium hover:bg-slate-50 cursor-pointer">
               <Upload className="w-3.5 h-3.5" /> Import CSV
             </button>
-            <button onClick={() => setShowAdd(true)} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#0F2D52] text-white font-medium hover:bg-[#163D6E] cursor-pointer">
+            <button onClick={openAddModal} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#0F2D52] text-white font-medium hover:bg-[#163D6E] cursor-pointer">
               <Plus className="w-3.5 h-3.5" /> Tambah
             </button>
           </div>
@@ -242,10 +274,47 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
             <form onSubmit={handleAdd} className="p-4 overflow-y-auto space-y-3 text-xs">
               {addError && <div className="p-2 rounded bg-red-50 text-red-700 border border-red-200">{addError}</div>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div><label className="block font-medium mb-1">NIK*</label><input name="nik" required inputMode="numeric" className="w-full px-2.5 py-2 rounded border border-slate-300 tabular" /></div>
-                <div><label className="block font-medium mb-1">No KK*</label><input name="noKk" required inputMode="numeric" className="w-full px-2.5 py-2 rounded border border-slate-300 tabular" /></div>
+                <div>
+                  <label className="block font-medium mb-1">NIK (16 Digit)*</label>
+                  <NumericInput
+                    name="nik"
+                    value={nikVal}
+                    onValueChange={setNikVal}
+                    exactLength={16}
+                    showCounter
+                    required
+                    placeholder="320401xxxxxxxxxx"
+                    className="w-full px-2.5 py-2 rounded border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium mb-1">No KK (16 Digit)*</label>
+                  <NumericInput
+                    name="noKk"
+                    value={noKkVal}
+                    onValueChange={setNoKkVal}
+                    exactLength={16}
+                    showCounter
+                    required
+                    placeholder="320401xxxxxxxxxx"
+                    className="w-full px-2.5 py-2 rounded border border-slate-300"
+                  />
+                </div>
                 <div><label className="block font-medium mb-1">Nama Lengkap*</label><input name="nama" required className="w-full px-2.5 py-2 rounded border border-slate-300" /></div>
-                <div><label className="block font-medium mb-1">No HP / WA*</label><input name="noHp" required inputMode="numeric" className="w-full px-2.5 py-2 rounded border border-slate-300 tabular" /></div>
+                <div>
+                  <label className="block font-medium mb-1">No HP / WA*</label>
+                  <NumericInput
+                    name="noHp"
+                    value={noHpVal}
+                    onValueChange={setNoHpVal}
+                    minLength={10}
+                    maxLength={15}
+                    showCounter
+                    required
+                    placeholder="08xxxxxxxxxx"
+                    className="w-full px-2.5 py-2 rounded border border-slate-300"
+                  />
+                </div>
                 <div><label className="block font-medium mb-1">Tempat Lahir*</label><input name="tempatLahir" defaultValue="Bandung" required className="w-full px-2.5 py-2 rounded border border-slate-300" /></div>
                 <div><label className="block font-medium mb-1">Tanggal Lahir*</label><input name="tglLahir" type="date" defaultValue="1998-05-10" required className="w-full px-2.5 py-2 rounded border border-slate-300" /></div>
                 <div>
@@ -266,7 +335,20 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                     {data.banks.map((b) => <option key={b} value={b}>{b}</option>)}
                   </select>
                 </div>
-                <div><label className="block font-medium mb-1">No Rekening*</label><input name="noRek" required inputMode="numeric" className="w-full px-2.5 py-2 rounded border border-slate-300 tabular" /></div>
+                <div>
+                  <label className="block font-medium mb-1">No Rekening*</label>
+                  <NumericInput
+                    name="noRek"
+                    value={noRekVal}
+                    onValueChange={setNoRekVal}
+                    minLength={6}
+                    maxLength={20}
+                    showCounter
+                    required
+                    placeholder="Hanya angka rekening"
+                    className="w-full px-2.5 py-2 rounded border border-slate-300"
+                  />
+                </div>
                 <div><label className="block font-medium mb-1">Ibu Kandung*</label><input name="ibuKandung" required className="w-full px-2.5 py-2 rounded border border-slate-300" /></div>
                 <div><label className="block font-medium mb-1">Tanggal Join*</label><input name="tglJoin" type="date" defaultValue={TODAY_DATE} required className="w-full px-2.5 py-2 rounded border border-slate-300" /></div>
               </div>

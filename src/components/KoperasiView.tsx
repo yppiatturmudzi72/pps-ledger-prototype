@@ -6,6 +6,7 @@ import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, downloadCsv, fmtDateId, fmtRp, getPayrollSummary } from "@/lib/seed";
 import type { LoanRequest } from "@/lib/types";
 import { ProofModal, StatusBadge, WhatsAppModal } from "./ui";
+import { NumericInput } from "./NumericInput";
 
 export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?: string; initialLokasi?: string }) {
   const { data, processLoan, disburseLoan, rejectLoan, createLoan, showToast } = useApp();
@@ -294,8 +295,17 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
               <div className="text-slate-500 tabular mt-1">Gaji berjalan: {fmtRp(manualSum.gajiKotor)} &bull; Sisa limit: <strong>{fmtRp(manualSum.sisaLimit)}</strong></div>
             </div>
             <div>
-              <label className="block font-medium mb-1">Nominal (Rp)</label>
-              <input type="number" min={50000} step={50000} value={manualNom} onChange={(e) => setManualNom(Number(e.target.value))} required className="w-full px-2.5 py-2 rounded border border-slate-300 tabular" />
+              <label className="block font-medium mb-1">Nominal Pinjaman*</label>
+              <NumericInput
+                value={manualNom ? String(manualNom) : ""}
+                onValueChange={(digits) => setManualNom(digits ? Number(digits) : 0)}
+                maxLength={8}
+                formatThousands
+                prefix="Rp"
+                required
+                placeholder="200.000"
+                className="w-full px-2.5 py-2 rounded border border-slate-300"
+              />
             </div>
             <div>
               <label className="block font-medium mb-1">Catatan</label>

@@ -6,6 +6,7 @@ import { useApp } from "@/lib/store";
 import { fmtDateId, fmtRp, getKoperasiSchedule, getPayrollSummary } from "@/lib/seed";
 import type { AttendanceRecord, LoanRequest } from "@/lib/types";
 import { ProofModal, StatusBadge } from "./ui";
+import { NumericInput } from "./NumericInput";
 
 export function EmployeePortalView({
   tab,
@@ -320,8 +321,17 @@ export function EmployeePortalView({
                   <div className="flex justify-between"><span className="text-slate-500">Sisa Limit</span><strong className="tabular">{fmtRp(sum.sisaLimit)}</strong></div>
                 </div>
                 <div>
-                  <label className="block font-medium mb-1">Nominal Pinjaman (Rp)*</label>
-                  <input type="number" min={data.settings.minLoan} max={sum.sisaLimit} step={data.settings.loanStep} value={loanNominal} onChange={(e) => setLoanNominal(Number(e.target.value))} className="w-full px-3 py-2 rounded border border-slate-300 tabular text-sm font-bold" />
+                  <label className="block font-medium mb-1">Nominal Pinjaman*</label>
+                  <NumericInput
+                    value={loanNominal ? String(loanNominal) : ""}
+                    onValueChange={(digits) => setLoanNominal(digits ? Number(digits) : 0)}
+                    maxLength={8}
+                    formatThousands
+                    prefix="Rp"
+                    required
+                    placeholder="200.000"
+                    className="w-full px-3 py-2 rounded border border-slate-300 text-sm font-bold"
+                  />
                   <div className="flex flex-wrap gap-1.5 mt-2">
                     {[100000, 200000, 300000, sum.sisaLimit]
                       .filter((v, i, arr) => v >= data.settings.minLoan && v <= sum.sisaLimit && arr.indexOf(v) === i)
