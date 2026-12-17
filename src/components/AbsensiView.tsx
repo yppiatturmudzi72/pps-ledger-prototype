@@ -137,7 +137,7 @@ export function AbsensiView({
           >
             {t.label}
             {t.badge ? (
-              <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-[11px] bg-amber-100 text-amber-800 tabular">{t.badge}</span>
+              <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800 tabular">{t.badge}</span>
             ) : null}
           </button>
         ))}
@@ -221,10 +221,10 @@ export function AbsensiView({
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 text-left">
-                  <th className="py-2.5 px-3.5 font-semibold">Karyawan Aktif</th>
-                  <th className="py-2.5 px-3.5 font-semibold">Durasi / Status</th>
-                  <th className="py-2.5 px-3.5 font-semibold text-right">Upah Harian</th>
-                  <th className="py-2.5 px-3.5 font-semibold">Catatan</th>
+                  <th scope="col" className="py-2.5 px-3.5 font-semibold">Karyawan Aktif</th>
+                  <th scope="col" className="py-2.5 px-3.5 font-semibold">Durasi / Status</th>
+                  <th scope="col" className="py-2.5 px-3.5 font-semibold text-right">Upah Harian</th>
+                  <th scope="col" className="py-2.5 px-3.5 font-semibold">Catatan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -287,7 +287,7 @@ export function AbsensiView({
                     <StatusBadge status={c.status} />
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <StatusBadge status={c.statusLama} /> <span className="text-slate-400">&rarr;</span> <StatusBadge status={c.statusDiajukan} />
+                    <StatusBadge status={c.statusLama} /> <span className="text-slate-500">&rarr;</span> <StatusBadge status={c.statusDiajukan} />
                   </div>
                   <div className="p-2.5 rounded-md bg-slate-50 text-slate-700">{c.alasan}</div>
                   {c.alasanTolak && <div className="text-red-700">Ditolak: {c.alasanTolak}</div>}
@@ -309,10 +309,10 @@ export function AbsensiView({
       {subTab === "laporan" && (
         <div className="space-y-3 text-xs">
           <div className="grid grid-cols-4 gap-2 sm:gap-3 text-center sm:text-left">
-            <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-[11px] text-slate-500">Hadir</div><div className="text-lg font-bold tabular">{lapRows.filter((r) => r.durasiJam > 0).length}</div></div>
-            <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-[11px] text-slate-500">Telat</div><div className="text-lg font-bold tabular">{lapRows.filter((r) => r.catatan.toLowerCase().includes("terlambat")).length}</div></div>
-            <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-[11px] text-slate-500">Libur</div><div className="text-lg font-bold tabular">{lapRows.filter((r) => r.status === "Libur").length}</div></div>
-            <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-[11px] text-slate-500">Absen</div><div className="text-lg font-bold tabular">{lapRows.filter((r) => ["Izin", "Sakit", "Alpa"].includes(r.status)).length}</div></div>
+            <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-xs text-slate-500">Hadir</div><div className="text-lg font-bold tabular">{lapRows.filter((r) => r.durasiJam > 0).length}</div></div>
+            <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-xs text-slate-500">Telat</div><div className="text-lg font-bold tabular">{lapRows.filter((r) => r.catatan.toLowerCase().includes("terlambat")).length}</div></div>
+            <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-xs text-slate-500">Libur</div><div className="text-lg font-bold tabular">{lapRows.filter((r) => r.status === "Libur").length}</div></div>
+            <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-xs text-slate-500">Absen</div><div className="text-lg font-bold tabular">{lapRows.filter((r) => ["Izin", "Sakit", "Alpa"].includes(r.status)).length}</div></div>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2.5">

@@ -100,17 +100,17 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
     <div className="space-y-4">
       {/* KPI */}
       <div className="grid grid-cols-4 gap-2 sm:gap-3 text-center sm:text-left">
-        <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-[11px] text-slate-500 uppercase">Total</div><div className="text-lg sm:text-xl font-bold tabular">{base.length}</div></div>
-        <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-[11px] text-slate-500 uppercase">Aktif</div><div className="text-lg sm:text-xl font-bold tabular">{aktif}</div></div>
-        <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-[11px] text-slate-500 uppercase">Cuti</div><div className="text-lg sm:text-xl font-bold tabular">{cuti}</div></div>
-        <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-[11px] text-slate-500 uppercase">Resign</div><div className="text-lg sm:text-xl font-bold tabular">{nonaktif}</div></div>
+        <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-xs text-slate-500 uppercase">Total</div><div className="text-lg sm:text-xl font-bold tabular">{base.length}</div></div>
+        <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-xs text-slate-500 uppercase">Aktif</div><div className="text-lg sm:text-xl font-bold tabular">{aktif}</div></div>
+        <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-xs text-slate-500 uppercase">Cuti</div><div className="text-lg sm:text-xl font-bold tabular">{cuti}</div></div>
+        <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:p-3.5"><div className="text-xs text-slate-500 uppercase">Resign</div><div className="text-lg sm:text-xl font-bold tabular">{nonaktif}</div></div>
       </div>
 
       {/* Controls */}
       <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
         <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 flex-1">
           <div className="relative col-span-2 lg:w-64">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
@@ -188,13 +188,13 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 text-left">
-                <th className="py-2.5 px-3.5 font-semibold">Karyawan &amp; NIK</th>
-                <th className="py-2.5 px-3.5 font-semibold">Lokasi</th>
-                <th className="py-2.5 px-3.5 font-semibold">Kontak &amp; Rekening</th>
-                <th className="py-2.5 px-3.5 font-semibold">Pendidikan</th>
-                <th className="py-2.5 px-3.5 font-semibold">Join</th>
-                <th className="py-2.5 px-3.5 font-semibold">Status</th>
-                <th className="py-2.5 px-3.5 font-semibold text-right">Aksi</th>
+                <th scope="col" className="py-2.5 px-3.5 font-semibold">Karyawan &amp; NIK</th>
+                <th scope="col" className="py-2.5 px-3.5 font-semibold">Lokasi</th>
+                <th scope="col" className="py-2.5 px-3.5 font-semibold">Kontak &amp; Rekening</th>
+                <th scope="col" className="py-2.5 px-3.5 font-semibold">Pendidikan</th>
+                <th scope="col" className="py-2.5 px-3.5 font-semibold">Join</th>
+                <th scope="col" className="py-2.5 px-3.5 font-semibold">Status</th>
+                <th scope="col" className="py-2.5 px-3.5 font-semibold text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -231,7 +231,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                 <div className="font-semibold text-sm text-slate-900">{drawerEmp.nama}</div>
                 <div className="text-xs text-slate-500 tabular">NIK {drawerEmp.nik}</div>
               </div>
-              <button onClick={() => setDrawerEmpId(null)} className="p-1.5 rounded border border-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
+              <button onClick={() => setDrawerEmpId(null)} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
             </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-1.5">
@@ -275,7 +275,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
           <div className="bg-white border border-slate-200 rounded-lg w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
               <h3 className="font-semibold text-sm">Tambah Karyawan Baru</h3>
-              <button onClick={() => setShowAdd(false)} className="p-1 rounded border border-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowAdd(false)} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
             </div>
             <form onSubmit={handleAdd} className="p-4 overflow-y-auto space-y-3 text-xs">
               {addError && <div className="p-2 rounded bg-red-50 text-red-700 border border-red-200">{addError}</div>}
@@ -374,7 +374,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
           <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-sm">Import Massal Karyawan</h3>
-              <button onClick={() => setShowImport(false)} className="p-1 rounded border border-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
+              <button onClick={() => setShowImport(false)} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
             </div>
             <p className="text-slate-500">Validasi otomatis NIK duplikat &amp; penempatan klien sebelum data masuk ke sistem.</p>
             <div className="bg-slate-50 border border-slate-200 rounded-md p-3 space-y-1.5">

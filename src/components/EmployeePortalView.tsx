@@ -259,8 +259,8 @@ export function EmployeePortalView({
           >
             <h3 className="font-semibold text-sm text-slate-900">Ubah Password</h3>
             {pwErr && <div className="p-2 rounded bg-red-50 border border-red-200 text-red-700">{pwErr}</div>}
-            <input name="oldPw" type="password" required placeholder="Password saat ini" className="w-full px-3 py-2 rounded-md border border-slate-300" />
-            <input name="newPw" type="password" required minLength={5} placeholder="Password baru (min. 5 karakter)" className="w-full px-3 py-2 rounded-md border border-slate-300" />
+            <input name="oldPw" type="password" required aria-label="Password saat ini" placeholder="Password saat ini" className="w-full px-3 py-2 rounded-md border border-slate-300" />
+            <input name="newPw" type="password" required minLength={5} aria-label="Password baru (min. 5 karakter)" placeholder="Password baru (min. 5 karakter)" className="w-full px-3 py-2 rounded-md border border-slate-300" />
             <button type="submit" className="w-full py-2 rounded-md bg-brand text-white font-semibold cursor-pointer">Simpan Password</button>
           </form>
 
@@ -284,7 +284,7 @@ export function EmployeePortalView({
           >
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-sm">Ajukan Koreksi Absensi</h3>
-              <button type="button" onClick={() => setCorTarget(null)} className="p-1 rounded border border-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setCorTarget(null)} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
             </div>
             <div className="flex justify-between"><span className="text-slate-500">Tanggal</span><strong className="tabular">{fmtDateId(corTarget.tanggal)}</strong></div>
             <div>
@@ -311,7 +311,7 @@ export function EmployeePortalView({
           <div className="bg-white border border-slate-200 rounded-lg w-full max-w-sm p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-sm">{loanStep === 1 ? "Ajukan Kasbon (1/2)" : "Konfirmasi Rincian (2/2)"}</h3>
-              <button onClick={() => setLoanStep(0)} className="p-1 rounded border border-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
+              <button onClick={() => setLoanStep(0)} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
             </div>
             {loanErr && <div className="p-2 rounded bg-red-50 border border-red-200 text-red-700">{loanErr}</div>}
 

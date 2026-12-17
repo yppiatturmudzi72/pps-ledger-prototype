@@ -60,9 +60,9 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
     <div className="space-y-4">
       {/* KPI Strip */}
       <div className="grid grid-cols-3 gap-2 sm:gap-3 text-xs">
-        <div className="bg-white border border-slate-200 rounded-lg p-3"><div className="text-[11px] text-slate-500 uppercase">Menunggu</div><div className="text-sm sm:text-xl font-bold tabular mt-0.5 truncate">{fmtRp(sumMenunggu)}</div></div>
-        <div className="bg-white border border-slate-200 rounded-lg p-3"><div className="text-[11px] text-slate-500 uppercase">Diproses</div><div className="text-sm sm:text-xl font-bold tabular mt-0.5 truncate">{fmtRp(sumDiproses)}</div></div>
-        <div className="bg-white border border-slate-200 rounded-lg p-3"><div className="text-[11px] text-slate-500 uppercase">Dicairkan</div><div className="text-sm sm:text-xl font-bold tabular mt-0.5 truncate">{fmtRp(sumCair)}</div></div>
+        <div className="bg-white border border-slate-200 rounded-lg p-3"><div className="text-xs text-slate-500 uppercase">Menunggu</div><div className="text-sm sm:text-xl font-bold tabular mt-0.5 truncate">{fmtRp(sumMenunggu)}</div></div>
+        <div className="bg-white border border-slate-200 rounded-lg p-3"><div className="text-xs text-slate-500 uppercase">Diproses</div><div className="text-sm sm:text-xl font-bold tabular mt-0.5 truncate">{fmtRp(sumDiproses)}</div></div>
+        <div className="bg-white border border-slate-200 rounded-lg p-3"><div className="text-xs text-slate-500 uppercase">Dicairkan</div><div className="text-sm sm:text-xl font-bold tabular mt-0.5 truncate">{fmtRp(sumCair)}</div></div>
       </div>
 
       {/* Filters & Actions */}
@@ -133,7 +133,7 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                   <div className="text-right">
                     <div className="text-sm font-bold tabular text-slate-900">{fmtRp(l.nominal)}</div>
                     {l.buktiTransfer && (
-                      <button onClick={() => setViewProof(l)} className="underline text-[11px] text-slate-500 cursor-pointer">Bukti TF</button>
+                      <button onClick={() => setViewProof(l)} className="underline text-xs text-slate-500 cursor-pointer">Bukti TF</button>
                     )}
                   </div>
                 </div>
@@ -168,12 +168,12 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
         <table className="w-full text-xs border-collapse">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 text-left">
-              <th className="py-2.5 px-3.5 font-semibold">Kode &amp; Tanggal</th>
-              <th className="py-2.5 px-3.5 font-semibold">Karyawan &amp; Lokasi</th>
-              <th className="py-2.5 px-3.5 font-semibold">Rekening Tujuan</th>
-              <th className="py-2.5 px-3.5 font-semibold text-right">Nominal</th>
-              <th className="py-2.5 px-3.5 font-semibold">Status</th>
-              <th className="py-2.5 px-3.5 font-semibold text-right">Aksi</th>
+              <th scope="col" className="py-2.5 px-3.5 font-semibold">Kode &amp; Tanggal</th>
+              <th scope="col" className="py-2.5 px-3.5 font-semibold">Karyawan &amp; Lokasi</th>
+              <th scope="col" className="py-2.5 px-3.5 font-semibold">Rekening Tujuan</th>
+              <th scope="col" className="py-2.5 px-3.5 font-semibold text-right">Nominal</th>
+              <th scope="col" className="py-2.5 px-3.5 font-semibold">Status</th>
+              <th scope="col" className="py-2.5 px-3.5 font-semibold text-right">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
@@ -189,7 +189,7 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                   <td className="py-2.5 px-3.5">
                     <StatusBadge status={l.status} />
                     {l.buktiTransfer && (
-                      <div><button onClick={() => setViewProof(l)} className="underline text-[11px] text-slate-500 mt-0.5 cursor-pointer">Bukti TF</button></div>
+                      <div><button onClick={() => setViewProof(l)} className="underline text-xs text-slate-500 mt-0.5 cursor-pointer">Bukti TF</button></div>
                     )}
                   </td>
                   <td className="py-2.5 px-3.5 text-right space-x-1.5 whitespace-nowrap">
@@ -233,7 +233,7 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
           >
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-sm">Cairkan {disburseLoanObj.kode}</h3>
-              <button type="button" onClick={() => setDisburseLoanObj(null)} className="p-1 rounded border border-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setDisburseLoanObj(null)} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
             </div>
             <div className="p-3 rounded bg-slate-50 border border-slate-200 space-y-1">
               <div className="flex justify-between"><span className="text-slate-500">Penerima</span><strong>{data.employees.find((e) => e.id === disburseLoanObj.karyawanId)?.nama}</strong></div>
@@ -290,7 +290,7 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
           >
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-sm">Catat Kasbon Manual</h3>
-              <button type="button" onClick={() => setShowManual(false)} className="p-1 rounded border border-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setShowManual(false)} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
             </div>
             {manualErr && <div className="p-2 rounded bg-red-50 border border-red-200 text-red-700">{manualErr}</div>}
             <div>

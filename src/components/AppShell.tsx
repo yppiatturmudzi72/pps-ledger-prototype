@@ -58,6 +58,17 @@ export function AppShell() {
   // Drill-down sub-state passed from Dashboard clicks
   const [subCtx, setSubCtx] = useState<{ subTab?: string; date?: string; lokasiId?: string; loanStatus?: string }>({});
 
+  // Escape menutup dialog/panel teratas (tombol "Tutup" paling akhir di DOM)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const btns = document.querySelectorAll<HTMLButtonElement>('button[aria-label="Tutup"]');
+      btns[btns.length - 1]?.click();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   useEffect(() => {
     if (!navIntent) return;
     setPage(navIntent.page);
@@ -193,7 +204,8 @@ export function AppShell() {
               <button
                 key={item.id}
                 onClick={item.onClick}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium transition cursor-pointer ${
+                aria-current={item.active ? "page" : undefined}
+                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-md text-xs font-medium transition cursor-pointer ${
                   item.active
                     ? "bg-slate-100 text-brand font-semibold border border-slate-200"
                     : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 border border-transparent"
@@ -322,7 +334,7 @@ export function AppShell() {
                 >
                   <Icon className="w-4 h-4 text-slate-500" />
                   <span className="flex-1 text-left">{m.label}</span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
+                  <ChevronRight className="w-4 h-4 text-slate-500" />
                 </button>
               );
             })}
@@ -356,7 +368,8 @@ export function AppShell() {
             <button
               key={tab.id}
               onClick={tab.onClick}
-              className={`relative py-2.5 flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer border-t-2 transition ${
+              aria-current={tab.active ? "page" : undefined}
+              className={`relative py-3 flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer border-t-2 transition ${
                 tab.active
                   ? "border-brand text-brand font-semibold"
                   : "border-transparent text-slate-500"
@@ -381,7 +394,7 @@ export function AppShell() {
 
       {/* Floating Toast Notification */}
       {toast && (
-        <div className="fixed top-16 right-3 lg:top-auto lg:bottom-5 lg:right-5 z-50 px-3.5 py-2.5 rounded-lg bg-slate-900 text-white text-xs shadow-lg border border-slate-700 no-print">
+        <div role="status" aria-live="polite" className="fixed top-16 right-3 lg:top-auto lg:bottom-5 lg:right-5 z-50 px-3.5 py-2.5 rounded-lg bg-slate-900 text-white text-xs shadow-lg border border-slate-700 no-print">
           {toast}
         </div>
       )}

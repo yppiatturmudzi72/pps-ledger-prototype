@@ -157,3 +157,19 @@ button:not(:disabled):active {
   transform: scale(0.98);
   transition: transform 80ms ease-out;
 }
+
+/* Fokus keyboard terlihat jelas di semua kontrol */
+button:focus-visible,
+a:focus-visible,
+[role="option"]:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-slate-500);
+  opacity: 0.8;
+}
+/* Baris tabel: header menempel saat scroll horizontal tetap terbaca */
+th { white-space: nowrap; }

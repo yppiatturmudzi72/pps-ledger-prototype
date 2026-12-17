@@ -137,7 +137,7 @@ export function SettingsView() {
                   prefix="Rp"
                   className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-right font-medium"
                 />
-                <div className="text-[11px] text-slate-500 tabular mt-0.5">{fmtRp(l.rate12h / 12)}/jam</div>
+                <div className="text-xs text-slate-500 tabular mt-0.5">{fmtRp(l.rate12h / 12)}/jam</div>
               </div>
             </div>
           ))}
@@ -171,7 +171,7 @@ export function AuditLogView() {
             </div>
             <div className="font-semibold text-slate-900">{l.aksi} &bull; {l.target}</div>
             <div className="text-slate-600">{l.detail}</div>
-            <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-100">{l.actor} ({l.role})</div>
+            <div className="text-xs text-slate-500 pt-1 border-t border-slate-100">{l.actor} ({l.role})</div>
           </div>
         ))}
       </div>

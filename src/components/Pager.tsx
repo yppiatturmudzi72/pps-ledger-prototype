@@ -48,7 +48,7 @@ export default function Pager({ p }: { p: PagerProps }) {
         <button className={btn} disabled={p.page === 1} onClick={() => p.setPage(p.page - 1)} aria-label="Sebelumnya"><ChevronLeft className="w-4 h-4" /></button>
         {nums.map((n, i) =>
           n === "…" ? (
-            <span key={"e" + i} className="px-1 text-slate-400">…</span>
+            <span key={"e" + i} className="px-1 text-slate-500">…</span>
           ) : (
             <button key={n} onClick={() => p.setPage(n)} className={`${btn} ${n === p.page ? "!bg-brand !text-white !border-brand" : ""}`}>{n}</button>
           )

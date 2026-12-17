@@ -84,7 +84,7 @@ export function SlipGajiModal() {
             <div className="text-right shrink-0">
               <div className="font-semibold text-slate-900">Desember 2026</div>
               <span
-                className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-xs font-medium border ${
                   data.settings.payrollLocked
                     ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                     : "bg-amber-50 text-amber-800 border-amber-200"
@@ -133,13 +133,13 @@ export function SlipGajiModal() {
 
           <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-[11px] uppercase font-semibold text-slate-500">Gaji Bersih Diterima (Take Home Pay)</div>
+              <div className="text-xs uppercase font-semibold text-slate-500">Gaji Bersih Diterima (Take Home Pay)</div>
               <div className="italic text-slate-600 mt-0.5">{terbilang(sum.gajiBersih)}</div>
             </div>
             <div className="text-xl font-bold tabular text-slate-900">{fmtRp(sum.gajiBersih)}</div>
           </div>
 
-          <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500 pt-2 border-t border-slate-200 tabular">
+          <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500 pt-2 border-t border-slate-200 tabular">
             <span>ID Dokumen: SLP-2612-{emp.nik.slice(-6)}</span>
             <span>Dicetak: {TODAY_DATE} WIB &bull; Sistem HRIS &amp; Koperasi</span>
           </div>
@@ -155,7 +155,7 @@ export function ProofModal({ loan, empName, onClose }: { loan: LoanRequest; empN
       <div className="bg-white border border-slate-200 rounded-lg w-full max-w-sm overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
           <h3 className="font-semibold text-sm">Bukti Transfer Pencairan</h3>
-          <button onClick={onClose} className="p-1 rounded border border-slate-200 text-slate-500 cursor-pointer"><X className="w-4 h-4" /></button>
+          <button onClick={onClose} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
         </div>
         <div className="p-4 space-y-3 text-xs">
           <div className="bg-slate-50 border border-dashed border-slate-300 rounded-md p-3.5 space-y-2">
@@ -196,7 +196,7 @@ export function WhatsAppModal({ loan, empName, phone, onClose }: { loan: LoanReq
       <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
           <h3 className="font-semibold text-sm">Notifikasi WhatsApp Cepat</h3>
-          <button onClick={onClose} className="p-1 rounded border border-slate-200 text-slate-500 cursor-pointer"><X className="w-4 h-4" /></button>
+          <button onClick={onClose} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
         </div>
         <div className="p-4 space-y-3 text-xs">
           <div><span className="text-slate-500">Tujuan:</span> <strong>{empName}</strong> (<span className="tabular">{phone}</span>)</div>

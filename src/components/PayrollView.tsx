@@ -131,10 +131,10 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
           <div className="lg:hidden space-y-2.5 text-xs">
             <div className="bg-slate-900 text-white rounded-lg p-3.5 flex items-center justify-between">
               <div>
-                <div className="text-[11px] text-slate-300">Total Gaji Bersih ({rows.length} org)</div>
+                <div className="text-xs text-slate-300">Total Gaji Bersih ({rows.length} org)</div>
                 <div className="text-lg font-bold tabular">{fmtRp(totBersih)}</div>
               </div>
-              <div className="text-right text-[11px] text-slate-300 tabular">
+              <div className="text-right text-xs text-slate-300 tabular">
                 <div>Kotor {fmtRp(totKotor)}</div>
                 <div>Kasbon -{fmtRp(totKasbon)}</div>
               </div>
@@ -149,14 +149,14 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-[11px] text-slate-500">Gaji Bersih</div>
+                    <div className="text-xs text-slate-500">Gaji Bersih</div>
                     <div className="text-sm font-bold tabular text-slate-900">{fmtRp(sum.gajiBersih)}</div>
                   </div>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100 tabular">
                   <div><div className="text-slate-500">Kotor</div><div>{fmtRp(sum.gajiKotor)}</div></div>
                   <div><div className="text-slate-500">Potongan</div><div>-{fmtRp(sum.potNonKasbon)}</div></div>
-                  <div><div className="text-slate-500">Kasbon</div><div className={sum.potKasbon > 0 ? "font-semibold" : "text-slate-400"}>{sum.potKasbon > 0 ? `-${fmtRp(sum.potKasbon)}` : "Rp 0"}</div></div>
+                  <div><div className="text-slate-500">Kasbon</div><div className={sum.potKasbon > 0 ? "font-semibold" : "text-slate-500"}>{sum.potKasbon > 0 ? `-${fmtRp(sum.potKasbon)}` : "Rp 0"}</div></div>
                 </div>
                 <div className="flex items-center justify-between pt-1">
                   <span className="text-slate-500 tabular">{emp.bank} &bull; {emp.noRek}</span>
@@ -173,14 +173,14 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 text-left">
-                  <th className="py-2.5 px-3.5 font-semibold">Karyawan &amp; Bank</th>
-                  <th className="py-2.5 px-3.5 font-semibold">Lokasi</th>
-                  <th className="py-2.5 px-3.5 font-semibold text-right">Hadir / Jam</th>
-                  <th className="py-2.5 px-3.5 font-semibold text-right">Gaji Kotor</th>
-                  <th className="py-2.5 px-3.5 font-semibold text-right">Potongan</th>
-                  <th className="py-2.5 px-3.5 font-semibold text-right">Kasbon</th>
-                  <th className="py-2.5 px-3.5 font-semibold text-right">Gaji Bersih</th>
-                  <th className="py-2.5 px-3.5 font-semibold text-right">Slip</th>
+                  <th scope="col" className="py-2.5 px-3.5 font-semibold">Karyawan &amp; Bank</th>
+                  <th scope="col" className="py-2.5 px-3.5 font-semibold">Lokasi</th>
+                  <th scope="col" className="py-2.5 px-3.5 font-semibold text-right">Hadir / Jam</th>
+                  <th scope="col" className="py-2.5 px-3.5 font-semibold text-right">Gaji Kotor</th>
+                  <th scope="col" className="py-2.5 px-3.5 font-semibold text-right">Potongan</th>
+                  <th scope="col" className="py-2.5 px-3.5 font-semibold text-right">Kasbon</th>
+                  <th scope="col" className="py-2.5 px-3.5 font-semibold text-right">Gaji Bersih</th>
+                  <th scope="col" className="py-2.5 px-3.5 font-semibold text-right">Slip</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -228,7 +228,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               <div key={jenis} className="bg-white border border-slate-200 rounded-lg p-3 text-xs">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-slate-500 font-medium truncate">{jenis}</span>
-                  {info.isSystem && <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-semibold">Auto</span>}
+                  {info.isSystem && <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-xs font-semibold">Auto</span>}
                 </div>
                 <div className="text-base font-bold tabular mt-1">{fmtRp(info.total)}</div>
                 <div className="text-slate-500 tabular">{info.count} karyawan</div>
@@ -271,7 +271,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 </div>
                 <div>
                   <label className="block font-medium mb-1">Jenis Potongan*</label>
-                  <input name="jenis" required disabled={locked} placeholder="Seragam / Claim" className="w-full px-2.5 py-2 rounded border border-slate-300" />
+                  <input name="jenis" required disabled={locked} aria-label="Seragam / Claim" placeholder="Seragam / Claim" className="w-full px-2.5 py-2 rounded border border-slate-300" />
                 </div>
                 <div>
                   <label className="block font-medium mb-1">Nominal*</label>
@@ -345,7 +345,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 </div>
                 <div>
                   <label className="block font-medium mb-1">Keterangan</label>
-                  <input name="keterangan" disabled={locked} placeholder="Alasan koreksi..." className="w-full px-2.5 py-2 rounded border border-slate-300" />
+                  <input name="keterangan" disabled={locked} aria-label="Alasan koreksi" placeholder="Alasan koreksi..." className="w-full px-2.5 py-2 rounded border border-slate-300" />
                 </div>
               </div>
               <button disabled={locked} type="submit" className="w-full sm:w-auto px-4 py-2 rounded-md border border-slate-300 font-medium hover:bg-slate-50 disabled:opacity-50 cursor-pointer">

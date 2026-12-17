@@ -96,7 +96,7 @@ export function NumericInput({
     <div className="space-y-1">
       <div className="relative">
         {prefix && (
-          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-medium pointer-events-none select-none">
+          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs font-medium pointer-events-none select-none">
             {prefix}
           </span>
         )}
@@ -123,8 +123,8 @@ export function NumericInput({
         />
       </div>
       {showCounter && limit && (
-        <div className="flex items-center justify-between text-[11px] tabular">
-          <span className={isPartialError ? "text-amber-700" : isComplete ? "text-emerald-700 font-medium" : "text-slate-400"}>
+        <div className="flex items-center justify-between text-xs tabular">
+          <span className={isPartialError ? "text-amber-700" : isComplete ? "text-emerald-700 font-medium" : "text-slate-500"}>
             {isComplete
               ? `Lengkap ${exactLength} digit`
               : exactLength

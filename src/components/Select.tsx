@@ -157,7 +157,7 @@ export default function Select({
                 onMouseEnter={() => setHi(i)}
                 onClick={() => pick(o)}
                 className={`field-option flex items-center justify-between gap-2 cursor-pointer ${
-                  o.disabled ? "text-slate-400 cursor-not-allowed" : ""
+                  o.disabled ? "text-slate-500 cursor-not-allowed" : ""
                 } ${i === hi ? "bg-slate-100" : ""} ${o.value === cur ? "font-semibold text-brand" : "text-slate-800"}`}
               >
                 <span className="truncate">{o.label}</span>

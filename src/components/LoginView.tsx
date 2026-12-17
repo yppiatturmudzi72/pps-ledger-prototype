@@ -45,7 +45,7 @@ export function LoginView() {
               className="w-16 h-16 object-contain select-none"
             />
             <div className="space-y-0.5">
-              <h1 className="text-[11px] font-semibold tracking-wider text-slate-600 uppercase">
+              <h1 className="text-xs font-semibold tracking-wider text-slate-600 uppercase">
                 {data.settings.companyName}
               </h1>
               <p className="text-xs text-slate-500">Sistem HRIS, Absensi, Payroll &amp; Koperasi</p>
@@ -95,11 +95,11 @@ export function LoginView() {
                   showCounter
                   required
                   placeholder="3204011205960001"
-                  className="w-full px-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand"
+                  className="w-full px-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-brand"
                 />
               ) : (
                 <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     id="login-id"
                     type="text"
@@ -107,7 +107,7 @@ export function LoginView() {
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     placeholder="admin / korlap / keuangan"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-brand"
                   />
                 </div>
               )}
@@ -118,7 +118,7 @@ export function LoginView() {
                 Password
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="login-pw"
                   type={showPass ? "text" : "password"}
@@ -126,13 +126,13 @@ export function LoginView() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Masukkan password Anda"
-                  className="w-full pl-9 pr-10 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand"
+                  className="w-full pl-9 pr-10 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-brand"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
                   aria-label={showPass ? "Sembunyikan password" : "Lihat password"}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-700 cursor-pointer"
                 >
                   {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -170,7 +170,7 @@ export function LoginView() {
               <ShieldCheck className="w-4 h-4 text-brand" />
               Akun Demo Pengujian (Data Dummy • 4 Peran)
             </span>
-            {showDemoHelp ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+            {showDemoHelp ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
           </button>
 
           {showDemoHelp && (
@@ -188,9 +188,9 @@ export function LoginView() {
                   >
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-900">{acc.user.roleLabel}</div>
-                      <div className="text-[11px] text-slate-500 truncate">{acc.hint}</div>
+                      <div className="text-xs text-slate-500 truncate">{acc.hint}</div>
                     </div>
-                    <div className="text-right shrink-0 tabular text-[11px] text-slate-600">
+                    <div className="text-right shrink-0 tabular text-xs text-slate-600">
                       <div>ID: <strong className="text-slate-900">{acc.username}</strong></div>
                       <div>PW: <strong className="text-slate-900">{acc.password}</strong></div>
                     </div>
@@ -203,9 +203,9 @@ export function LoginView() {
                 >
                   <div className="min-w-0">
                     <div className="font-semibold text-slate-900">Karyawan ({DEMO_EMPLOYEE_LOGIN.name})</div>
-                    <div className="text-[11px] text-slate-500 truncate">{DEMO_EMPLOYEE_LOGIN.hint}</div>
+                    <div className="text-xs text-slate-500 truncate">{DEMO_EMPLOYEE_LOGIN.hint}</div>
                   </div>
-                  <div className="text-right shrink-0 tabular text-[11px] text-slate-600">
+                  <div className="text-right shrink-0 tabular text-xs text-slate-600">
                     <div>NIK: <strong className="text-slate-900">…960001</strong></div>
                     <div>PW: <strong className="text-slate-900">{DEMO_EMPLOYEE_LOGIN.password}</strong></div>
                   </div>
