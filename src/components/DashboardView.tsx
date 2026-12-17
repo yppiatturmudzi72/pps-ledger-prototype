@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Users, Receipt, Wallet, Calendar, ChevronRight } from "lucide-react";
 import { useApp } from "@/lib/store";
+import CountUp from "./CountUp";
 import { TODAY_DATE, fmtDateId, fmtRp, getKoperasiSchedule, getPayrollSummary } from "@/lib/seed";
 import { StatusBadge } from "./ui";
 
@@ -188,13 +189,13 @@ export function DashboardView() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <button
           onClick={() => navigateTo({ page: "employees", lokasiId: activeLocId })}
-          className="bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer"
+          className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer" style={{ animationDelay: "0ms" }}
         >
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-[11px] font-semibold uppercase tracking-wide">Karyawan</span>
             <Users className="w-4 h-4" />
           </div>
-          <div className="mt-1.5 text-xl sm:text-2xl font-bold tabular text-slate-900">{emps.length}</div>
+          <div className="mt-1.5 text-xl sm:text-2xl font-bold tabular text-slate-900"><CountUp value={emps.length} /></div>
           <div className="mt-0.5 text-[11px] text-slate-500 tabular truncate">
             {aktif} Aktif &bull; {cuti} Cuti &bull; {nonaktif} Resign
           </div>
@@ -202,42 +203,42 @@ export function DashboardView() {
 
         <button
           onClick={() => navigateTo({ page: "absensi", subTab: "input", date: TODAY_DATE, lokasiId: activeLocId || scopedLocs[0]?.id })}
-          className="bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer"
+          className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer" style={{ animationDelay: "90ms" }}
         >
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-[11px] font-semibold uppercase tracking-wide">Hadir 16 Des</span>
-            <span className="text-xs font-semibold tabular text-slate-800">{hadirPct}%</span>
+            <span className="text-xs font-semibold tabular text-slate-800"><CountUp value={hadirPct} />%</span>
           </div>
           <div className="mt-1.5 text-xl sm:text-2xl font-bold tabular text-slate-900">
-            {todayInfo.hadir} <span className="text-xs font-normal text-slate-400">/ {aktif}</span>
+            <CountUp value={todayInfo.hadir} /> <span className="text-xs font-normal text-slate-400">/ {aktif}</span>
           </div>
           <div className="mt-2 h-1.5 rounded-full bg-slate-100 overflow-hidden">
-            <div className="h-full bg-brand rounded-full transition-all" style={{ width: `${hadirPct}%` }} />
+            <div className="bar-grow h-full bg-brand rounded-full" style={{ width: `${hadirPct}%` }} />
           </div>
         </button>
 
         <button
           onClick={() => navigateTo({ page: isKorlap ? "absensi" : "payroll" })}
-          className="bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer"
+          className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer" style={{ animationDelay: "180ms" }}
         >
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-[11px] font-semibold uppercase tracking-wide">Gaji Bersih</span>
             <Receipt className="w-4 h-4" />
           </div>
-          <div className="mt-1.5 text-base sm:text-2xl font-bold tabular text-slate-900 truncate">{fmtRp(totalGajiBersih)}</div>
+          <div className="mt-1.5 text-base sm:text-2xl font-bold tabular text-slate-900 truncate"><CountUp value={totalGajiBersih} format={fmtRp} /></div>
           <div className="mt-0.5 text-[11px] text-slate-500 tabular truncate">Potongan {potRatio}% dari kotor</div>
         </button>
 
         <button
           onClick={() => navigateTo(isKorlap ? { page: "absensi", subTab: "koreksi" } : { page: "koperasi" })}
-          className="bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer"
+          className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer" style={{ animationDelay: "270ms" }}
         >
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-[11px] font-semibold uppercase tracking-wide">{isKorlap ? "Koreksi" : "Kasbon Cair"}</span>
             {isKorlap ? <Calendar className="w-4 h-4" /> : <Wallet className="w-4 h-4" />}
           </div>
           <div className="mt-1.5 text-base sm:text-2xl font-bold tabular text-slate-900 truncate">
-            {isKorlap ? `${pendingCor.length} ajuan` : fmtRp(totalKasbonCair)}
+            {isKorlap ? <><CountUp value={pendingCor.length} /> ajuan</> : <CountUp value={totalKasbonCair} format={fmtRp} />}
           </div>
           <div className="mt-0.5 text-[11px] text-slate-500 tabular truncate">
             {isKorlap ? "Menunggu persetujuan" : `Antrean ${fmtRp(pendingLoanTotal)}`}
