@@ -85,3 +85,75 @@ textarea:focus {
   transform-origin: left;
   animation: bar-grow 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* ===== Ukuran field seragam (input, textarea, dropdown, pilihan dropdown) =====
+   Mobile: tinggi 44px + font 16px (target sentuh, tanpa auto-zoom iOS).
+   Desktop: tinggi 40px + font 14px. */
+:root {
+  --field-h: 2.75rem;
+  --field-fs: 16px;
+  --field-px: 0.75rem;
+  --pager-btn: 2.5rem;
+}
+@media (min-width: 640px) {
+  :root {
+    --field-h: 2.5rem;
+    --field-fs: 14px;
+    --pager-btn: 2.25rem;
+  }
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]),
+.field-box {
+  min-height: var(--field-h);
+  font-size: var(--field-fs);
+  line-height: 1.25rem;
+  padding-left: var(--field-px);
+  padding-right: var(--field-px);
+  border-radius: 0.375rem;
+  color: var(--color-ink);
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]) {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+textarea {
+  font-size: var(--field-fs);
+  padding: 0.5rem var(--field-px);
+  border-radius: 0.375rem;
+  color: var(--color-ink);
+}
+.field-box {
+  padding: 0 !important;
+  display: block;
+}
+.field-box .field-inner {
+  min-height: calc(var(--field-h) - 2px);
+  padding: 0 var(--field-px);
+  font-size: var(--field-fs);
+  line-height: 1.25rem;
+}
+.field-list .field-option {
+  min-height: var(--field-h);
+  padding: 0.5rem var(--field-px);
+  font-size: var(--field-fs);
+  line-height: 1.25rem;
+}
+input:disabled,
+textarea:disabled {
+  background-color: #f1f5f9;
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-slate-400);
+}
+/* Umpan balik sentuh singkat & tanpa jeda tap */
+button,
+[role="option"] {
+  touch-action: manipulation;
+}
+button:not(:disabled):active {
+  transform: scale(0.98);
+  transition: transform 80ms ease-out;
+}

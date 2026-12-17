@@ -116,7 +116,8 @@ export function NumericInput({
           onBlur={onBlur}
           minLength={minLength ?? exactLength}
           maxLength={formatThousands ? undefined : limit}
-          className={`tabular ${prefix ? "pl-8" : ""} ${className} ${
+          style={prefix ? { paddingLeft: "2.25rem" } : undefined}
+          className={`tabular ${className} ${
             isPartialError ? "border-amber-400 focus:border-amber-500" : ""
           }`}
         />

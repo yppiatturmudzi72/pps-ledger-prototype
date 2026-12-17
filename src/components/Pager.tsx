@@ -32,7 +32,7 @@ export default function Pager({ p }: { p: PagerProps }) {
     if (i === 1 || i === p.pages || Math.abs(i - p.page) <= 1) nums.push(i);
     else if (nums[nums.length - 1] !== "…") nums.push("…");
   }
-  const btn = "min-w-8 h-8 px-2 rounded-md border border-slate-300 bg-white inline-flex items-center justify-center font-medium tabular cursor-pointer hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed";
+  const btn = "min-w-[var(--pager-btn)] h-[var(--pager-btn)] px-2 rounded-md border border-slate-300 bg-white inline-flex items-center justify-center font-medium tabular cursor-pointer hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed";
   return (
     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs text-slate-600 py-1">
       <div className="flex items-center gap-2">
