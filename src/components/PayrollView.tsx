@@ -73,7 +73,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
         <div className="space-y-3">
           <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
             <div className="flex items-center gap-2">
-              <Select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="flex-1 lg:flex-none px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+              <Select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="flex-1 lg:flex-none lg:w-56 px-2.5 py-2 rounded-md border border-slate-300 bg-white">
                 <option value="">Semua Lokasi ({rows.length} org)</option>
                 {data.locations.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
               </Select>

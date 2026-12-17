@@ -68,16 +68,16 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
       {/* Filters & Actions */}
       <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
         <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2">
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama, NIK, kode..." className="col-span-2 lg:w-52 px-3 py-2 rounded-md border border-slate-300" />
-          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama, NIK, kode..." className="col-span-2 lg:w-56 px-3 py-2 rounded-md border border-slate-300" />
+          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="lg:w-56 px-2.5 py-2 rounded-md border border-slate-300 bg-white">
             <option value="">Semua Status</option>
             {["Menunggu", "Diproses", "Dicairkan", "Ditolak", "Dibatalkan"].map((s) => <option key={s} value={s}>{s}</option>)}
           </Select>
-          <Select value={bankFilter} onChange={(e) => setBankFilter(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+          <Select value={bankFilter} onChange={(e) => setBankFilter(e.target.value)} className="lg:w-56 px-2.5 py-2 rounded-md border border-slate-300 bg-white">
             <option value="">Semua Bank ({data.banks.length})</option>
             {data.banks.map((b) => <option key={b} value={b}>{b}</option>)}
           </Select>
-          <Select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="col-span-2 lg:col-span-1 px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+          <Select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="col-span-2 lg:col-span-1 lg:w-56 px-2.5 py-2 rounded-md border border-slate-300 bg-white">
             <option value="">Semua Lokasi</option>
             {data.locations.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
           </Select>

@@ -109,7 +109,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       {/* Controls */}
       <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
         <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 flex-1">
-          <div className="relative col-span-2 lg:w-64">
+          <div className="relative col-span-2 lg:w-56">
             <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -123,14 +123,14 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
             disabled={isKorlap}
             value={lokasi}
             onChange={(e) => setLokasi(e.target.value)}
-            className="px-2.5 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50"
+            className="lg:w-56 px-2.5 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50"
           >
             <option value="">Semua Lokasi</option>
             {scopedLocs.map((l) => (
               <option key={l.id} value={l.id}>{l.nama}</option>
             ))}
           </Select>
-          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="lg:w-56 px-2.5 py-2 rounded-md border border-slate-300 bg-white">
             <option value="">Semua Status</option>
             {["Aktif", "Cuti", "Nonaktif", "Resign"].map((s) => (
               <option key={s} value={s}>{s}</option>

@@ -154,8 +154,8 @@ export function AbsensiView({
 
           <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
             <div className="grid grid-cols-2 lg:flex items-center gap-2">
-              <input type="date" value={dStr} onChange={(e) => setDStr(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 tabular bg-white" />
-              <Select disabled={isKorlap} value={locId} onChange={(e) => setLocId(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50">
+              <input type="date" value={dStr} onChange={(e) => setDStr(e.target.value)} className="lg:w-56 px-2.5 py-2 rounded-md border border-slate-300 tabular bg-white" />
+              <Select disabled={isKorlap} value={locId} onChange={(e) => setLocId(e.target.value)} className="lg:w-56 px-2.5 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50">
                 {scopedLocs.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
               </Select>
               <span className="col-span-2 text-slate-500 tabular">
