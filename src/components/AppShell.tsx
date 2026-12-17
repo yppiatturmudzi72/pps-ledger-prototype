@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { useA11yEnhancements } from "@/lib/a11y";
 import {
   LayoutGrid,
   Users,
@@ -57,6 +58,8 @@ export function AppShell() {
 
   // Drill-down sub-state passed from Dashboard clicks
   const [subCtx, setSubCtx] = useState<{ subTab?: string; date?: string; lokasiId?: string; loanStatus?: string }>({});
+
+  useA11yEnhancements();
 
   // Escape menutup dialog/panel teratas (tombol "Tutup" paling akhir di DOM)
   useEffect(() => {
