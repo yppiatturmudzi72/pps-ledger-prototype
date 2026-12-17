@@ -71,12 +71,14 @@ export function SlipGajiModal() {
         <div id="print-slip-area" className="p-5 overflow-y-auto space-y-4 text-xs">
           <div className="flex items-start justify-between border-b border-slate-200 pb-3 gap-2">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-md bg-[#0F2D52] text-white flex items-center justify-center font-bold text-xs shrink-0">
-                PPS
-              </div>
+              <img
+                src="./logo-mark.png"
+                alt="Logo"
+                className="w-10 h-10 object-contain shrink-0 select-none"
+              />
               <div>
-                <div className="font-bold text-sm text-slate-900">{data.settings.companyName}</div>
-                <div className="text-slate-500">SLIP UPAH &amp; REKAP POTONGAN KOPERASI</div>
+                <div className="font-bold text-sm text-slate-900">SLIP UPAH &amp; POTONGAN</div>
+                <div className="text-slate-500">Sistem HRIS &amp; Koperasi Karyawan</div>
               </div>
             </div>
             <div className="text-right shrink-0">
@@ -139,7 +141,7 @@ export function SlipGajiModal() {
 
           <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500 pt-2 border-t border-slate-200 tabular">
             <span>ID Dokumen: SLP-2612-{emp.nik.slice(-6)}</span>
-            <span>Dicetak: {TODAY_DATE} WIB &bull; PPS Ledger</span>
+            <span>Dicetak: {TODAY_DATE} WIB &bull; Sistem HRIS &amp; Koperasi</span>
           </div>
         </div>
       </div>
@@ -179,7 +181,7 @@ export function ProofModal({ loan, empName, onClose }: { loan: LoanRequest; empN
 
 export function WhatsAppModal({ loan, empName, phone, onClose }: { loan: LoanRequest; empName: string; phone: string; onClose: () => void }) {
   const intl = phone.replace(/^0/, "62");
-  let msg = `Halo ${empName}, informasi pengajuan kasbon Koperasi PPS (${loan.kode}) sebesar ${fmtRp(loan.nominal)}: `;
+  let msg = `Halo ${empName}, informasi pengajuan kasbon Koperasi Karyawan (${loan.kode}) sebesar ${fmtRp(loan.nominal)}: `;
   if (loan.status === "Dicairkan") {
     msg += `TELAH DICAIRKAN ke rekening ${loan.bank} (${loan.noRek}). Bukti transfer tersedia di Portal Karyawan dan potongan otomatis terhitung pada slip gaji bulan ini.`;
   } else if (loan.status === "Diproses") {

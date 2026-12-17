@@ -87,6 +87,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (raw) {
         const parsed = JSON.parse(raw) as AppDataState;
         if (parsed && Array.isArray(parsed.employees)) {
+          if (parsed.settings && parsed.settings.companyName === "PT. PUTRA PERDANA SELARAS") {
+            parsed.settings.companyName = "PT ADHI GUNA LESTARI PERKASA";
+          }
           setData(parsed);
         }
       }

@@ -3,8 +3,8 @@ import "./globals.css";
 import { AppProvider } from "@/lib/store";
 
 export const metadata: Metadata = {
-  title: "PPS Ledger — HRIS, Absensi, Payroll & Koperasi Kasbon",
-  description: "Sistem Manajemen Karyawan, Absensi, Payroll, dan Koperasi Kasbon PT. Putra Perdana Selaras.",
+  title: "Sistem HRIS, Absensi, Payroll & Koperasi",
+  description: "Sistem Manajemen Karyawan, Absensi, Payroll, dan Koperasi Kasbon.",
 };
 
 export const viewport: Viewport = {

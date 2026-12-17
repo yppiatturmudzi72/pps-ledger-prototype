@@ -320,7 +320,7 @@ export function createSeedData(): AppDataState {
     });
 
   const settings: AppSettings = {
-    companyName: "PT. PUTRA PERDANA SELARAS",
+    companyName: "PT ADHI GUNA LESTARI PERKASA",
     koperasiOpenDay: 5,
     koperasiCloseDay: 25,
     weekdaysOnly: true,

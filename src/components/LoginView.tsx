@@ -38,12 +38,14 @@ export function LoginView() {
       <div className="w-full max-w-[400px] space-y-4">
         {/* Main Login Card */}
         <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-md bg-[#0F2D52] text-white flex items-center justify-center font-bold text-sm tracking-tight shrink-0">
-              PPS
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-base font-bold text-slate-900 tracking-tight truncate">
+          <div className="flex flex-col items-center text-center space-y-2 pt-1">
+            <img
+              src="./logo-mark.png"
+              alt="Logo Perusahaan"
+              className="w-16 h-16 object-contain select-none"
+            />
+            <div className="space-y-0.5">
+              <h1 className="text-[11px] font-semibold tracking-wider text-slate-600 uppercase">
                 {data.settings.companyName}
               </h1>
               <p className="text-xs text-slate-500">Sistem HRIS, Absensi, Payroll &amp; Koperasi</p>

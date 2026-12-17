@@ -84,7 +84,7 @@ export function AppShell() {
   if (!hydrated) {
     return (
       <div className="min-h-dvh bg-[#F7F8FA] flex items-center justify-center text-xs text-slate-500">
-        Memuat PPS Ledger…
+        Memuat aplikasi…
       </div>
     );
   }
@@ -168,19 +168,21 @@ export function AppShell() {
     ];
   })();
 
-  const currentTitle = isEmployee ? EMP_TITLES[empTab] : PAGE_TITLES[page] || "PPS Ledger";
+  const currentTitle = isEmployee ? EMP_TITLES[empTab] : PAGE_TITLES[page] || "HRIS & Koperasi";
 
   return (
     <div className="h-dvh w-full flex flex-col lg:flex-row overflow-hidden bg-[#F7F8FA]">
       {/* DESKTOP FIXED SIDEBAR */}
       <aside className="hidden lg:flex lg:flex-col w-60 shrink-0 h-dvh bg-white border-r border-slate-200 no-print">
         <div className="p-4 border-b border-slate-200 flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-md bg-[#0F2D52] text-white flex items-center justify-center font-bold text-xs shrink-0">
-            PPS
-          </div>
+          <img
+            src="./logo-mark.png"
+            alt="Logo"
+            className="w-9 h-9 object-contain shrink-0 select-none"
+          />
           <div className="min-w-0">
-            <div className="font-bold text-sm text-slate-900 truncate">PPS Ledger</div>
-            <div className="text-[11px] text-slate-500 truncate">HRIS &amp; Koperasi</div>
+            <div className="font-bold text-sm text-slate-900 truncate">HRIS &amp; Koperasi</div>
+            <div className="text-[11px] text-slate-500 truncate">Operasional &amp; Payroll</div>
           </div>
         </div>
 
@@ -228,8 +230,8 @@ export function AppShell() {
         {/* TOP APP BAR — Pinned at top on both Mobile & Desktop */}
         <header className="shrink-0 z-20 no-print bg-[#0F2D52] text-white lg:bg-white lg:text-slate-900 border-b border-slate-200 px-4 lg:px-6 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="lg:hidden w-8 h-8 rounded-md bg-white/15 flex items-center justify-center font-bold text-xs shrink-0">
-              PPS
+            <div className="lg:hidden w-8 h-8 rounded-md bg-white p-1 flex items-center justify-center shrink-0">
+              <img src="./logo-mark.png" alt="Logo" className="w-full h-full object-contain select-none" />
             </div>
             <div className="min-w-0">
               <h1 className="text-sm lg:text-base font-semibold tracking-tight truncate">{currentTitle}</h1>
