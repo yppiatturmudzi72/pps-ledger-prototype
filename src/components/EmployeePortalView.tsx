@@ -1,8 +1,8 @@
 "use client";
 
 import Select from "./Select";
-import React, { useEffect, useState } from "react";
-import { FileText, LogOut, Printer, X, Camera, Calendar, Image as ImageIcon } from "lucide-react";
+import React, { useState } from "react";
+import { FileText, LogOut, Printer, X, Calendar, Image as ImageIcon } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { TODAY_DATE, fmtDateId, fmtRp, getKoperasiSchedule, getPayrollSummary } from "@/lib/seed";
 import type { AttendanceRecord, LoanRequest } from "@/lib/types";
@@ -14,11 +14,11 @@ import { EmployeeDashboardView } from "./EmployeeDashboardView";
 export function EmployeePortalView({
   tab,
   onChangeTab,
-  absenResetTick = 0,
+  absenCameraTick = 0,
 }: {
   tab: "beranda" | "absen" | "slip" | "kasbon" | "profil";
   onChangeTab: (t: "beranda" | "absen" | "slip" | "kasbon" | "profil") => void;
-  absenResetTick?: number;
+  absenCameraTick?: number;
 }) {
   const { data, submitCorrection, createLoan, cancelLoan, changeEmployeePassword, setSlipEmpId, logout } = useApp();
   const emp = data.employees.find((e) => e.id === data.session?.karyawanId) || data.employees[0];
@@ -26,10 +26,6 @@ export function EmployeePortalView({
   const sum = getPayrollSummary(data, emp.id);
   const sched = getKoperasiSchedule(data.settings);
 
-  const [absenSubTab, setAbsenSubTab] = useState<"foto" | "riwayat">("foto");
-  useEffect(() => {
-    setAbsenSubTab("foto");
-  }, [absenResetTick]);
   const [corTarget, setCorTarget] = useState<AttendanceRecord | null>(null);
   const [corStatus, setCorStatus] = useState("12");
   const [corReason, setCorReason] = useState("");
@@ -76,90 +72,95 @@ export function EmployeePortalView({
       )}
 
       {tab === "absen" && (
-        <div className="space-y-4">
-          {/* Sub-tab switch: Absen Foto Hari Ini vs Riwayat & Koreksi */}
-          <div className="flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-lg w-full sm:w-fit text-xs">
-            <button
-              type="button"
-              onClick={() => setAbsenSubTab("foto")}
-              className={`flex-1 sm:flex-none px-4 py-2 rounded-md font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
-                absenSubTab === "foto"
-                  ? "bg-white text-brand shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Camera className="w-3.5 h-3.5" /> Absen Foto &amp; GPS
-            </button>
-            <button
-              type="button"
-              onClick={() => setAbsenSubTab("riwayat")}
-              className={`flex-1 sm:flex-none px-4 py-2 rounded-md font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
-                absenSubTab === "riwayat"
-                  ? "bg-white text-brand shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5" /> Riwayat &amp; Koreksi ({myAtt.length})
-              {pendingCorCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] tabular">
-                  {pendingCorCount}
-                </span>
-              )}
-            </button>
-          </div>
+        <div className="space-y-5">
+          <EmployeePhotoAttendance
+            emp={emp}
+            loc={loc}
+            todayRec={todayRec}
+            onOpenPhoto={setPhotoViewRec}
+            onGoDashboard={() => onChangeTab("beranda")}
+            mobileCameraTrigger={absenCameraTick}
+          />
 
-          {absenSubTab === "foto" ? (
-            <EmployeePhotoAttendance
-              emp={emp}
-              loc={loc}
-              todayRec={todayRec}
-              onOpenPhoto={setPhotoViewRec}
-              onGoDashboard={() => onChangeTab("beranda")}
-            />
-          ) : (
-            <div className="space-y-3 text-xs">
+          {/* RIWAYAT ABSENSI & KOREKSI — LANGSUNG TAMPIL DI BAWAH KOTAK ABSEN MASUK & PULANG */}
+          <section className="space-y-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="font-semibold text-sm text-slate-900">Riwayat Absensi Desember 2026</h2>
-                <p className="text-slate-500">
-                  Ketuk Foto untuk melihat bukti kehadiran GPS, atau Koreksi jika ada data keliru.
+                <h2 className="font-semibold text-sm text-slate-900 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-brand" />
+                  Riwayat Absensi Desember 2026
+                  <span className="text-xs font-normal text-slate-500 tabular">({myAtt.length} hari)</span>
+                </h2>
+                <p className="text-slate-500 mt-0.5">
+                  Catatan kehadiran harian beserta bukti foto selfie &amp; pengajuan koreksi.
                 </p>
               </div>
-
-              {myCors.length > 0 && (
-                <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
-                  <div className="font-semibold text-slate-900">Status Koreksi Anda</div>
-                  {myCors.map((c) => (
-                    <div key={c.id} className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-medium tabular">
-                          {fmtDateId(c.tanggal)}: {c.statusLama} &rarr; {c.statusDiajukan} Jam
-                        </div>
-                        <div className={c.alasanTolak ? "text-red-700" : "text-slate-500 truncate"}>
-                          {c.alasanTolak || c.alasan}
-                        </div>
-                      </div>
-                      <StatusBadge status={c.status} />
-                    </div>
-                  ))}
-                </div>
+              {pendingCorCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold tabular shrink-0">
+                  {pendingCorCount} Koreksi Menunggu
+                </span>
               )}
+            </div>
 
+            {myCors.length > 0 && (
+              <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
+                <div className="font-semibold text-slate-900">Status Koreksi Anda</div>
+                {myCors.map((c) => (
+                  <div key={c.id} className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-medium tabular">
+                        {fmtDateId(c.tanggal)}: {c.statusLama} &rarr; {c.statusDiajukan} Jam
+                      </div>
+                      <div className={c.alasanTolak ? "text-red-700" : "text-slate-500 truncate"}>
+                        {c.alasanTolak || c.alasan}
+                      </div>
+                    </div>
+                    <StatusBadge status={c.status} />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {myAtt.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-lg p-6 text-center text-slate-500">
+                Belum ada riwayat absensi pada periode ini.
+              </div>
+            ) : (
               <div className="space-y-2">
                 {myAtt.map((a) => (
-                  <div key={a.id} className="bg-white border border-slate-200 rounded-lg p-3 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-semibold tabular text-slate-900 flex items-center gap-1.5">
-                        <span>{fmtDateId(a.tanggal)}</span>
-                        {a.checkInMethod === "photo_gps" && (
-                          <span className="text-[11px] font-medium text-teal-700">&middot; Foto GPS</span>
-                        )}
-                      </div>
-                      <div className="text-slate-500 tabular truncate">
-                        {a.durasiJam > 0
-                          ? `${a.jamMasuk}–${a.jamPulang} • ${fmtRp(a.nominalUpah)}`
-                          : a.status === "Masuk"
-                            ? `Masuk ${a.jamMasuk} WIB • Sedang bekerja`
-                            : a.catatan || "Rp 0"}
+                  <div key={a.id} className="bg-white border border-slate-200 rounded-lg p-3 flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {(a.photoIn || a.photoOut) && (
+                        <button
+                          type="button"
+                          onClick={() => setPhotoViewRec(a)}
+                          className="w-10 h-10 rounded-md overflow-hidden border border-slate-200 shrink-0 cursor-pointer bg-slate-900"
+                          title="Lihat foto selfie"
+                        >
+                          <img
+                            src={a.photoOut || a.photoIn}
+                            alt={`Selfie ${fmtDateId(a.tanggal)}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-semibold tabular text-slate-900 flex items-center gap-1.5 flex-wrap">
+                          <span>{fmtDateId(a.tanggal)}</span>
+                          {a.tanggal === TODAY_DATE && (
+                            <span className="text-[10px] font-semibold text-brand uppercase">Hari Ini</span>
+                          )}
+                          {a.checkInMethod === "photo_gps" && (
+                            <span className="text-[11px] font-medium text-teal-700">&middot; Selfie GPS</span>
+                          )}
+                        </div>
+                        <div className="text-slate-500 tabular truncate">
+                          {a.durasiJam > 0
+                            ? `${a.jamMasuk}–${a.jamPulang} WIB • ${fmtRp(a.nominalUpah)}`
+                            : a.status === "Masuk"
+                              ? `Masuk ${a.jamMasuk} WIB • Sedang bekerja`
+                              : a.catatan || "Rp 0"}
+                        </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -186,8 +187,8 @@ export function EmployeePortalView({
                   </div>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </section>
         </div>
       )}
 

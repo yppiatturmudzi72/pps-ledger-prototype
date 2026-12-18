@@ -55,7 +55,7 @@ export function AppShell() {
   const { data, hydrated, toast, navIntent, clearNavIntent, logout, resetDemoData } = useApp();
   const [page, setPage] = useState<string>("overview");
   const [empTab, setEmpTab] = useState<"beranda" | "absen" | "slip" | "kasbon" | "profil">("absen");
-  const [absenResetTick, setAbsenResetTick] = useState(0);
+  const [absenCameraTick, setAbsenCameraTick] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
 
   // Drill-down sub-state passed from Dashboard clicks
@@ -126,8 +126,11 @@ export function AppShell() {
   ).length;
 
   const openEmpAbsen = () => {
-    setEmpTab("absen");
-    setAbsenResetTick((n) => n + 1);
+    if (empTab === "absen") {
+      setAbsenCameraTick((n) => n + 1);
+    } else {
+      setEmpTab("absen");
+    }
   };
 
   // Desktop Sidebar Items
@@ -272,6 +275,16 @@ export function AppShell() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {isEmployee && empTab !== "absen" && (
+              <button
+                type="button"
+                onClick={openEmpAbsen}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/15 hover:bg-white/25 text-white lg:bg-brand lg:hover:bg-brand-hover lg:text-white text-xs font-semibold cursor-pointer whitespace-nowrap transition"
+              >
+                <Camera className="w-3.5 h-3.5" /> Absen Kamera
+              </button>
+            )}
+
             <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${
                 data.settings.payrollLocked
@@ -300,7 +313,7 @@ export function AppShell() {
         <main className="flex-1 overflow-y-auto overscroll-contain px-3.5 py-4 lg:p-6 pb-24 lg:pb-8">
           <div className="max-w-[1320px] mx-auto">
             {isEmployee ? (
-              <EmployeePortalView tab={empTab} onChangeTab={setEmpTab} absenResetTick={absenResetTick} />
+              <EmployeePortalView tab={empTab} onChangeTab={setEmpTab} absenCameraTick={absenCameraTick} />
             ) : page === "overview" ? (
               <DashboardView />
             ) : page === "employees" ? (

@@ -30,7 +30,18 @@ export function LoginView() {
     setIdentifier(u);
     setPassword(p);
     setError(null);
-    login(u, p);
+    const res = login(u, p);
+    if (!res.ok) setError(res.error || "Gagal masuk dengan akun demo.");
+  };
+
+  const quickLoginDemoEmployee = () => {
+    const demoEmp =
+      data.employees.find((e) => e.nik === DEMO_EMPLOYEE_LOGIN.username && e.status !== "Resign" && e.status !== "Nonaktif") ||
+      data.employees.find((e) => e.status === "Aktif");
+    const nik = demoEmp ? demoEmp.nik : DEMO_EMPLOYEE_LOGIN.username;
+    const pw = demoEmp ? demoEmp.password : DEMO_EMPLOYEE_LOGIN.password;
+    setLoginMode("employee");
+    quickLogin(nik, pw);
   };
 
   return (
@@ -198,7 +209,7 @@ export function LoginView() {
                 ))}
                 <button
                   type="button"
-                  onClick={() => quickLogin(DEMO_EMPLOYEE_LOGIN.username, DEMO_EMPLOYEE_LOGIN.password)}
+                  onClick={quickLoginDemoEmployee}
                   className="w-full text-left p-2.5 rounded-md border border-slate-200 hover:border-brand hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
                 >
                   <div className="min-w-0">

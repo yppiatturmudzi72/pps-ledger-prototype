@@ -18,7 +18,7 @@ import {
   getPayrollSummary,
 } from "./seed";
 
-const STORAGE_KEY = "pps_ledger_app_v1";
+const STORAGE_KEY = "pps_ledger_app_v2";
 
 interface NavIntent {
   page: string;
