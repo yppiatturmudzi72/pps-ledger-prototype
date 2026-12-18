@@ -3,12 +3,13 @@
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
 import React, { useEffect, useState } from "react";
-import { Check, Download, Lock, X } from "lucide-react";
+import { Check, Download, Lock, X, Camera } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { TODAY_DATE, calcUpah, downloadCsv, fmtDateId, fmtRp } from "@/lib/seed";
-import { StatusBadge } from "./ui";
+import type { AttendanceRecord } from "@/lib/types";
+import { AttendancePhotoModal, StatusBadge } from "./ui";
 
-const DURATION_OPTS = ["12", "11", "10", "9", "8", "7", "6", "Libur", "Izin", "Sakit", "Alpa"];
+const DURATION_OPTS = ["12", "11", "10", "9", "8", "7", "6", "Masuk", "Libur", "Izin", "Sakit", "Alpa"];
 
 export function AbsensiView({
   initialTab,
@@ -36,6 +37,7 @@ export function AbsensiView({
   const [draft, setDraft] = useState<Record<string, { status: string; catatan: string }>>({});
   const [rejectCorId, setRejectCorId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [photoView, setPhotoView] = useState<{ rec: AttendanceRecord; empName: string } | null>(null);
 
   // Laporan state
   const [lapPreset, setLapPreset] = useState<"hari_ini" | "minggu_ini" | "bulan_ini" | "custom">("bulan_ini");
@@ -182,6 +184,7 @@ export function AbsensiView({
           <div className="lg:hidden space-y-2.5 text-xs">
             {pgInput.rows.map((e) => {
               const cur = draft[e.id] || { status: "12", catatan: "" };
+              const recToday = data.attendance.find((a) => a.karyawanId === e.id && a.tanggal === dStr);
               return (
                 <div key={e.id} className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
                   <div className="flex items-start justify-between gap-2">
@@ -189,7 +192,18 @@ export function AbsensiView({
                       <div className="font-semibold text-sm text-slate-900">{e.nama}</div>
                       <div className="text-slate-500 tabular">{e.nik}</div>
                     </div>
-                    <span className="font-bold tabular text-slate-900">{fmtRp(calcUpah(data.locations, locId, cur.status))}</span>
+                    <div className="text-right space-y-1">
+                      <span className="font-bold tabular text-slate-900 block">{fmtRp(calcUpah(data.locations, locId, cur.status))}</span>
+                      {recToday && (recToday.photoIn || recToday.photoOut) && (
+                        <button
+                          type="button"
+                          onClick={() => setPhotoView({ rec: recToday, empName: e.nama })}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-teal-200 bg-teal-50 text-teal-700 font-medium cursor-pointer"
+                        >
+                          <Camera className="w-3 h-3" /> Foto GPS
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <Select
                     disabled={readOnly}
@@ -230,9 +244,26 @@ export function AbsensiView({
               <tbody className="divide-y divide-slate-200">
                 {pgInput.rows.map((e) => {
                   const cur = draft[e.id] || { status: "12", catatan: "" };
+                  const recToday = data.attendance.find((a) => a.karyawanId === e.id && a.tanggal === dStr);
                   return (
                     <tr key={e.id}>
-                      <td className="py-2.5 px-3.5"><div className="font-semibold text-slate-900">{e.nama}</div><div className="text-slate-500 tabular">{e.nik}</div></td>
+                      <td className="py-2.5 px-3.5">
+                        <div className="flex items-center gap-2">
+                          <div>
+                            <div className="font-semibold text-slate-900">{e.nama}</div>
+                            <div className="text-slate-500 tabular">{e.nik}</div>
+                          </div>
+                          {recToday && (recToday.photoIn || recToday.photoOut) && (
+                            <button
+                              type="button"
+                              onClick={() => setPhotoView({ rec: recToday, empName: e.nama })}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-teal-200 bg-teal-50 text-teal-700 font-medium hover:bg-teal-100 cursor-pointer shrink-0"
+                            >
+                              <Camera className="w-3 h-3" /> Foto GPS
+                            </button>
+                          )}
+                        </div>
+                      </td>
                       <td className="py-2.5 px-3.5">
                         <Select
                           disabled={readOnly}
@@ -377,9 +408,20 @@ export function AbsensiView({
                     <div className="font-semibold text-slate-900 truncate">{emp?.nama || "-"}</div>
                     <div className="text-slate-500 tabular">{fmtDateId(r.tanggal)} &bull; {l?.nama}</div>
                   </div>
-                  <div className="text-right shrink-0 space-y-1">
-                    <StatusBadge status={r.status} />
-                    <div className="font-semibold tabular">{fmtRp(r.nominalUpah)}</div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {(r.photoIn || r.photoOut) && (
+                      <button
+                        type="button"
+                        onClick={() => setPhotoView({ rec: r, empName: emp?.nama || "-" })}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-teal-200 bg-teal-50 text-teal-700 font-medium hover:bg-teal-100 cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5" /> Foto
+                      </button>
+                    )}
+                    <div className="text-right space-y-1">
+                      <StatusBadge status={r.status} />
+                      <div className="font-semibold tabular">{fmtRp(r.nominalUpah)}</div>
+                    </div>
                   </div>
                 </div>
               );
@@ -410,6 +452,15 @@ export function AbsensiView({
             </div>
           </form>
         </div>
+      )}
+
+      {photoView && (
+        <AttendancePhotoModal
+          record={photoView.rec}
+          empName={photoView.empName}
+          location={data.locations.find((l) => l.id === photoView.rec.lokasiId)}
+          onClose={() => setPhotoView(null)}
+        />
       )}
     </div>
   );

@@ -5,6 +5,7 @@ import type {
   AppDataState,
   AppSettings,
   Employee,
+  LocationItem,
   SessionUser,
 } from "./types";
 import {
@@ -63,6 +64,19 @@ interface AppContextValue {
   updateSettings: (patch: Partial<AppSettings>) => void;
   addBank: (name: string) => { ok: boolean; error?: string };
   updateLocationRate: (locId: string, rate12h: number) => void;
+  updateLocation: (locId: string, patch: Partial<Omit<LocationItem, "id">>) => { ok: boolean; error?: string };
+  addLocation: (loc: Omit<LocationItem, "id">) => { ok: boolean; error?: string };
+  submitPhotoAttendance: (payload: {
+    karyawanId: string;
+    type: "in" | "out";
+    photoDataUrl: string;
+    lat: number;
+    lng: number;
+    distanceMeters: number;
+    isSimulatedGps?: boolean;
+    durasiJamOut?: number;
+    catatan?: string;
+  }) => { ok: boolean; error?: string };
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -89,6 +103,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (parsed && Array.isArray(parsed.employees)) {
           if (parsed.settings && parsed.settings.companyName === "PT. PUTRA PERDANA SELARAS") {
             parsed.settings.companyName = "PT ADHI GUNA LESTARI PERKASA";
+          }
+          // Migrasi otomatis koordinat & radius geofence pabrik untuk data lama di localStorage
+          if (Array.isArray(parsed.locations)) {
+            const seedLocs = createSeedData().locations;
+            const seedMap = new Map(seedLocs.map((l) => [l.id, l]));
+            parsed.locations = parsed.locations.map((loc, idx) => {
+              const fallback = seedMap.get(loc.id) || seedLocs[idx % seedLocs.length];
+              return {
+                ...loc,
+                alamat: typeof loc.alamat === "string" && loc.alamat ? loc.alamat : fallback.alamat,
+                lat: typeof loc.lat === "number" && Number.isFinite(loc.lat) ? loc.lat : fallback.lat,
+                lng: typeof loc.lng === "number" && Number.isFinite(loc.lng) ? loc.lng : fallback.lng,
+                radiusMeters: typeof loc.radiusMeters === "number" && loc.radiusMeters > 0 ? loc.radiusMeters : fallback.radiusMeters,
+              };
+            });
           }
           setData(parsed);
         }
@@ -287,16 +316,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const hours = Number.isInteger(Number(entry.status)) ? Number(entry.status) : 0;
           const upah = calcUpah(prev.locations, lokasiId, entry.status);
           const idx = updated.findIndex((a) => a.karyawanId === entry.karyawanId && a.tanggal === dStr);
+          const existing = idx >= 0 ? updated[idx] : undefined;
           const nextRec = {
-            id: idx >= 0 ? updated[idx].id : `att-${entry.karyawanId}-${dStr}`,
+            ...existing,
+            id: existing ? existing.id : `att-${entry.karyawanId}-${dStr}`,
             karyawanId: entry.karyawanId,
             lokasiId,
             tanggal: dStr,
             status: entry.status,
             durasiJam: hours,
             nominalUpah: upah,
-            jamMasuk: hours > 0 ? (loc?.jamMasuk || "08:00") : "-",
-            jamPulang: hours > 0 ? (loc?.jamPulang || "20:00") : "-",
+            jamMasuk: existing?.photoIn ? existing.jamMasuk : hours > 0 ? (loc?.jamMasuk || "08:00") : "-",
+            jamPulang: existing?.photoOut ? existing.jamPulang : hours > 0 ? (loc?.jamPulang || "20:00") : "-",
             catatan: entry.catatan.trim(),
           };
           if (idx >= 0) updated[idx] = nextRec;
@@ -667,6 +698,203 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [data.locations, persist, showToast]
   );
 
+  const updateLocation = useCallback(
+    (locId: string, patch: Partial<Omit<LocationItem, "id">>): { ok: boolean; error?: string } => {
+      const loc = data.locations.find((l) => l.id === locId);
+      if (!loc) return { ok: false, error: "Lokasi pabrik tidak ditemukan." };
+      if (patch.lat !== undefined && (Number.isNaN(patch.lat) || patch.lat < -90 || patch.lat > 90)) {
+        return { ok: false, error: "Latitude harus di antara -90 dan 90." };
+      }
+      if (patch.lng !== undefined && (Number.isNaN(patch.lng) || patch.lng < -180 || patch.lng > 180)) {
+        return { ok: false, error: "Longitude harus di antara -180 dan 180." };
+      }
+      if (patch.radiusMeters !== undefined && (Number.isNaN(patch.radiusMeters) || patch.radiusMeters < 20 || patch.radiusMeters > 5000)) {
+        return { ok: false, error: "Radius geofence harus antara 20 m hingga 5.000 m." };
+      }
+      const merged: LocationItem = {
+        ...loc,
+        ...patch,
+        nama: patch.nama !== undefined ? patch.nama.trim() : loc.nama,
+        kode: patch.kode !== undefined ? patch.kode.trim().toUpperCase() : loc.kode,
+        alamat: patch.alamat !== undefined ? patch.alamat.trim() : loc.alamat,
+      };
+      persist((prev) => ({
+        ...prev,
+        locations: prev.locations.map((l) => (l.id === locId ? merged : l)),
+        auditLogs: withAudit(
+          prev,
+          "Pengaturan",
+          "Perbarui Lokasi Pabrik",
+          merged.nama,
+          `Koordinat ${merged.lat.toFixed(5)}, ${merged.lng.toFixed(5)} • Radius ${merged.radiusMeters}m • Tarif ${fmtRp(merged.rate12h)}`
+        ),
+      }));
+      showToast(`Lokasi pabrik ${merged.nama} berhasil diperbarui.`);
+      return { ok: true };
+    },
+    [data.locations, persist, showToast]
+  );
+
+  const addLocation = useCallback(
+    (locInput: Omit<LocationItem, "id">): { ok: boolean; error?: string } => {
+      const cleanName = locInput.nama.trim();
+      const cleanKode = locInput.kode.trim().toUpperCase();
+      if (!cleanName || !cleanKode) {
+        return { ok: false, error: "Nama pabrik dan kode lokasi wajib diisi." };
+      }
+      if (data.locations.some((l) => l.kode.toUpperCase() === cleanKode)) {
+        return { ok: false, error: `Kode lokasi ${cleanKode} sudah terdaftar.` };
+      }
+      if (Number.isNaN(locInput.lat) || locInput.lat < -90 || locInput.lat > 90 || Number.isNaN(locInput.lng) || locInput.lng < -180 || locInput.lng > 180) {
+        return { ok: false, error: "Koordinat GPS pabrik tidak valid." };
+      }
+      const newLoc: LocationItem = {
+        ...locInput,
+        id: "loc-" + Date.now(),
+        nama: cleanName,
+        kode: cleanKode,
+        alamat: locInput.alamat.trim(),
+        radiusMeters: Math.max(20, Math.min(5000, Math.round(locInput.radiusMeters) || 150)),
+      };
+      persist((prev) => ({
+        ...prev,
+        locations: [...prev.locations, newLoc],
+        auditLogs: withAudit(
+          prev,
+          "Pengaturan",
+          "Tambah Lokasi Pabrik",
+          `${newLoc.nama} (${newLoc.kode})`,
+          `GPS ${newLoc.lat.toFixed(5)}, ${newLoc.lng.toFixed(5)} • Radius ${newLoc.radiusMeters}m • Tarif ${fmtRp(newLoc.rate12h)}`
+        ),
+      }));
+      showToast(`Lokasi pabrik ${newLoc.nama} ditambahkan.`);
+      return { ok: true };
+    },
+    [data.locations, persist, showToast]
+  );
+
+  const submitPhotoAttendance = useCallback(
+    (payload: {
+      karyawanId: string;
+      type: "in" | "out";
+      photoDataUrl: string;
+      lat: number;
+      lng: number;
+      distanceMeters: number;
+      isSimulatedGps?: boolean;
+      durasiJamOut?: number;
+      catatan?: string;
+    }): { ok: boolean; error?: string } => {
+      if (data.settings.payrollLocked) {
+        return { ok: false, error: "Periode payroll sudah dikunci. Absensi tidak dapat dicatat." };
+      }
+      const emp = data.employees.find((e) => e.id === payload.karyawanId);
+      if (!emp) return { ok: false, error: "Data karyawan tidak ditemukan." };
+      const loc = data.locations.find((l) => l.id === emp.lokasiId);
+      if (!loc) return { ok: false, error: "Lokasi pabrik karyawan belum diatur." };
+      if (!payload.photoDataUrl) return { ok: false, error: "Foto kehadiran wajib diambil terlebih dahulu." };
+      if (payload.distanceMeters > loc.radiusMeters) {
+        return {
+          ok: false,
+          error: `Anda berada ${payload.distanceMeters} m dari ${loc.nama} (maksimal radius ${loc.radiusMeters} m).`,
+        };
+      }
+
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+
+      persist((prev) => {
+        const updated = [...prev.attendance];
+        const idx = updated.findIndex((a) => a.karyawanId === emp.id && a.tanggal === TODAY_DATE);
+        const existing = idx >= 0 ? updated[idx] : null;
+
+        if (payload.type === "in") {
+          const nextRec = {
+            id: existing ? existing.id : `att-${emp.id}-${TODAY_DATE}`,
+            karyawanId: emp.id,
+            lokasiId: loc.id,
+            tanggal: TODAY_DATE,
+            status: "Masuk",
+            durasiJam: 0,
+            nominalUpah: 0,
+            jamMasuk: timeStr,
+            jamPulang: "-",
+            catatan: payload.catatan?.trim() || `Absen masuk via foto GPS (${payload.distanceMeters}m dari ${loc.nama})`,
+            checkInMethod: "photo_gps" as const,
+            photoIn: payload.photoDataUrl,
+            latIn: payload.lat,
+            lngIn: payload.lng,
+            distanceIn: payload.distanceMeters,
+            isSimulatedGps: payload.isSimulatedGps,
+          };
+          if (idx >= 0) updated[idx] = nextRec;
+          else updated.push(nextRec);
+
+          return {
+            ...prev,
+            attendance: updated,
+            auditLogs: withAudit(
+              prev,
+              "Absensi",
+              "Absen Masuk (Foto & GPS)",
+              `${emp.nama} — ${loc.nama}`,
+              `Masuk ${timeStr} WIB • Jarak ${payload.distanceMeters}m (radius ${loc.radiusMeters}m)`
+            ),
+          };
+        }
+
+        // Check-out
+        const hours = Math.min(12, Math.max(6, Math.round(payload.durasiJamOut || 12)));
+        const statusStr = String(hours);
+        const upah = calcUpah(prev.locations, loc.id, statusStr);
+        const nextRec = {
+          id: existing ? existing.id : `att-${emp.id}-${TODAY_DATE}`,
+          karyawanId: emp.id,
+          lokasiId: loc.id,
+          tanggal: TODAY_DATE,
+          status: statusStr,
+          durasiJam: hours,
+          nominalUpah: upah,
+          jamMasuk: existing?.jamMasuk && existing.jamMasuk !== "-" ? existing.jamMasuk : loc.jamMasuk,
+          jamPulang: timeStr,
+          catatan: payload.catatan?.trim() || `Absen foto GPS selesai (${hours} Jam • ${payload.distanceMeters}m)`,
+          checkInMethod: "photo_gps" as const,
+          photoIn: existing?.photoIn,
+          latIn: existing?.latIn,
+          lngIn: existing?.lngIn,
+          distanceIn: existing?.distanceIn,
+          photoOut: payload.photoDataUrl,
+          latOut: payload.lat,
+          lngOut: payload.lng,
+          distanceOut: payload.distanceMeters,
+          isSimulatedGps: payload.isSimulatedGps || existing?.isSimulatedGps,
+        };
+        if (idx >= 0) updated[idx] = nextRec;
+        else updated.push(nextRec);
+
+        return {
+          ...prev,
+          attendance: updated,
+          auditLogs: withAudit(
+            prev,
+            "Absensi",
+            "Absen Pulang (Foto & GPS)",
+            `${emp.nama} — ${loc.nama}`,
+            `Pulang ${timeStr} WIB • ${hours} Jam (${fmtRp(upah)}) • Jarak ${payload.distanceMeters}m`
+          ),
+        };
+      });
+
+      showToast(
+        payload.type === "in"
+          ? `Absen masuk tercatat (${timeStr} WIB) di ${loc.nama}.`
+          : `Absen pulang tercatat (${timeStr} WIB). Estimasi gaji diperbarui.`
+      );
+      return { ok: true };
+    },
+    [data.employees, data.locations, data.settings.payrollLocked, persist, showToast]
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -701,6 +929,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateSettings,
         addBank,
         updateLocationRate,
+        updateLocation,
+        addLocation,
+        submitPhotoAttendance,
       }}
     >
       {children}

@@ -70,19 +70,19 @@ export const DEMO_EMPLOYEE_LOGIN = {
   password: "12345",
   name: "Budi Santoso",
   roleLabel: "Karyawan",
-  hint: "Cek absen, ajukan koreksi, slip PDF & kasbon",
+  hint: "Absen foto GPS pabrik, dashboard interaktif, slip & kasbon",
 };
 
 export function createSeedData(): AppDataState {
   const locations: LocationItem[] = [
-    { id: "loc-1", kode: "JNT-KTP", nama: "DC JNT KATAPANG", rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
-    { id: "loc-2", kode: "SBT-BDG", nama: "SETIA BUSANA TEX", rate12h: 100000, jamMasuk: "07:30", jamPulang: "19:30", active: true },
-    { id: "loc-3", kode: "LKJ-CMH", nama: "LKJ", rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
-    { id: "loc-4", kode: "CAM-SEC", nama: "CAM SECURITY", rate12h: 105000, jamMasuk: "07:00", jamPulang: "19:00", active: true },
-    { id: "loc-5", kode: "CMB-PDL", nama: "COMBIPHAR", rate12h: 110000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
-    { id: "loc-6", kode: "RYL-SRG", nama: "ROYAL", rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
-    { id: "loc-7", kode: "AMD-BDG", nama: "AMIDIS", rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
-    { id: "loc-8", kode: "MSK-KTP", nama: "MASKINDO", rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+    { id: "loc-1", kode: "JNT-KTP", nama: "DC JNT KATAPANG", alamat: "Jl. Terusan Kopo Km 11, Katapang, Kab. Bandung", lat: -6.99325, lng: 107.56214, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+    { id: "loc-2", kode: "SBT-BDG", nama: "SETIA BUSANA TEX", alamat: "Jl. Raya Banjaran Km 12, Baleendah, Kab. Bandung", lat: -7.01248, lng: 107.61942, radiusMeters: 200, rate12h: 100000, jamMasuk: "07:30", jamPulang: "19:30", active: true },
+    { id: "loc-3", kode: "LKJ-CMH", nama: "LKJ", alamat: "Jl. Industri Cimahi Selatan No. 18, Cimahi", lat: -6.90612, lng: 107.53588, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+    { id: "loc-4", kode: "CAM-SEC", nama: "CAM SECURITY", alamat: "Jl. Raya Padalarang No. 88, Bandung Barat", lat: -6.84291, lng: 107.47935, radiusMeters: 200, rate12h: 105000, jamMasuk: "07:00", jamPulang: "19:00", active: true },
+    { id: "loc-5", kode: "CMB-PDL", nama: "COMBIPHAR", alamat: "Jl. Raya Simpang No. 383, Padalarang, Bandung Barat", lat: -6.85114, lng: 107.49261, radiusMeters: 250, rate12h: 110000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+    { id: "loc-6", kode: "RYL-SRG", nama: "ROYAL", alamat: "Jl. Raya Soreang-Banjaran Km 3, Soreang", lat: -7.02684, lng: 107.53192, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+    { id: "loc-7", kode: "AMD-BDG", nama: "AMIDIS", alamat: "Jl. Soekarno-Hatta No. 720, Gedebage, Bandung", lat: -6.94218, lng: 107.68452, radiusMeters: 200, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+    { id: "loc-8", kode: "MSK-KTP", nama: "MASKINDO", alamat: "Kawasan Industri Katapang Blok C2, Kab. Bandung", lat: -6.99874, lng: 107.55409, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
   ];
 
   const banks = ["BCA", "BRI", "BNI", "Mandiri", "BTN", "SeaBank", "Bank Jago", "NeoBank"];
@@ -110,6 +110,8 @@ export function createSeedData(): AppDataState {
     const dow = new Date(`${dStr}T00:00:00`).getDay();
     employees.forEach((emp, idx) => {
       if (emp.status === "Resign") return;
+      // Biarkan akun demo Budi Santoso belum absen pada hari ini agar langsung bisa uji Absen Foto + GPS
+      if (emp.id === "emp-1" && day === 16) return;
       const loc = locMap[emp.lokasiId];
       let status = "12";
       let jamMasuk = loc.jamMasuk;
@@ -387,8 +389,8 @@ export function getPayrollSummary(data: AppDataState, empId: string, periode = C
       hadir++;
       totalJam += a.durasiJam;
       gajiKotor += a.nominalUpah;
-    } else if (a.status === "Libur") {
-      libur++;
+    } else if (a.status === "Libur" || a.status === "Masuk") {
+      if (a.status === "Libur") libur++;
     } else {
       tidakHadir++;
     }
@@ -478,4 +480,17 @@ export function downloadCsv(filename: string, headers: string[], rows: (string |
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+/** Hitung jarak Haversine antara dua titik koordinat (dalam meter). */
+export function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
 }

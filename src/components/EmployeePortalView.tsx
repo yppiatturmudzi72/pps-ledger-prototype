@@ -2,12 +2,14 @@
 
 import Select from "./Select";
 import React, { useState } from "react";
-import { FileText, LogOut, Printer, X } from "lucide-react";
+import { FileText, LogOut, Printer, X, Camera, Calendar, Image as ImageIcon } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { fmtDateId, fmtRp, getKoperasiSchedule, getPayrollSummary } from "@/lib/seed";
+import { TODAY_DATE, fmtDateId, fmtRp, getKoperasiSchedule, getPayrollSummary } from "@/lib/seed";
 import type { AttendanceRecord, LoanRequest } from "@/lib/types";
-import { ProofModal, StatusBadge } from "./ui";
+import { AttendancePhotoModal, ProofModal, StatusBadge } from "./ui";
 import { NumericInput } from "./NumericInput";
+import { EmployeePhotoAttendance } from "./EmployeePhotoAttendance";
+import { EmployeeDashboardView } from "./EmployeeDashboardView";
 
 export function EmployeePortalView({
   tab,
@@ -18,13 +20,15 @@ export function EmployeePortalView({
 }) {
   const { data, submitCorrection, createLoan, cancelLoan, changeEmployeePassword, setSlipEmpId, logout } = useApp();
   const emp = data.employees.find((e) => e.id === data.session?.karyawanId) || data.employees[0];
-  const loc = data.locations.find((l) => l.id === emp.lokasiId);
+  const loc = data.locations.find((l) => l.id === emp.lokasiId) || data.locations[0];
   const sum = getPayrollSummary(data, emp.id);
   const sched = getKoperasiSchedule(data.settings);
 
+  const [absenSubTab, setAbsenSubTab] = useState<"foto" | "riwayat">("foto");
   const [corTarget, setCorTarget] = useState<AttendanceRecord | null>(null);
   const [corStatus, setCorStatus] = useState("12");
   const [corReason, setCorReason] = useState("");
+  const [photoViewRec, setPhotoViewRec] = useState<AttendanceRecord | null>(null);
 
   // 2-step kasbon modal
   const [loanStep, setLoanStep] = useState<0 | 1 | 2>(0);
@@ -36,108 +40,149 @@ export function EmployeePortalView({
   // Change password state
   const [pwErr, setPwErr] = useState<string | null>(null);
 
-  const myAtt = data.attendance.filter((a) => a.karyawanId === emp.id).sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+  const myAtt = data.attendance
+    .filter((a) => a.karyawanId === emp.id)
+    .sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+  const todayRec = myAtt.find((a) => a.tanggal === TODAY_DATE);
   const myCors = data.corrections.filter((c) => c.karyawanId === emp.id);
+  const pendingCorCount = myCors.filter((c) => c.status === "Menunggu").length;
   const myLoans = data.loans.filter((l) => l.karyawanId === emp.id);
   const canApplyLoan = sched.open && !data.settings.payrollLocked && sum.sisaLimit >= data.settings.minLoan;
 
+  const openCorrection = (a: AttendanceRecord) => {
+    setCorTarget(a);
+    setCorStatus("12");
+    setCorReason("");
+  };
+
+  const containerClass =
+    tab === "beranda" || tab === "absen" ? "max-w-5xl mx-auto space-y-4" : "max-w-xl mx-auto space-y-4";
+
   return (
-    <div className="max-w-lg mx-auto space-y-4">
+    <div className={containerClass}>
       {tab === "beranda" && (
-        <>
-          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase text-slate-500">Estimasi Gaji Bersih (Des)</span>
-              <StatusBadge status={data.settings.payrollLocked ? "Aktif" : "Menunggu"} />
-            </div>
-            <div className="text-2xl font-bold tabular text-slate-900">{fmtRp(sum.gajiBersih)}</div>
-            <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-slate-100 text-xs">
-              <div><div className="text-slate-500">Hadir</div><div className="font-semibold tabular">{sum.hadir} hari</div></div>
-              <div><div className="text-slate-500">Total Jam</div><div className="font-semibold tabular">{sum.totalJam} jam</div></div>
-              <div><div className="text-slate-500">Potongan</div><div className="font-semibold tabular">{fmtRp(sum.totalPotongan)}</div></div>
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase text-slate-500">Sisa Limit Kasbon</span>
-              <StatusBadge status={sched.open ? "Aktif" : "Nonaktif"} />
-            </div>
-            <div className="text-xl font-bold tabular text-slate-900">{fmtRp(sum.sisaLimit)}</div>
-            <div className="text-xs text-slate-500">{sched.reason}</div>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button onClick={() => onChangeTab("kasbon")} className="py-2 rounded-md bg-brand text-white text-xs font-semibold cursor-pointer">
-                Ajukan Kasbon
-              </button>
-              <button onClick={() => setSlipEmpId(emp.id)} className="py-2 rounded-md border border-slate-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                <Printer className="w-3.5 h-3.5" /> Slip PDF
-              </button>
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5 text-xs">
-            <div className="font-semibold text-slate-900 pb-1">Penempatan &amp; Rekening</div>
-            <div className="flex justify-between"><span className="text-slate-500">Lokasi</span><span className="font-medium">{loc?.nama}</span></div>
-            <div className="flex justify-between"><span className="text-slate-500">Rekening</span><span className="tabular font-medium">{emp.bank} &bull; {emp.noRek}</span></div>
-            {myLoans[0] && (
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-slate-500">Kasbon Terakhir ({fmtRp(myLoans[0].nominal)})</span>
-                <StatusBadge status={myLoans[0].status} />
-              </div>
-            )}
-          </div>
-        </>
+        <EmployeeDashboardView
+          emp={emp}
+          loc={loc}
+          onChangeTab={onChangeTab}
+          onRequestCorrection={openCorrection}
+          onOpenPhoto={setPhotoViewRec}
+        />
       )}
 
       {tab === "absen" && (
-        <div className="space-y-3 text-xs">
-          <div>
-            <h2 className="font-semibold text-sm text-slate-900">Riwayat Absensi Desember 2026</h2>
-            <p className="text-slate-500">Jika ada data keliru, ketuk Koreksi pada tanggal tersebut.</p>
+        <div className="space-y-4">
+          {/* Sub-tab switch: Absen Foto Hari Ini vs Riwayat & Koreksi */}
+          <div className="flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-lg w-full sm:w-fit text-xs">
+            <button
+              type="button"
+              onClick={() => setAbsenSubTab("foto")}
+              className={`flex-1 sm:flex-none px-4 py-2 rounded-md font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                absenSubTab === "foto"
+                  ? "bg-white text-brand shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Camera className="w-3.5 h-3.5" /> Absen Foto &amp; GPS
+            </button>
+            <button
+              type="button"
+              onClick={() => setAbsenSubTab("riwayat")}
+              className={`flex-1 sm:flex-none px-4 py-2 rounded-md font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                absenSubTab === "riwayat"
+                  ? "bg-white text-brand shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5" /> Riwayat &amp; Koreksi ({myAtt.length})
+              {pendingCorCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] tabular">
+                  {pendingCorCount}
+                </span>
+              )}
+            </button>
           </div>
 
-          {myCors.length > 0 && (
-            <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
-              <div className="font-semibold text-slate-900">Status Koreksi Anda</div>
-              {myCors.map((c) => (
-                <div key={c.id} className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-medium tabular">{fmtDateId(c.tanggal)}: {c.statusLama} &rarr; {c.statusDiajukan} Jam</div>
-                    <div className={c.alasanTolak ? "text-red-700" : "text-slate-500 truncate"}>{c.alasanTolak || c.alasan}</div>
-                  </div>
-                  <StatusBadge status={c.status} />
+          {absenSubTab === "foto" ? (
+            <EmployeePhotoAttendance
+              emp={emp}
+              loc={loc}
+              todayRec={todayRec}
+              onOpenPhoto={setPhotoViewRec}
+              onGoDashboard={() => onChangeTab("beranda")}
+            />
+          ) : (
+            <div className="space-y-3 text-xs">
+              <div>
+                <h2 className="font-semibold text-sm text-slate-900">Riwayat Absensi Desember 2026</h2>
+                <p className="text-slate-500">
+                  Ketuk Foto untuk melihat bukti kehadiran GPS, atau Koreksi jika ada data keliru.
+                </p>
+              </div>
+
+              {myCors.length > 0 && (
+                <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
+                  <div className="font-semibold text-slate-900">Status Koreksi Anda</div>
+                  {myCors.map((c) => (
+                    <div key={c.id} className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-medium tabular">
+                          {fmtDateId(c.tanggal)}: {c.statusLama} &rarr; {c.statusDiajukan} Jam
+                        </div>
+                        <div className={c.alasanTolak ? "text-red-700" : "text-slate-500 truncate"}>
+                          {c.alasanTolak || c.alasan}
+                        </div>
+                      </div>
+                      <StatusBadge status={c.status} />
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
+
+              <div className="space-y-2">
+                {myAtt.map((a) => (
+                  <div key={a.id} className="bg-white border border-slate-200 rounded-lg p-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold tabular text-slate-900 flex items-center gap-1.5">
+                        <span>{fmtDateId(a.tanggal)}</span>
+                        {a.checkInMethod === "photo_gps" && (
+                          <span className="text-[11px] font-medium text-teal-700">&middot; Foto GPS</span>
+                        )}
+                      </div>
+                      <div className="text-slate-500 tabular truncate">
+                        {a.durasiJam > 0
+                          ? `${a.jamMasuk}–${a.jamPulang} • ${fmtRp(a.nominalUpah)}`
+                          : a.status === "Masuk"
+                            ? `Masuk ${a.jamMasuk} WIB • Sedang bekerja`
+                            : a.catatan || "Rp 0"}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <StatusBadge status={a.status} />
+                      {(a.photoIn || a.photoOut) && (
+                        <button
+                          type="button"
+                          onClick={() => setPhotoViewRec(a)}
+                          className="px-2 py-1 rounded-md border border-slate-200 font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" /> Foto
+                        </button>
+                      )}
+                      {!data.settings.payrollLocked && (
+                        <button
+                          type="button"
+                          onClick={() => openCorrection(a)}
+                          className="px-2.5 py-1 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer"
+                        >
+                          Koreksi
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
-
-          <div className="space-y-2">
-            {myAtt.map((a) => (
-              <div key={a.id} className="bg-white border border-slate-200 rounded-lg p-3 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-semibold tabular text-slate-900">{fmtDateId(a.tanggal)}</div>
-                  <div className="text-slate-500 tabular truncate">
-                    {a.durasiJam > 0 ? `${a.jamMasuk}–${a.jamPulang} • ${fmtRp(a.nominalUpah)}` : a.catatan || "Rp 0"}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <StatusBadge status={a.status} />
-                  {!data.settings.payrollLocked && (
-                    <button
-                      onClick={() => {
-                        setCorTarget(a);
-                        setCorStatus("12");
-                        setCorReason("");
-                      }}
-                      className="px-2.5 py-1 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer"
-                    >
-                      Koreksi
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
         </div>
       )}
 
@@ -151,15 +196,25 @@ export function EmployeePortalView({
             <StatusBadge status={data.settings.payrollLocked ? "Aktif" : "Menunggu"} />
           </div>
           <div className="space-y-1.5 pt-2 border-t border-slate-100">
-            <div className="flex justify-between"><span className="text-slate-500">Gaji Kotor ({sum.hadir} hr / {sum.totalJam} j)</span><span className="tabular font-medium">{fmtRp(sum.gajiKotor)}</span></div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Gaji Kotor ({sum.hadir} hr / {sum.totalJam} j)</span>
+              <span className="tabular font-medium">{fmtRp(sum.gajiKotor)}</span>
+            </div>
             {sum.pots.map((p) => (
-              <div key={p.id} className="flex justify-between"><span className="text-slate-500">{p.jenis}</span><span className="tabular">- {fmtRp(p.nominal)}</span></div>
+              <div key={p.id} className="flex justify-between">
+                <span className="text-slate-500">{p.jenis}</span>
+                <span className="tabular">- {fmtRp(p.nominal)}</span>
+              </div>
             ))}
             <div className="flex justify-between font-bold text-sm pt-2 border-t border-slate-200">
-              <span>Gaji Bersih</span><span className="tabular">{fmtRp(sum.gajiBersih)}</span>
+              <span>Gaji Bersih</span>
+              <span className="tabular">{fmtRp(sum.gajiBersih)}</span>
             </div>
           </div>
-          <button onClick={() => setSlipEmpId(emp.id)} className="w-full py-2.5 rounded-md bg-brand text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+          <button
+            onClick={() => setSlipEmpId(emp.id)}
+            className="w-full py-2.5 rounded-md bg-brand text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
             <Printer className="w-4 h-4" /> Unduh / Cetak Slip PDF
           </button>
         </div>
@@ -241,7 +296,8 @@ export function EmployeePortalView({
             <h2 className="font-semibold text-sm text-slate-900 pb-1.5 border-b border-slate-100">Profil Karyawan</h2>
             <div className="flex justify-between py-0.5"><span className="text-slate-500">Nama</span><strong>{emp.nama}</strong></div>
             <div className="flex justify-between py-0.5"><span className="text-slate-500">NIK</span><span className="tabular">{emp.nik}</span></div>
-            <div className="flex justify-between py-0.5"><span className="text-slate-500">Lokasi</span><span>{loc?.nama}</span></div>
+            <div className="flex justify-between py-0.5"><span className="text-slate-500">Lokasi Pabrik</span><span className="font-medium">{loc?.nama}</span></div>
+            <div className="flex justify-between py-0.5"><span className="text-slate-500">Radius Geofence</span><span className="tabular">{loc?.radiusMeters} meter</span></div>
             <div className="flex justify-between py-0.5"><span className="text-slate-500">No HP</span><span className="tabular">{emp.noHp}</span></div>
             <div className="flex justify-between py-0.5"><span className="text-slate-500">Rekening</span><span className="tabular font-medium">{emp.bank} &bull; {emp.noRek}</span></div>
           </div>
@@ -393,6 +449,14 @@ export function EmployeePortalView({
       )}
 
       {viewProof && <ProofModal loan={viewProof} empName={emp.nama} onClose={() => setViewProof(null)} />}
+      {photoViewRec && (
+        <AttendancePhotoModal
+          record={photoViewRec}
+          empName={emp.nama}
+          location={loc}
+          onClose={() => setPhotoViewRec(null)}
+        />
+      )}
     </div>
   );
 }

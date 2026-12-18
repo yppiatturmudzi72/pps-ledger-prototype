@@ -20,6 +20,7 @@ import {
   X,
   ChevronRight,
   RefreshCw,
+  Camera,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { LoginView } from "./LoginView";
@@ -43,8 +44,8 @@ const PAGE_TITLES: Record<string, string> = {
 };
 
 const EMP_TITLES: Record<string, string> = {
-  beranda: "Beranda Karyawan",
-  absen: "Absensi & Koreksi",
+  beranda: "Dashboard Karyawan",
+  absen: "Absen Foto & Kehadiran",
   slip: "Slip Gaji",
   kasbon: "Koperasi Kasbon",
   profil: "Profil & Akun",
@@ -53,7 +54,7 @@ const EMP_TITLES: Record<string, string> = {
 export function AppShell() {
   const { data, hydrated, toast, navIntent, clearNavIntent, logout, resetDemoData } = useApp();
   const [page, setPage] = useState<string>("overview");
-  const [empTab, setEmpTab] = useState<"beranda" | "absen" | "slip" | "kasbon" | "profil">("beranda");
+  const [empTab, setEmpTab] = useState<"beranda" | "absen" | "slip" | "kasbon" | "profil">("absen");
   const [moreOpen, setMoreOpen] = useState(false);
 
   // Drill-down sub-state passed from Dashboard clicks
@@ -85,11 +86,11 @@ export function AppShell() {
     clearNavIntent();
   }, [navIntent, clearNavIntent]);
 
-  // Reset landing page when switching login session
+  // Reset landing page when switching login session (karyawan langsung ke Absen Foto tengah)
   useEffect(() => {
     if (data.session) {
       setPage("overview");
-      setEmpTab("beranda");
+      setEmpTab("absen");
       setMoreOpen(false);
       setSubCtx({});
     }
@@ -126,8 +127,8 @@ export function AppShell() {
   // Desktop Sidebar Items
   const desktopNav = isEmployee
     ? [
-        { id: "beranda", label: "Beranda", icon: LayoutGrid, active: empTab === "beranda", onClick: () => setEmpTab("beranda") },
-        { id: "absen", label: "Absensi & Koreksi", icon: Calendar, active: empTab === "absen", onClick: () => setEmpTab("absen") },
+        { id: "absen", label: "Absen Foto & GPS", icon: Camera, active: empTab === "absen", onClick: () => setEmpTab("absen") },
+        { id: "beranda", label: "Dashboard Interaktif", icon: LayoutGrid, active: empTab === "beranda", onClick: () => setEmpTab("beranda") },
         { id: "slip", label: "Slip Gaji", icon: Receipt, active: empTab === "slip", onClick: () => setEmpTab("slip") },
         { id: "kasbon", label: "Koperasi Kasbon", icon: Wallet, active: empTab === "kasbon", onClick: () => setEmpTab("kasbon") },
         { id: "profil", label: "Profil & Akun", icon: User, active: empTab === "profil", onClick: () => setEmpTab("profil") },
@@ -142,13 +143,21 @@ export function AppShell() {
         { id: "audit", label: "Audit Log", icon: Shield, roles: ["super_admin", "finance"], active: page === "audit", onClick: () => { setPage("audit"); setSubCtx({}); } },
       ].filter((item) => item.roles.includes(session.role));
 
-  // Mobile Fixed Bottom Nav (Always 5 crisp tabs tailored to the logged-in role!)
-  const mobileBottomNav = (() => {
+  // Mobile Fixed Bottom Nav (Always 5 crisp tabs; untuk karyawan tombol Absen Foto tepat di posisi TENGAH)
+  const mobileBottomNav: {
+    id: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    active: boolean;
+    onClick: () => void;
+    badge?: number;
+    isCenterAction?: boolean;
+  }[] = (() => {
     if (isEmployee) {
       return [
-        { id: "beranda", label: "Beranda", icon: LayoutGrid, active: empTab === "beranda", onClick: () => setEmpTab("beranda") },
-        { id: "absen", label: "Absensi", icon: Calendar, active: empTab === "absen", onClick: () => setEmpTab("absen") },
+        { id: "beranda", label: "Dashboard", icon: LayoutGrid, active: empTab === "beranda", onClick: () => setEmpTab("beranda") },
         { id: "slip", label: "Slip", icon: Receipt, active: empTab === "slip", onClick: () => setEmpTab("slip") },
+        { id: "absen", label: "Absen", icon: Camera, active: empTab === "absen", onClick: () => setEmpTab("absen"), isCenterAction: true },
         { id: "kasbon", label: "Kasbon", icon: Wallet, active: empTab === "kasbon", onClick: () => setEmpTab("kasbon") },
         { id: "profil", label: "Profil", icon: User, active: empTab === "profil", onClick: () => setEmpTab("profil") },
       ];
@@ -363,16 +372,39 @@ export function AppShell() {
       {/* TRULY FIXED MOBILE BOTTOM NAVIGATION BAR — Always pinned at viewport bottom! */}
       <nav
         aria-label="Navigasi Utama"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5 safe-pb no-print"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5 items-end safe-pb no-print"
       >
         {mobileBottomNav.map((tab) => {
           const Icon = tab.icon;
+          if (tab.isCenterAction) {
+            return (
+              <button
+                key={tab.id}
+                onClick={tab.onClick}
+                aria-current={tab.active ? "page" : undefined}
+                className="relative pb-2 pt-1 flex flex-col items-center justify-end gap-1 text-[11px] font-semibold cursor-pointer transition"
+              >
+                <span
+                  className={`-mt-5 w-12 h-12 rounded-2xl flex items-center justify-center border-2 border-white shadow-md transition ${
+                    tab.active
+                      ? "bg-brand text-white ring-2 ring-brand/25"
+                      : "bg-slate-800 text-white hover:bg-brand"
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                </span>
+                <span className={`truncate max-w-full px-1 ${tab.active ? "text-brand" : "text-slate-600"}`}>
+                  {tab.label}
+                </span>
+              </button>
+            );
+          }
           return (
             <button
               key={tab.id}
               onClick={tab.onClick}
               aria-current={tab.active ? "page" : undefined}
-              className={`relative py-3 flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer border-t-2 transition ${
+              className={`relative py-2.5 flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer border-t-2 transition ${
                 tab.active
                   ? "border-brand text-brand font-semibold"
                   : "border-transparent text-slate-500"
@@ -380,7 +412,7 @@ export function AppShell() {
             >
               <span className="relative">
                 <Icon className="w-5 h-5" />
-                {"badge" in tab && tab.badge ? (
+                {tab.badge ? (
                   <span className="absolute -top-1.5 -right-2.5 px-1 rounded-full bg-amber-600 text-white text-[10px] font-bold leading-3.5 tabular">
                     {tab.badge}
                   </span>

@@ -15,6 +15,10 @@ export interface LocationItem {
   id: string;
   kode: string;
   nama: string;
+  alamat: string;
+  lat: number;
+  lng: number;
+  radiusMeters: number;
   rate12h: number;
   jamMasuk: string;
   jamPulang: string;
@@ -47,12 +51,22 @@ export interface AttendanceRecord {
   karyawanId: string;
   lokasiId: string;
   tanggal: string;
-  status: string; // '6'..'12' | 'Libur' | 'Izin' | 'Sakit' | 'Alpa'
+  status: string; // '6'..'12' | 'Masuk' | 'Libur' | 'Izin' | 'Sakit' | 'Alpa'
   durasiJam: number;
   nominalUpah: number;
   jamMasuk: string;
   jamPulang: string;
   catatan: string;
+  checkInMethod?: "batch" | "photo_gps";
+  photoIn?: string;
+  photoOut?: string;
+  latIn?: number;
+  lngIn?: number;
+  distanceIn?: number;
+  latOut?: number;
+  lngOut?: number;
+  distanceOut?: number;
+  isSimulatedGps?: boolean;
 }
 
 export interface AttendanceCorrection {

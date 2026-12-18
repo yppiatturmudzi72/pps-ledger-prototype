@@ -1,15 +1,16 @@
 "use client";
 
 import React from "react";
-import { Printer, X, MessageSquare } from "lucide-react";
+import { Printer, X, MessageSquare, MapPin, Clock, Camera } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { TODAY_DATE, fmtRp, getPayrollSummary, terbilang } from "@/lib/seed";
-import type { LoanRequest } from "@/lib/types";
+import { TODAY_DATE, fmtDateId, fmtRp, getPayrollSummary, terbilang } from "@/lib/seed";
+import type { AttendanceRecord, LoanRequest, LocationItem } from "@/lib/types";
 
 export function StatusBadge({ status }: { status: string }) {
   const map: Record<string, string> = {
     Aktif: "bg-emerald-50 text-emerald-700 border-emerald-200",
     Hadir: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    Masuk: "bg-teal-50 text-teal-700 border-teal-200",
     Dicairkan: "bg-emerald-50 text-emerald-700 border-emerald-200",
     Disetujui: "bg-emerald-50 text-emerald-700 border-emerald-200",
     Diproses: "bg-blue-50 text-blue-700 border-blue-200",
@@ -207,6 +208,140 @@ export function WhatsAppModal({ loan, empName, phone, onClose }: { loan: LoanReq
               <MessageSquare className="w-3.5 h-3.5" /> Buka WhatsApp
             </a>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AttendancePhotoModal({
+  record,
+  empName,
+  location,
+  onClose,
+}: {
+  record: AttendanceRecord;
+  empName: string;
+  location?: LocationItem;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="font-semibold text-sm text-slate-900 truncate">Bukti Foto &amp; Lokasi Absensi</h3>
+            <div className="text-xs text-slate-500 truncate">
+              {empName} &bull; {fmtDateId(record.tanggal)}
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Tutup"
+            className="p-2.5 -m-1 rounded border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 overflow-y-auto space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+            <div className="space-y-0.5">
+              <div className="font-semibold text-slate-900">{location?.nama || "-"}</div>
+              <div className="text-slate-500">{location?.alamat || "Lokasi pabrik terdaftar"}</div>
+            </div>
+            <StatusBadge status={record.status} />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {record.photoIn && (
+              <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
+                <div className="px-3 py-2 border-b border-slate-200 bg-white flex items-center justify-between">
+                  <span className="font-semibold text-slate-800 inline-flex items-center gap-1">
+                    <Camera className="w-3.5 h-3.5 text-brand" /> Foto Masuk
+                  </span>
+                  <span className="tabular font-semibold text-teal-700">{record.jamMasuk} WIB</span>
+                </div>
+                <img
+                  src={record.photoIn}
+                  alt={`Foto absen masuk ${empName}`}
+                  className="w-full aspect-[4/3] object-cover bg-slate-900"
+                />
+                <div className="p-2.5 space-y-1 text-[11px] text-slate-600">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="inline-flex items-center gap-1 text-slate-500">
+                      <MapPin className="w-3 h-3" /> Jarak ke Pabrik
+                    </span>
+                    <strong className="tabular text-slate-900">
+                      {record.distanceIn !== undefined ? `${record.distanceIn} m` : "-"}
+                    </strong>
+                  </div>
+                  {record.latIn !== undefined && record.lngIn !== undefined && (
+                    <div className="tabular text-slate-500">
+                      GPS: {record.latIn.toFixed(5)}, {record.lngIn.toFixed(5)}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {record.photoOut && (
+              <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
+                <div className="px-3 py-2 border-b border-slate-200 bg-white flex items-center justify-between">
+                  <span className="font-semibold text-slate-800 inline-flex items-center gap-1">
+                    <Camera className="w-3.5 h-3.5 text-brand" /> Foto Pulang
+                  </span>
+                  <span className="tabular font-semibold text-brand">{record.jamPulang} WIB</span>
+                </div>
+                <img
+                  src={record.photoOut}
+                  alt={`Foto absen pulang ${empName}`}
+                  className="w-full aspect-[4/3] object-cover bg-slate-900"
+                />
+                <div className="p-2.5 space-y-1 text-[11px] text-slate-600">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="inline-flex items-center gap-1 text-slate-500">
+                      <MapPin className="w-3 h-3" /> Jarak ke Pabrik
+                    </span>
+                    <strong className="tabular text-slate-900">
+                      {record.distanceOut !== undefined ? `${record.distanceOut} m` : "-"}
+                    </strong>
+                  </div>
+                  {record.latOut !== undefined && record.lngOut !== undefined && (
+                    <div className="tabular text-slate-500">
+                      GPS: {record.latOut.toFixed(5)}, {record.lngOut.toFixed(5)}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="p-3 rounded-md bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-slate-600">
+              <Clock className="w-3.5 h-3.5 text-slate-500" />
+              Shift tercatat: <strong className="tabular text-slate-900">{record.jamMasuk} – {record.jamPulang}</strong>
+            </span>
+            <span className="tabular font-semibold text-slate-900">
+              {record.durasiJam > 0 ? `${record.durasiJam} Jam • ${fmtRp(record.nominalUpah)}` : "Sedang bekerja"}
+            </span>
+          </div>
+
+          {record.catatan && (
+            <div className="text-slate-600">
+              <span className="text-slate-500">Catatan:</span> {record.catatan}
+            </div>
+          )}
+
+          <button
+            onClick={onClose}
+            className="w-full py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer"
+          >
+            Tutup
+          </button>
         </div>
       </div>
     </div>
