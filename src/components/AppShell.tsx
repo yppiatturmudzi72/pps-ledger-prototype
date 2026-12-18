@@ -55,6 +55,7 @@ export function AppShell() {
   const { data, hydrated, toast, navIntent, clearNavIntent, logout, resetDemoData } = useApp();
   const [page, setPage] = useState<string>("overview");
   const [empTab, setEmpTab] = useState<"beranda" | "absen" | "slip" | "kasbon" | "profil">("absen");
+  const [absenResetTick, setAbsenResetTick] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
 
   // Drill-down sub-state passed from Dashboard clicks
@@ -124,10 +125,15 @@ export function AppShell() {
     (c) => c.status === "Menunggu" && (session.role !== "korlap" || c.lokasiId === session.lokasiId)
   ).length;
 
+  const openEmpAbsen = () => {
+    setEmpTab("absen");
+    setAbsenResetTick((n) => n + 1);
+  };
+
   // Desktop Sidebar Items
   const desktopNav = isEmployee
     ? [
-        { id: "absen", label: "Absen Foto & GPS", icon: Camera, active: empTab === "absen", onClick: () => setEmpTab("absen") },
+        { id: "absen", label: "Absen Foto & GPS", icon: Camera, active: empTab === "absen", onClick: openEmpAbsen },
         { id: "beranda", label: "Dashboard Interaktif", icon: LayoutGrid, active: empTab === "beranda", onClick: () => setEmpTab("beranda") },
         { id: "slip", label: "Slip Gaji", icon: Receipt, active: empTab === "slip", onClick: () => setEmpTab("slip") },
         { id: "kasbon", label: "Koperasi Kasbon", icon: Wallet, active: empTab === "kasbon", onClick: () => setEmpTab("kasbon") },
@@ -157,7 +163,7 @@ export function AppShell() {
       return [
         { id: "beranda", label: "Dashboard", icon: LayoutGrid, active: empTab === "beranda", onClick: () => setEmpTab("beranda") },
         { id: "slip", label: "Slip", icon: Receipt, active: empTab === "slip", onClick: () => setEmpTab("slip") },
-        { id: "absen", label: "Absen", icon: Camera, active: empTab === "absen", onClick: () => setEmpTab("absen"), isCenterAction: true },
+        { id: "absen", label: "Absen", icon: Camera, active: empTab === "absen", onClick: openEmpAbsen, isCenterAction: true },
         { id: "kasbon", label: "Kasbon", icon: Wallet, active: empTab === "kasbon", onClick: () => setEmpTab("kasbon") },
         { id: "profil", label: "Profil", icon: User, active: empTab === "profil", onClick: () => setEmpTab("profil") },
       ];
@@ -294,7 +300,7 @@ export function AppShell() {
         <main className="flex-1 overflow-y-auto overscroll-contain px-3.5 py-4 lg:p-6 pb-24 lg:pb-8">
           <div className="max-w-[1320px] mx-auto">
             {isEmployee ? (
-              <EmployeePortalView tab={empTab} onChangeTab={setEmpTab} />
+              <EmployeePortalView tab={empTab} onChangeTab={setEmpTab} absenResetTick={absenResetTick} />
             ) : page === "overview" ? (
               <DashboardView />
             ) : page === "employees" ? (

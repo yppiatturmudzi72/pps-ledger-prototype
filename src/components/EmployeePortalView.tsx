@@ -1,7 +1,7 @@
 "use client";
 
 import Select from "./Select";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { FileText, LogOut, Printer, X, Camera, Calendar, Image as ImageIcon } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { TODAY_DATE, fmtDateId, fmtRp, getKoperasiSchedule, getPayrollSummary } from "@/lib/seed";
@@ -14,9 +14,11 @@ import { EmployeeDashboardView } from "./EmployeeDashboardView";
 export function EmployeePortalView({
   tab,
   onChangeTab,
+  absenResetTick = 0,
 }: {
   tab: "beranda" | "absen" | "slip" | "kasbon" | "profil";
   onChangeTab: (t: "beranda" | "absen" | "slip" | "kasbon" | "profil") => void;
+  absenResetTick?: number;
 }) {
   const { data, submitCorrection, createLoan, cancelLoan, changeEmployeePassword, setSlipEmpId, logout } = useApp();
   const emp = data.employees.find((e) => e.id === data.session?.karyawanId) || data.employees[0];
@@ -25,6 +27,9 @@ export function EmployeePortalView({
   const sched = getKoperasiSchedule(data.settings);
 
   const [absenSubTab, setAbsenSubTab] = useState<"foto" | "riwayat">("foto");
+  useEffect(() => {
+    setAbsenSubTab("foto");
+  }, [absenResetTick]);
   const [corTarget, setCorTarget] = useState<AttendanceRecord | null>(null);
   const [corStatus, setCorStatus] = useState("12");
   const [corReason, setCorReason] = useState("");

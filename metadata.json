@@ -1,0 +1,8 @@
+{
+  "name": "Sistem HRIS, Absensi, Payroll & Koperasi",
+  "description": "Sistem Manajemen Karyawan, Absensi, Payroll, dan Koperasi Kasbon.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ]
+}

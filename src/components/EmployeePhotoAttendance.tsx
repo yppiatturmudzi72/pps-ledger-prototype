@@ -14,6 +14,7 @@ import {
   Lock,
   Image as ImageIcon,
   ChevronRight,
+  Loader2,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { TODAY_DATE, calcUpah, fmtDateId, fmtRp, haversineMeters } from "@/lib/seed";
@@ -91,6 +92,9 @@ export function EmployeePhotoAttendance({
   const [gpsError, setGpsError] = useState<string | null>(null);
 
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraLoading, setCameraLoading] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [streamVersion, setStreamVersion] = useState(0);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
@@ -131,7 +135,12 @@ export function EmployeePhotoAttendance({
       streamRef.current.getTracks().forEach((tr) => tr.stop());
       streamRef.current = null;
     }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
     setCameraActive(false);
+    setCameraReady(false);
+    setCameraLoading(false);
   }, []);
 
   useEffect(() => {
@@ -139,6 +148,40 @@ export function EmployeePhotoAttendance({
       stopCamera();
     };
   }, [stopCamera]);
+
+  // Bind MediaStream ke elemen <video> SETELAH React me-mount <video> ke DOM
+  useEffect(() => {
+    if (!cameraActive || !streamRef.current || !videoRef.current) return;
+    const video = videoRef.current;
+    const stream = streamRef.current;
+    video.srcObject = stream;
+
+    const markReady = () => {
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        setCameraReady(true);
+      }
+    };
+
+    video.addEventListener("loadedmetadata", markReady);
+    video.addEventListener("canplay", markReady);
+    video.addEventListener("playing", markReady);
+
+    video
+      .play()
+      .then(() => {
+        markReady();
+      })
+      .catch(() => {
+        // Autoplay fallback: user masih bisa tap video atau jepret
+        setCameraReady(true);
+      });
+
+    return () => {
+      video.removeEventListener("loadedmetadata", markReady);
+      video.removeEventListener("canplay", markReady);
+      video.removeEventListener("playing", markReady);
+    };
+  }, [cameraActive, streamVersion]);
 
   const detectRealGps = useCallback(() => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -171,7 +214,6 @@ export function EmployeePhotoAttendance({
 
   const simulateGps = (inside: boolean) => {
     setGpsError(null);
-    // ~0.00018 deg lat ≈ 20m inside; ~0.0058 deg lat ≈ 645m outside
     const offsetLat = inside ? 0.00016 : 0.0058;
     const offsetLng = inside ? 0.00011 : 0.0021;
     const lat = Number((loc.lat + offsetLat).toFixed(6));
@@ -195,25 +237,42 @@ export function EmployeePhotoAttendance({
     setCameraError(null);
     setPhotoDataUrl(null);
     stopCamera();
+
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError("Kamera langsung tidak tersedia di browser ini. Gunakan tombol Unggah / Kamera HP atau Foto Uji.");
+      setCameraError("Kamera langsung tidak didukung di browser ini. Gunakan tombol Pilih Foto atau Foto Uji di bawah.");
       return;
     }
+
+    setCameraLoading(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: mode, width: { ideal: 960 }, height: { ideal: 720 } },
-        audio: false,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: mode }, width: { ideal: 960 }, height: { ideal: 720 } },
+          audio: false,
+        });
+      } catch {
+        // Fallback jika kamera tidak mendukung facingMode/resolusi tertentu (mis. webcam desktop)
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false,
+        });
+      }
       streamRef.current = stream;
+      setCameraLoading(false);
+      setCameraReady(false);
       setCameraActive(true);
-      requestAnimationFrame(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
-        }
-      });
-    } catch {
-      setCameraError("Izin kamera ditolak atau kamera tidak terdeteksi. Anda bisa unggah foto dari kamera HP atau gunakan Foto Uji.");
+      setStreamVersion((v) => v + 1);
+    } catch (err) {
+      setCameraLoading(false);
+      const name = err instanceof Error ? err.name : "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") {
+        setCameraError("Izin kamera ditolak oleh browser/perangkat. Izinkan akses kamera, unggah foto, atau gunakan Foto Uji.");
+      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+        setCameraError("Kamera tidak ditemukan pada perangkat ini. Anda bisa unggah foto atau gunakan Foto Uji.");
+      } else {
+        setCameraError("Kamera gagal dibuka. Anda tetap bisa unggah foto dari galeri/HP atau gunakan Foto Uji.");
+      }
     }
   };
 
@@ -227,10 +286,19 @@ export function EmployeePhotoAttendance({
 
   const captureFromVideo = () => {
     const video = videoRef.current;
-    if (!video || video.videoWidth === 0) return;
+    if (!video) {
+      showToast("Kamera belum aktif. Klik Buka Kamera terlebih dahulu.");
+      return;
+    }
+    const vw = video.videoWidth || video.clientWidth;
+    const vh = video.videoHeight || video.clientHeight;
+    if (!vw || !vh || video.readyState < 2) {
+      showToast("Kamera masih memuat gambar, tunggu sebentar lalu klik Jepret lagi.");
+      return;
+    }
     const canvas = document.createElement("canvas");
     const targetW = 640;
-    const targetH = Math.round((video.videoHeight / video.videoWidth) * targetW) || 480;
+    const targetH = Math.max(360, Math.round((vh / vw) * targetW));
     canvas.width = targetW;
     canvas.height = targetH;
     const ctx = canvas.getContext("2d");
@@ -247,18 +315,25 @@ export function EmployeePhotoAttendance({
     const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
     setPhotoDataUrl(dataUrl);
     stopCamera();
+    showToast("Foto kehadiran berhasil diambil.");
   };
 
   const handleFilePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
+    reader.onerror = () => {
+      setCameraError("Gagal membaca berkas foto yang dipilih. Coba pilih foto lain.");
+    };
     reader.onload = () => {
       const img = new Image();
+      img.onerror = () => {
+        setCameraError("Format gambar tidak dapat diproses. Gunakan format JPG atau PNG.");
+      };
       img.onload = () => {
         const canvas = document.createElement("canvas");
         const targetW = 640;
-        const targetH = Math.round((img.height / img.width) * targetW) || 480;
+        const targetH = Math.max(360, Math.round((img.height / img.width) * targetW));
         canvas.width = targetW;
         canvas.height = targetH;
         const ctx = canvas.getContext("2d");
@@ -268,6 +343,7 @@ export function EmployeePhotoAttendance({
         setPhotoDataUrl(canvas.toDataURL("image/jpeg", 0.78));
         setCameraError(null);
         stopCamera();
+        showToast("Foto berhasil dimuat dan diberi stempel lokasi.");
       };
       img.src = String(reader.result);
     };
@@ -285,14 +361,12 @@ export function EmployeePhotoAttendance({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Latar belakang industrial netral
     const bg = ctx.createLinearGradient(0, 0, w, h);
     bg.addColorStop(0, "#1E293B");
     bg.addColorStop(1, "#0F2D52");
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Garis kisi tipis arsitektur pabrik
     ctx.strokeStyle = "rgba(255,255,255,0.06)";
     ctx.lineWidth = 1;
     for (let x = 40; x < w; x += 40) {
@@ -308,7 +382,6 @@ export function EmployeePhotoAttendance({
       ctx.stroke();
     }
 
-    // Siluet wajah & bahu terpusat
     ctx.fillStyle = "rgba(226, 232, 240, 0.22)";
     ctx.beginPath();
     ctx.arc(w / 2, 168, 56, 0, Math.PI * 2);
@@ -317,7 +390,6 @@ export function EmployeePhotoAttendance({
     ctx.ellipse(w / 2, 330, 118, 92, 0, Math.PI, 0, false);
     ctx.fill();
 
-    // Label ID di pojok kanan atas
     ctx.fillStyle = "rgba(13, 148, 136, 0.9)";
     ctx.fillRect(w - 196, 18, 178, 30);
     ctx.fillStyle = "#FFFFFF";
@@ -328,6 +400,7 @@ export function EmployeePhotoAttendance({
     setPhotoDataUrl(canvas.toDataURL("image/jpeg", 0.8));
     setCameraError(null);
     stopCamera();
+    showToast("Foto uji stempel GPS berhasil dibuat.");
   };
 
   const isInsideRadius = gps !== null && gps.distanceMeters <= loc.radiusMeters;
@@ -355,11 +428,10 @@ export function EmployeePhotoAttendance({
     setCatatan("");
   };
 
-  // Visual radar point position (clamped to radar circle)
   const radarDotOffset = (() => {
     if (!gps) return { x: 60, y: 60 };
     const ratio = Math.min(1.45, gps.distanceMeters / Math.max(1, loc.radiusMeters));
-    const r = ratio * 34; // 34px is the geofence boundary ring
+    const r = ratio * 34;
     return {
       x: 60 + Math.round(r * 0.78),
       y: 60 - Math.round(r * 0.62),
@@ -520,9 +592,7 @@ export function EmployeePhotoAttendance({
                   <circle cx="60" cy="60" r="34" fill={gps ? (isInsideRadius ? "rgba(13,148,136,0.12)" : "rgba(220,38,38,0.10)") : "rgba(15,45,82,0.06)"} stroke={gps ? (isInsideRadius ? "#0D9488" : "#DC2626") : "#94A3B8"} strokeWidth="1.5" strokeDasharray="4 3" />
                   <line x1="60" y1="8" x2="60" y2="112" stroke="#E2E8F0" strokeWidth="1" />
                   <line x1="8" y1="60" x2="112" y2="60" stroke="#E2E8F0" strokeWidth="1" />
-                  {/* Titik pusat pabrik */}
                   <circle cx="60" cy="60" r="5" fill="#0F2D52" />
-                  {/* Titik posisi karyawan */}
                   {gps && (
                     <g>
                       <line x1="60" y1="60" x2={radarDotOffset.x} y2={radarDotOffset.y} stroke={isInsideRadius ? "#0D9488" : "#DC2626"} strokeWidth="1.5" />
@@ -640,11 +710,22 @@ export function EmployeePhotoAttendance({
                       autoPlay
                       className={`w-full h-full object-cover ${facingMode === "user" ? "-scale-x-100" : ""}`}
                     />
+                    {!cameraReady && (
+                      <div className="absolute inset-0 bg-slate-900/75 flex flex-col items-center justify-center gap-2 text-white text-xs">
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                        <span>Menyiapkan pratinjau kamera...</span>
+                      </div>
+                    )}
                     <div className="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white flex items-center justify-between text-[11px]">
                       <span className="truncate">{loc.nama}</span>
                       <span className="tabular font-medium shrink-0">{formatLiveClock(now)} WIB</span>
                     </div>
                   </>
+                ) : cameraLoading ? (
+                  <div className="p-5 text-center space-y-2 text-white">
+                    <Loader2 className="w-6 h-6 animate-spin mx-auto" />
+                    <div className="text-xs font-medium">Meminta akses kamera perangkat...</div>
+                  </div>
                 ) : (
                   <div className="p-5 text-center space-y-2.5 text-slate-300">
                     <div className="w-12 h-12 rounded-full bg-white/10 mx-auto flex items-center justify-center">
@@ -659,68 +740,83 @@ export function EmployeePhotoAttendance({
               </div>
 
               {cameraError && (
-                <div className="p-2.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 space-y-2">
-                  <div>{cameraError}</div>
-                  <button
-                    type="button"
-                    onClick={captureDemoSnapshot}
-                    className="px-3 py-1.5 rounded-md bg-white border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 cursor-pointer"
-                  >
-                    Gunakan Foto Uji Stempel GPS
-                  </button>
+                <div className="p-2.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 leading-relaxed">
+                  {cameraError}
                 </div>
               )}
 
               {/* Tombol Kontrol Kamera */}
-              <div className="flex flex-wrap gap-2">
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  {!cameraActive && !photoDataUrl && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={cameraLoading}
+                        onClick={() => void startCamera(facingMode)}
+                        className="flex-1 py-2.5 px-3 rounded-md bg-slate-900 text-white font-semibold hover:bg-slate-800 disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Camera className="w-4 h-4" /> {cameraLoading ? "Membuka..." : "Buka Kamera"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="py-2.5 px-3 rounded-md border border-slate-300 text-slate-700 font-medium hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Upload className="w-4 h-4" /> Pilih Foto
+                      </button>
+                    </>
+                  )}
+
+                  {cameraActive && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={captureFromVideo}
+                        className="flex-1 py-2.5 px-3 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Camera className="w-4 h-4" /> Jepret Foto Sekarang
+                      </button>
+                      <button
+                        type="button"
+                        onClick={stopCamera}
+                        className="py-2.5 px-3 rounded-md border border-slate-300 text-slate-700 font-medium hover:bg-slate-50 cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                    </>
+                  )}
+
+                  {photoDataUrl && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPhotoDataUrl(null);
+                          void startCamera(facingMode);
+                        }}
+                        className="flex-1 py-2 px-3 rounded-md border border-slate-300 text-slate-700 font-medium hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" /> Foto Ulang
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="py-2 px-3 rounded-md border border-slate-300 text-slate-700 font-medium hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" /> Ganti Foto
+                      </button>
+                    </>
+                  )}
+                </div>
+
                 {!cameraActive && !photoDataUrl && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void startCamera(facingMode)}
-                      className="flex-1 py-2.5 px-3 rounded-md bg-slate-900 text-white font-semibold hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Camera className="w-4 h-4" /> Buka Kamera
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="py-2.5 px-3 rounded-md border border-slate-300 text-slate-700 font-medium hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Upload className="w-4 h-4" /> Kamera HP / File
-                    </button>
-                  </>
-                )}
-
-                {cameraActive && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={captureFromVideo}
-                      className="flex-1 py-2.5 px-3 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Camera className="w-4 h-4" /> Jepret Foto Sekarang
-                    </button>
-                    <button
-                      type="button"
-                      onClick={stopCamera}
-                      className="py-2.5 px-3 rounded-md border border-slate-300 text-slate-700 font-medium hover:bg-slate-50 cursor-pointer"
-                    >
-                      Batal
-                    </button>
-                  </>
-                )}
-
-                {photoDataUrl && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setPhotoDataUrl(null);
-                      void startCamera(facingMode);
-                    }}
-                    className="w-full py-2 px-3 rounded-md border border-slate-300 text-slate-700 font-medium hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    onClick={captureDemoSnapshot}
+                    className="w-full py-2 px-3 rounded-md border border-dashed border-slate-300 text-slate-600 font-medium hover:border-brand hover:text-brand hover:bg-slate-50 cursor-pointer transition"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" /> Ambil Foto Ulang
+                    Ambil Foto Uji (Jika Perangkat Tanpa Kamera)
                   </button>
                 )}
 
@@ -728,7 +824,6 @@ export function EmployeePhotoAttendance({
                   ref={fileInputRef}
                   type="file"
                   accept="image/*"
-                  capture="user"
                   onChange={handleFilePhoto}
                   className="hidden"
                 />
