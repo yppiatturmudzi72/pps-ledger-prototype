@@ -134,13 +134,13 @@ export function DashboardView() {
   return (
     <div className="space-y-4">
       {/* Filter Bar */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-[13px]">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          <span className="font-semibold uppercase tracking-wide text-slate-500 mr-1 shrink-0">Lokasi:</span>
+          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 mr-1 shrink-0">Lokasi:</span>
           {!isKorlap && (
             <button
               onClick={() => setDashLokasi("")}
-              className={`px-2.5 py-1 rounded-md border font-medium shrink-0 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md border font-medium shrink-0 cursor-pointer ${
                 !activeLocId ? "bg-brand text-white border-brand" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
               }`}
             >
@@ -154,7 +154,7 @@ export function DashboardView() {
                 key={l.id}
                 disabled={isKorlap}
                 onClick={() => toggleLoc(l.id)}
-                className={`px-2.5 py-1 rounded-md border font-medium shrink-0 cursor-pointer disabled:cursor-default ${
+                className={`px-3 py-1.5 rounded-md border font-medium shrink-0 cursor-pointer disabled:cursor-default ${
                   activeLocId === l.id ? "bg-brand text-white border-brand" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                 }`}
               >
@@ -163,11 +163,11 @@ export function DashboardView() {
             ))}
         </div>
         <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
-          <span className="text-slate-500 sm:hidden">Rentang:</span>
-          <div className="flex items-center gap-1">
+          <span className="text-xs text-slate-500 sm:hidden">Rentang:</span>
+          <div className="flex items-center gap-1.5">
             <button
               onClick={() => setDashRange("7d")}
-              className={`px-2.5 py-1 rounded-md border font-medium cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md border font-medium cursor-pointer ${
                 dashRange === "7d" ? "bg-brand text-white border-brand" : "bg-white text-slate-700 border-slate-200"
               }`}
             >
@@ -175,7 +175,7 @@ export function DashboardView() {
             </button>
             <button
               onClick={() => setDashRange("16d")}
-              className={`px-2.5 py-1 rounded-md border font-medium cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md border font-medium cursor-pointer ${
                 dashRange === "16d" ? "bg-brand text-white border-brand" : "bg-white text-slate-700 border-slate-200"
               }`}
             >
@@ -186,61 +186,61 @@ export function DashboardView() {
       </div>
 
       {/* 4 Clickable KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <button
           onClick={() => navigateTo({ page: "employees", lokasiId: activeLocId })}
-          className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer" style={{ animationDelay: "0ms" }}
+          className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer" style={{ animationDelay: "0ms" }}
         >
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-xs font-semibold uppercase tracking-wide">Karyawan</span>
             <Users className="w-4 h-4" />
           </div>
-          <div className="mt-1.5 text-xl sm:text-2xl font-bold tabular text-slate-900"><CountUp value={emps.length} /></div>
-          <div className="mt-0.5 text-xs text-slate-500 tabular truncate">
+          <div className="mt-2 text-xl sm:text-2xl font-bold tabular text-slate-900"><CountUp value={emps.length} /></div>
+          <div className="mt-1 text-xs text-slate-500 tabular truncate">
             {aktif} Aktif &bull; {cuti} Cuti &bull; {nonaktif} Resign
           </div>
         </button>
 
         <button
           onClick={() => navigateTo({ page: "absensi", subTab: "input", date: TODAY_DATE, lokasiId: activeLocId || scopedLocs[0]?.id })}
-          className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer" style={{ animationDelay: "90ms" }}
+          className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer" style={{ animationDelay: "90ms" }}
         >
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-xs font-semibold uppercase tracking-wide">Hadir 16 Des</span>
             <span className="text-xs font-semibold tabular text-slate-800"><CountUp value={hadirPct} />%</span>
           </div>
-          <div className="mt-1.5 text-xl sm:text-2xl font-bold tabular text-slate-900">
-            <CountUp value={todayInfo.hadir} /> <span className="text-xs font-normal text-slate-500">/ {aktif}</span>
+          <div className="mt-2 text-xl sm:text-2xl font-bold tabular text-slate-900">
+            <CountUp value={todayInfo.hadir} /> <span className="text-sm font-normal text-slate-500">/ {aktif}</span>
           </div>
-          <div className="mt-2 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+          <div className="mt-2.5 h-1.5 rounded-full bg-slate-100 overflow-hidden">
             <div className="bar-grow h-full bg-brand rounded-full" style={{ width: `${hadirPct}%` }} />
           </div>
         </button>
 
         <button
           onClick={() => navigateTo({ page: isKorlap ? "absensi" : "payroll" })}
-          className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer" style={{ animationDelay: "180ms" }}
+          className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer" style={{ animationDelay: "180ms" }}
         >
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-xs font-semibold uppercase tracking-wide">Gaji Bersih</span>
             <Receipt className="w-4 h-4" />
           </div>
-          <div className="mt-1.5 text-base sm:text-2xl font-bold tabular text-slate-900 truncate"><CountUp value={totalGajiBersih} format={fmtRp} /></div>
-          <div className="mt-0.5 text-xs text-slate-500 tabular truncate">Potongan {potRatio}% dari kotor</div>
+          <div className="mt-2 text-lg sm:text-2xl font-bold tabular text-slate-900 truncate"><CountUp value={totalGajiBersih} format={fmtRp} /></div>
+          <div className="mt-1 text-xs text-slate-500 tabular truncate">Potongan {potRatio}% dari kotor</div>
         </button>
 
         <button
           onClick={() => navigateTo(isKorlap ? { page: "absensi", subTab: "koreksi" } : { page: "koperasi" })}
-          className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-3.5 text-left transition cursor-pointer" style={{ animationDelay: "270ms" }}
+          className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer" style={{ animationDelay: "270ms" }}
         >
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-xs font-semibold uppercase tracking-wide">{isKorlap ? "Koreksi" : "Kasbon Cair"}</span>
             {isKorlap ? <Calendar className="w-4 h-4" /> : <Wallet className="w-4 h-4" />}
           </div>
-          <div className="mt-1.5 text-base sm:text-2xl font-bold tabular text-slate-900 truncate">
+          <div className="mt-2 text-lg sm:text-2xl font-bold tabular text-slate-900 truncate">
             {isKorlap ? <><CountUp value={pendingCor.length} /> ajuan</> : <CountUp value={totalKasbonCair} format={fmtRp} />}
           </div>
-          <div className="mt-0.5 text-xs text-slate-500 tabular truncate">
+          <div className="mt-1 text-xs text-slate-500 tabular truncate">
             {isKorlap ? "Menunggu persetujuan" : `Antrean ${fmtRp(pendingLoanTotal)}`}
           </div>
         </button>
@@ -248,18 +248,18 @@ export function DashboardView() {
 
       {/* Row 2: Daily Trend Chart + Payroll Composition */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-4 lg:col-span-2 space-y-3 min-w-0">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 lg:col-span-2 space-y-3.5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-semibold text-sm text-slate-900">
+              <h2 className="font-semibold text-base text-slate-900 tracking-tight">
                 Tren {isUpah ? "Upah Harian (Rp)" : "Kehadiran Harian (Orang)"}
               </h2>
-              <p className="text-xs text-slate-500">Ketuk batang tanggal untuk rincian &amp; buka input absen</p>
+              <p className="text-xs text-slate-500 mt-0.5">Ketuk batang tanggal untuk rincian &amp; buka input absen</p>
             </div>
-            <div className="flex items-center gap-1 text-xs">
+            <div className="flex items-center gap-1.5 text-[13px]">
               <button
                 onClick={() => setDashMetric("hadir")}
-                className={`px-2.5 py-1 rounded-md border font-medium cursor-pointer ${
+                className={`px-3 py-1.5 rounded-md border font-medium cursor-pointer ${
                   !isUpah ? "bg-brand text-white border-brand" : "bg-white text-slate-600 border-slate-200"
                 }`}
               >
@@ -267,7 +267,7 @@ export function DashboardView() {
               </button>
               <button
                 onClick={() => setDashMetric("upah")}
-                className={`px-2.5 py-1 rounded-md border font-medium cursor-pointer ${
+                className={`px-3 py-1.5 rounded-md border font-medium cursor-pointer ${
                   isUpah ? "bg-brand text-white border-brand" : "bg-white text-slate-600 border-slate-200"
                 }`}
               >
@@ -315,8 +315,8 @@ export function DashboardView() {
           </div>
 
           {/* Date Inspector */}
-          <div className="p-3 rounded-md bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+          <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-[13px]">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span><span className="text-slate-500">Tgl:</span> <strong className="tabular">{fmtDateId(selectedDayInfo.dStr)}</strong></span>
               <span><span className="text-slate-500">Hadir:</span> <strong className="tabular">{selectedDayInfo.hadir} org</strong></span>
               <span><span className="text-slate-500">Libur:</span> <strong className="tabular">{selectedDayInfo.libur}</strong></span>
@@ -325,22 +325,22 @@ export function DashboardView() {
             </div>
             <button
               onClick={() => navigateTo({ page: "absensi", subTab: "input", date: selectedDayInfo.dStr, lokasiId: activeLocId || scopedLocs[0]?.id })}
-              className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-800 font-medium hover:bg-slate-100 cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-slate-800 font-medium hover:bg-slate-100 cursor-pointer shrink-0"
             >
-              Input Absen <ChevronRight className="w-3.5 h-3.5" />
+              Input Absen <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
 
         {/* Composition Donut + Status Kasbon */}
-        <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col justify-between gap-4">
-          <div className="space-y-3">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-3.5">
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-sm text-slate-900">Komposisi Payroll</h2>
+              <h2 className="font-semibold text-base text-slate-900 tracking-tight">Komposisi Payroll</h2>
               <span className="text-xs text-slate-500 tabular">{totalJamBulan} jam</span>
             </div>
             <div className="flex items-center gap-3.5">
-              <svg width="108" height="108" viewBox="0 0 120 120" className="shrink-0">
+              <svg width="110" height="110" viewBox="0 0 120 120" className="shrink-0">
                 <circle cx="60" cy="60" r={radius} fill="none" stroke="#E2E8F0" strokeWidth="14" />
                 {segs.map((s) => {
                   const dash = (s.val / donutTotal) * circ;
@@ -361,10 +361,10 @@ export function DashboardView() {
                   donutOffset += dash;
                   return el;
                 })}
-                <text x="60" y="57" textAnchor="middle" fontSize="13" fontWeight="700" fill="#0F172A" className="tabular">{100 - potRatio}%</text>
+                <text x="60" y="57" textAnchor="middle" fontSize="14" fontWeight="700" fill="#0F172A" className="tabular">{100 - potRatio}%</text>
                 <text x="60" y="72" textAnchor="middle" fontSize="12" fill="#64748B">Bersih</text>
               </svg>
-              <div className="flex-1 space-y-2 text-xs min-w-0">
+              <div className="flex-1 space-y-2 text-[13px] min-w-0">
                 {segs.map((s) => (
                   <div key={s.label} className="flex items-center justify-between gap-1.5">
                     <span className="flex items-center gap-1.5 truncate">
@@ -379,9 +379,9 @@ export function DashboardView() {
           </div>
 
           {!isKorlap ? (
-            <div className="pt-3 border-t border-slate-100 space-y-2 text-xs">
+            <div className="pt-3.5 border-t border-slate-100 space-y-2.5 text-[13px]">
               <div className="font-semibold text-slate-800">Status Kasbon (Ketuk untuk Filter)</div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 {[
                   { st: "Menunggu", cnt: loansMenunggu.length },
                   { st: "Diproses", cnt: loansDiproses.length },
@@ -391,7 +391,7 @@ export function DashboardView() {
                   <button
                     key={item.st}
                     onClick={() => navigateTo({ page: "koperasi", loanStatus: item.st, lokasiId: activeLocId })}
-                    className="px-2.5 py-1.5 rounded-md border border-slate-200 hover:border-brand flex items-center justify-between cursor-pointer"
+                    className="px-3 py-2 rounded-md border border-slate-200 hover:border-brand flex items-center justify-between cursor-pointer"
                   >
                     <span className="text-slate-600">{item.st}</span>
                     <strong className="tabular text-slate-900">{item.cnt}</strong>
@@ -400,7 +400,7 @@ export function DashboardView() {
               </div>
             </div>
           ) : (
-            <div className="pt-3 border-t border-slate-100 text-xs text-slate-500">
+            <div className="pt-3.5 border-t border-slate-100 text-[13px] text-slate-500">
               Jadwal Koperasi: <strong className="text-slate-800">{sched.reason}</strong>
             </div>
           )}
@@ -409,33 +409,33 @@ export function DashboardView() {
 
       {/* Row 3: Location Comparison + Live Action Queue */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-4 lg:col-span-2 space-y-3">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 lg:col-span-2 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="font-semibold text-sm text-slate-900">Beban Payroll Per Lokasi</h2>
-              <p className="text-xs text-slate-500">Ketuk baris lokasi untuk cross-filter dashboard</p>
+              <h2 className="font-semibold text-base text-slate-900 tracking-tight">Beban Payroll Per Lokasi</h2>
+              <p className="text-xs text-slate-500 mt-0.5">Ketuk baris lokasi untuk cross-filter dashboard</p>
             </div>
             {activeLocId && !isKorlap && (
-              <button onClick={() => setDashLokasi("")} className="px-2.5 py-1 rounded border border-slate-200 text-xs font-medium cursor-pointer">
+              <button onClick={() => setDashLokasi("")} className="px-3 py-1.5 rounded-md border border-slate-200 text-[13px] font-medium cursor-pointer">
                 Reset
               </button>
             )}
           </div>
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {locRows.map((r) => {
               const isSel = activeLocId === r.loc.id;
               return (
                 <div
                   key={r.loc.id}
                   onClick={() => toggleLoc(r.loc.id)}
-                  className={`p-2.5 rounded-md border transition cursor-pointer ${
+                  className={`p-3 rounded-md border transition cursor-pointer ${
                     isSel ? "border-brand bg-slate-50" : "border-slate-200 hover:bg-slate-50/60"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
+                  <div className="flex items-center justify-between gap-2 text-sm mb-2">
                     <div className="min-w-0 truncate">
                       <span className="font-semibold text-slate-900">{r.loc.nama}</span>
-                      <span className="text-slate-500 tabular ml-1.5">{r.todayHadir}/{r.activeCount} hadir</span>
+                      <span className="text-xs text-slate-500 tabular ml-2">{r.todayHadir}/{r.activeCount} hadir</span>
                     </div>
                     <span className="font-semibold tabular text-slate-900 shrink-0">{fmtRp(r.gross)}</span>
                   </div>
@@ -451,46 +451,46 @@ export function DashboardView() {
         </div>
 
         {/* Live Action Queue */}
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3.5">
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold text-sm text-slate-900">Antrean Tindakan Langsung</h2>
+            <h2 className="font-semibold text-base text-slate-900 tracking-tight">Antrean Tindakan Langsung</h2>
             <StatusBadge status={sched.open ? "Aktif" : "Nonaktif"} />
           </div>
 
-          <div className="space-y-2.5 text-xs">
+          <div className="space-y-2.5 text-[13px]">
             {!isKorlap &&
               [...loansMenunggu, ...loansDiproses].slice(0, 3).map((l) => {
                 const emp = data.employees.find((e) => e.id === l.karyawanId);
                 return (
-                  <div key={l.id} className="p-2.5 rounded-md border border-slate-200 space-y-1.5">
+                  <div key={l.id} className="p-3 rounded-md border border-slate-200 space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-900 truncate">{emp?.nama || "-"}</span>
+                      <span className="font-semibold text-sm text-slate-900 truncate">{emp?.nama || "-"}</span>
                       <StatusBadge status={l.status} />
                     </div>
-                    <div className="flex items-center justify-between text-slate-500 tabular">
+                    <div className="flex items-center justify-between text-xs text-slate-500 tabular">
                       <span>{l.kode} &bull; {l.bank}</span>
-                      <strong className="text-slate-900">{fmtRp(l.nominal)}</strong>
+                      <strong className="text-sm text-slate-900">{fmtRp(l.nominal)}</strong>
                     </div>
                     {!data.settings.payrollLocked && (
-                      <div className="flex gap-1.5 pt-1">
+                      <div className="flex gap-2 pt-1">
                         {l.status === "Menunggu" ? (
                           <button
                             onClick={() => processLoan(l.id)}
-                            className="flex-1 py-1.5 rounded-md bg-brand text-white font-medium hover:bg-brand-hover cursor-pointer"
+                            className="flex-1 py-2 rounded-md bg-brand text-white text-[13px] font-medium hover:bg-brand-hover cursor-pointer"
                           >
                             Proses
                           </button>
                         ) : (
                           <button
                             onClick={() => setDisburseTargetId(l.id)}
-                            className="flex-1 py-1.5 rounded-md bg-brand text-white font-medium hover:bg-brand-hover cursor-pointer"
+                            className="flex-1 py-2 rounded-md bg-brand text-white text-[13px] font-medium hover:bg-brand-hover cursor-pointer"
                           >
                             Cairkan
                           </button>
                         )}
                         <button
                           onClick={() => setRejectTarget({ type: "loan", id: l.id, title: `Tolak ${l.kode}` })}
-                          className="px-2.5 py-1.5 rounded-md border border-red-200 text-red-700 font-medium hover:bg-red-50 cursor-pointer"
+                          className="px-3 py-2 rounded-md border border-red-200 text-red-700 text-[13px] font-medium hover:bg-red-50 cursor-pointer"
                         >
                           Tolak
                         </button>
@@ -503,25 +503,25 @@ export function DashboardView() {
             {pendingCor.slice(0, 2).map((c) => {
               const emp = data.employees.find((e) => e.id === c.karyawanId);
               return (
-                <div key={c.id} className="p-2.5 rounded-md border border-slate-200 space-y-1.5">
+                <div key={c.id} className="p-3 rounded-md border border-slate-200 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-900 truncate">Koreksi: {emp?.nama || "-"}</span>
+                    <span className="font-semibold text-sm text-slate-900 truncate">Koreksi: {emp?.nama || "-"}</span>
                     <StatusBadge status="Menunggu" />
                   </div>
-                  <div className="text-slate-500 tabular">
+                  <div className="text-xs text-slate-500 tabular">
                     {fmtDateId(c.tanggal)}: {c.statusLama} &rarr; {c.statusDiajukan} Jam
                   </div>
                   {(session.role === "super_admin" || session.role === "korlap") && !data.settings.payrollLocked && (
-                    <div className="flex gap-1.5 pt-1">
+                    <div className="flex gap-2 pt-1">
                       <button
                         onClick={() => approveCorrection(c.id)}
-                        className="flex-1 py-1.5 rounded-md bg-brand text-white font-medium hover:bg-brand-hover cursor-pointer"
+                        className="flex-1 py-2 rounded-md bg-brand text-white text-[13px] font-medium hover:bg-brand-hover cursor-pointer"
                       >
                         Setujui
                       </button>
                       <button
                         onClick={() => setRejectTarget({ type: "cor", id: c.id, title: `Tolak Koreksi ${emp?.nama || ""}` })}
-                        className="px-2.5 py-1.5 rounded-md border border-red-200 text-red-700 font-medium hover:bg-red-50 cursor-pointer"
+                        className="px-3 py-2 rounded-md border border-red-200 text-red-700 text-[13px] font-medium hover:bg-red-50 cursor-pointer"
                       >
                         Tolak
                       </button>
@@ -532,7 +532,7 @@ export function DashboardView() {
             })}
 
             {(isKorlap ? pendingCor.length === 0 : loansMenunggu.length + loansDiproses.length + pendingCor.length === 0) && (
-              <div className="p-3 rounded-md bg-slate-50 text-slate-500 text-center">Semua antrean telah tertangani.</div>
+              <div className="p-4 rounded-md bg-slate-50 text-slate-500 text-center">Semua antrean telah tertangani.</div>
             )}
           </div>
         </div>
@@ -541,22 +541,22 @@ export function DashboardView() {
       {/* Quick Disburse Modal */}
       {disburseLoanObj && disburseEmp && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setDisburseTargetId(null)}>
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-sm p-4 space-y-3 text-xs">
-            <div className="font-semibold text-sm text-slate-900">Konfirmasi Pencairan {disburseLoanObj.kode}</div>
-            <div className="p-3 rounded-md bg-slate-50 border border-slate-200 space-y-1">
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm">
+            <div className="font-semibold text-base text-slate-900">Konfirmasi Pencairan {disburseLoanObj.kode}</div>
+            <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 space-y-1.5 text-[13px]">
               <div className="flex justify-between"><span className="text-slate-500">Karyawan</span><strong>{disburseEmp.nama}</strong></div>
               <div className="flex justify-between"><span className="text-slate-500">Rekening</span><span className="tabular">{disburseLoanObj.bank} &bull; {disburseLoanObj.noRek}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Nominal</span><strong className="tabular text-sm">{fmtRp(disburseLoanObj.diterima)}</strong></div>
+              <div className="flex justify-between"><span className="text-slate-500">Nominal</span><strong className="tabular text-base text-slate-900">{fmtRp(disburseLoanObj.diterima)}</strong></div>
             </div>
-            <p className="text-slate-500">Otomatis memasukkan potongan <strong>Kasbon Koperasi</strong> ke slip gaji bulan ini.</p>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setDisburseTargetId(null)} className="px-3 py-1.5 rounded-md border border-slate-200 cursor-pointer">Batal</button>
+            <p className="text-[13px] text-slate-500">Otomatis memasukkan potongan <strong>Kasbon Koperasi</strong> ke slip gaji bulan ini.</p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button onClick={() => setDisburseTargetId(null)} className="px-3.5 py-2 rounded-md border border-slate-200 text-sm cursor-pointer">Batal</button>
               <button
                 onClick={() => {
                   disburseLoan(disburseLoanObj.id, "");
                   setDisburseTargetId(null);
                 }}
-                className="px-3 py-1.5 rounded-md bg-brand text-white font-medium cursor-pointer"
+                className="px-4 py-2 rounded-md bg-brand text-white text-sm font-medium cursor-pointer"
               >
                 Konfirmasi Cairkan
               </button>
@@ -577,20 +577,20 @@ export function DashboardView() {
               setRejectReason("");
               setRejectTarget(null);
             }}
-            className="bg-white border border-slate-200 rounded-lg w-full max-w-sm p-4 space-y-3 text-xs"
+            className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm"
           >
-            <div className="font-semibold text-sm text-slate-900">{rejectTarget.title}</div>
+            <div className="font-semibold text-base text-slate-900">{rejectTarget.title}</div>
             <textarea
               required
               rows={3}
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               placeholder="Tuliskan alasan penolakan..."
-              className="w-full p-2.5 rounded-md border border-slate-300 text-xs focus:outline-none focus:border-brand"
+              className="w-full p-3 rounded-md border border-slate-300 text-sm focus:outline-none focus:border-brand"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setRejectTarget(null)} className="px-3 py-1.5 rounded-md border border-slate-200 cursor-pointer">Batal</button>
-              <button type="submit" className="px-3 py-1.5 rounded-md bg-red-600 text-white font-medium cursor-pointer">Tolak</button>
+              <button type="button" onClick={() => setRejectTarget(null)} className="px-3.5 py-2 rounded-md border border-slate-200 text-sm cursor-pointer">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-md bg-red-600 text-white text-sm font-medium cursor-pointer">Tolak</button>
             </div>
           </form>
         </div>

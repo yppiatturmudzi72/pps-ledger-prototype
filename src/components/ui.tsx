@@ -3,8 +3,8 @@
 import React from "react";
 import { Printer, X, MessageSquare, MapPin, Clock, Camera } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { TODAY_DATE, fmtDateId, fmtRp, getPayrollSummary, terbilang } from "@/lib/seed";
-import type { AttendanceRecord, LoanRequest, LocationItem } from "@/lib/types";
+import { TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary, terbilang } from "@/lib/seed";
+import type { AttendanceRecord, Employee, LoanRequest, LocationItem } from "@/lib/types";
 
 export function StatusBadge({ status }: { status: string }) {
   const map: Record<string, string> = {
@@ -28,7 +28,7 @@ export function StatusBadge({ status }: { status: string }) {
   const isHour = Number.isInteger(Number(status));
   const cls = map[status] || (isHour ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200");
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap ${cls}`}>
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap ${cls}`}>
       {isHour ? `${status} Jam` : status}
     </span>
   );
@@ -50,42 +50,43 @@ export function SlipGajiModal() {
         if (e.target === e.currentTarget) setSlipEmpId(null);
       }}
     >
-      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 no-print">
-          <div className="font-semibold text-sm text-slate-900">Slip Gaji — Desember 2026</div>
+      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 no-print">
+          <div className="font-semibold text-base text-slate-900">Slip Gaji — Desember 2026</div>
           <div className="flex items-center gap-2">
             <button
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs font-medium hover:bg-brand-hover cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white text-[13px] font-medium hover:bg-brand-hover cursor-pointer"
             >
-              <Printer className="w-3.5 h-3.5" /> Cetak / PDF
+              <Printer className="w-4 h-4" /> Cetak / PDF
             </button>
             <button
               onClick={() => setSlipEmpId(null)}
-              className="p-1.5 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+              aria-label="Tutup"
+              className="p-2 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div id="print-slip-area" className="p-5 overflow-y-auto space-y-4 text-xs">
-          <div className="flex items-start justify-between border-b border-slate-200 pb-3 gap-2">
-            <div className="flex items-center gap-2.5">
+        <div id="print-slip-area" className="p-5 overflow-y-auto space-y-4 text-[13px]">
+          <div className="flex items-start justify-between border-b border-slate-200 pb-3.5 gap-2">
+            <div className="flex items-center gap-3">
               <img
                 src="./logo-mark.png"
                 alt="Logo"
-                className="w-10 h-10 object-contain shrink-0 select-none"
+                className="w-11 h-11 object-contain shrink-0 select-none"
               />
               <div>
-                <div className="font-bold text-sm text-slate-900">SLIP UPAH &amp; POTONGAN</div>
-                <div className="text-slate-500">Sistem HRIS &amp; Koperasi Karyawan</div>
+                <div className="font-bold text-base text-slate-900">SLIP UPAH &amp; POTONGAN</div>
+                <div className="text-xs text-slate-500">Sistem HRIS &amp; Koperasi Karyawan</div>
               </div>
             </div>
             <div className="text-right shrink-0">
-              <div className="font-semibold text-slate-900">Desember 2026</div>
+              <div className="font-semibold text-sm text-slate-900">Desember 2026</div>
               <span
-                className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-xs font-medium border ${
+                className={`inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
                   data.settings.payrollLocked
                     ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                     : "bg-amber-50 text-amber-800 border-amber-200"
@@ -96,26 +97,26 @@ export function SlipGajiModal() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
             <div className="flex justify-between"><span className="text-slate-500">Nama</span><strong className="text-slate-900">{emp.nama}</strong></div>
             <div className="flex justify-between"><span className="text-slate-500">Lokasi</span><strong className="text-slate-900">{loc?.nama || "-"}</strong></div>
             <div className="flex justify-between"><span className="text-slate-500">NIK</span><span className="tabular text-slate-800">{emp.nik}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Rekening</span><span className="tabular text-slate-800">{emp.bank} &bull; {emp.noRek}</span></div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="border border-slate-200 rounded-md p-3 space-y-1.5">
-              <div className="font-semibold uppercase tracking-wide text-slate-500 pb-1 border-b border-slate-200">Penerimaan</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="border border-slate-200 rounded-md p-3.5 space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 pb-1.5 border-b border-slate-200">Penerimaan</div>
               <div className="flex justify-between"><span>Hari Hadir</span><span className="tabular">{sum.hadir} hari</span></div>
               <div className="flex justify-between"><span>Total Jam Kerja</span><span className="tabular">{sum.totalJam} jam</span></div>
               <div className="flex justify-between"><span>Tarif 12 Jam</span><span className="tabular">{fmtRp(loc?.rate12h || 100000)}</span></div>
-              <div className="flex justify-between font-semibold pt-1.5 border-t border-slate-200">
+              <div className="flex justify-between font-semibold pt-2 border-t border-slate-200">
                 <span>Total Gaji Kotor</span><span className="tabular">{fmtRp(sum.gajiKotor)}</span>
               </div>
             </div>
 
-            <div className="border border-slate-200 rounded-md p-3 space-y-1.5">
-              <div className="font-semibold uppercase tracking-wide text-slate-500 pb-1 border-b border-slate-200">Potongan</div>
+            <div className="border border-slate-200 rounded-md p-3.5 space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 pb-1.5 border-b border-slate-200">Potongan</div>
               {sum.pots.length === 0 ? (
                 <div className="text-slate-500">Tidak ada potongan bulan ini.</div>
               ) : (
@@ -126,21 +127,21 @@ export function SlipGajiModal() {
                   </div>
                 ))
               )}
-              <div className="flex justify-between font-semibold pt-1.5 border-t border-slate-200">
+              <div className="flex justify-between font-semibold pt-2 border-t border-slate-200">
                 <span>Total Potongan</span><span className="tabular">- {fmtRp(sum.totalPotongan)}</span>
               </div>
             </div>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="bg-slate-50 border border-slate-200 rounded-md p-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs uppercase font-semibold text-slate-500">Gaji Bersih Diterima (Take Home Pay)</div>
-              <div className="italic text-slate-600 mt-0.5">{terbilang(sum.gajiBersih)}</div>
+              <div className="italic text-slate-600 mt-0.5 text-[13px]">{terbilang(sum.gajiBersih)}</div>
             </div>
-            <div className="text-xl font-bold tabular text-slate-900">{fmtRp(sum.gajiBersih)}</div>
+            <div className="text-xl sm:text-2xl font-bold tabular text-slate-900">{fmtRp(sum.gajiBersih)}</div>
           </div>
 
-          <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500 pt-2 border-t border-slate-200 tabular">
+          <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500 pt-2.5 border-t border-slate-200 tabular">
             <span>ID Dokumen: SLP-2612-{emp.nik.slice(-6)}</span>
             <span>Dicetak: {TODAY_DATE} WIB &bull; Sistem HRIS &amp; Koperasi</span>
           </div>
@@ -153,27 +154,27 @@ export function SlipGajiModal() {
 export function ProofModal({ loan, empName, onClose }: { loan: LoanRequest; empName: string; onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="font-semibold text-sm">Bukti Transfer Pencairan</h3>
-          <button onClick={onClose} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
+      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="font-semibold text-base text-slate-900">Bukti Transfer Pencairan</h3>
+          <button onClick={onClose} aria-label="Tutup" className="p-2 rounded-md border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
         </div>
-        <div className="p-4 space-y-3 text-xs">
-          <div className="bg-slate-50 border border-dashed border-slate-300 rounded-md p-3.5 space-y-2">
+        <div className="p-5 space-y-4 text-sm">
+          <div className="bg-slate-50 border border-dashed border-slate-300 rounded-md p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="font-semibold uppercase text-slate-500">Resi Transfer Digital</span>
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Resi Transfer Digital</span>
               <StatusBadge status="Dicairkan" />
             </div>
-            <div className="text-lg font-bold tabular text-slate-900">{fmtRp(loan.diterima)}</div>
-            <div className="pt-2 border-t border-slate-200 space-y-1">
+            <div className="text-xl font-bold tabular text-slate-900">{fmtRp(loan.diterima)}</div>
+            <div className="pt-2.5 border-t border-slate-200 space-y-1.5 text-[13px]">
               <div className="flex justify-between"><span className="text-slate-500">Penerima</span><strong>{empName}</strong></div>
               <div className="flex justify-between"><span className="text-slate-500">Rekening</span><span className="tabular">{loan.bank} &bull; {loan.noRek}</span></div>
               <div className="flex justify-between"><span className="text-slate-500">Kode Kasbon</span><span className="tabular">{loan.kode}</span></div>
               <div className="flex justify-between"><span className="text-slate-500">Waktu Cair</span><span className="tabular">{loan.dicairkanAt || loan.tanggal}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Berkas</span><span className="tabular truncate max-w-[180px]">{loan.buktiTransfer}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Berkas</span><span className="tabular truncate max-w-[200px]">{loan.buktiTransfer}</span></div>
             </div>
           </div>
-          <button onClick={onClose} className="w-full py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer">Tutup</button>
+          <button onClick={onClose} className="w-full py-2.5 rounded-md border border-slate-200 text-sm font-medium hover:bg-slate-50 cursor-pointer">Tutup</button>
         </div>
       </div>
     </div>
@@ -195,17 +196,17 @@ export function WhatsAppModal({ loan, empName, phone, onClose }: { loan: LoanReq
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-          <h3 className="font-semibold text-sm">Notifikasi WhatsApp Cepat</h3>
-          <button onClick={onClose} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="font-semibold text-base text-slate-900">Notifikasi WhatsApp Cepat</h3>
+          <button onClick={onClose} aria-label="Tutup" className="p-2 rounded-md border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
         </div>
-        <div className="p-4 space-y-3 text-xs">
+        <div className="p-5 space-y-3.5 text-sm">
           <div><span className="text-slate-500">Tujuan:</span> <strong>{empName}</strong> (<span className="tabular">{phone}</span>)</div>
-          <textarea readOnly rows={5} value={msg} className="w-full p-2.5 rounded-md border border-slate-200 bg-slate-50 text-slate-800 text-xs" />
+          <textarea readOnly rows={5} value={msg} className="w-full p-3 rounded-md border border-slate-200 bg-slate-50 text-slate-800 text-[13px]" />
           <div className="flex justify-end gap-2">
-            <button onClick={onClose} className="px-3 py-2 rounded-md border border-slate-200 font-medium cursor-pointer">Tutup</button>
-            <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white font-medium hover:bg-brand-hover">
-              <MessageSquare className="w-3.5 h-3.5" /> Buka WhatsApp
+            <button onClick={onClose} className="px-3.5 py-2 rounded-md border border-slate-200 text-sm font-medium cursor-pointer">Tutup</button>
+            <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-brand text-white text-sm font-medium hover:bg-brand-hover">
+              <MessageSquare className="w-4 h-4" /> Buka WhatsApp
             </a>
           </div>
         </div>
@@ -230,38 +231,38 @@ export function AttendancePhotoModal({
       className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="font-semibold text-sm text-slate-900 truncate">Bukti Foto &amp; Lokasi Absensi</h3>
-            <div className="text-xs text-slate-500 truncate">
+            <h3 className="font-semibold text-base text-slate-900 truncate">Bukti Foto &amp; Lokasi Absensi</h3>
+            <div className="text-xs text-slate-500 truncate mt-0.5">
               {empName} &bull; {fmtDateId(record.tanggal)}
             </div>
           </div>
           <button
             onClick={onClose}
             aria-label="Tutup"
-            className="p-2.5 -m-1 rounded border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50"
+            className="p-2 rounded-md border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 overflow-y-auto space-y-4 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+        <div className="p-5 overflow-y-auto space-y-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <div className="space-y-0.5">
               <div className="font-semibold text-slate-900">{location?.nama || "-"}</div>
-              <div className="text-slate-500">{location?.alamat || "Lokasi pabrik terdaftar"}</div>
+              <div className="text-xs text-slate-500">{location?.alamat || "Lokasi pabrik terdaftar"}</div>
             </div>
             <StatusBadge status={record.status} />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             {record.photoIn && (
               <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
-                <div className="px-3 py-2 border-b border-slate-200 bg-white flex items-center justify-between">
-                  <span className="font-semibold text-slate-800 inline-flex items-center gap-1">
-                    <Camera className="w-3.5 h-3.5 text-brand" /> Foto Masuk
+                <div className="px-3.5 py-2.5 border-b border-slate-200 bg-white flex items-center justify-between text-[13px]">
+                  <span className="font-semibold text-slate-800 inline-flex items-center gap-1.5">
+                    <Camera className="w-4 h-4 text-brand" /> Foto Masuk
                   </span>
                   <span className="tabular font-semibold text-teal-700">{record.jamMasuk} WIB</span>
                 </div>
@@ -270,10 +271,10 @@ export function AttendancePhotoModal({
                   alt={`Foto absen masuk ${empName}`}
                   className="w-full aspect-[4/3] object-cover bg-slate-900"
                 />
-                <div className="p-2.5 space-y-1 text-[11px] text-slate-600">
+                <div className="p-3 space-y-1 text-xs text-slate-600">
                   <div className="flex items-center justify-between gap-1">
                     <span className="inline-flex items-center gap-1 text-slate-500">
-                      <MapPin className="w-3 h-3" /> Jarak ke Pabrik
+                      <MapPin className="w-3.5 h-3.5" /> Jarak ke Pabrik
                     </span>
                     <strong className="tabular text-slate-900">
                       {record.distanceIn !== undefined ? `${record.distanceIn} m` : "-"}
@@ -290,9 +291,9 @@ export function AttendancePhotoModal({
 
             {record.photoOut && (
               <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
-                <div className="px-3 py-2 border-b border-slate-200 bg-white flex items-center justify-between">
-                  <span className="font-semibold text-slate-800 inline-flex items-center gap-1">
-                    <Camera className="w-3.5 h-3.5 text-brand" /> Foto Pulang
+                <div className="px-3.5 py-2.5 border-b border-slate-200 bg-white flex items-center justify-between text-[13px]">
+                  <span className="font-semibold text-slate-800 inline-flex items-center gap-1.5">
+                    <Camera className="w-4 h-4 text-brand" /> Foto Pulang
                   </span>
                   <span className="tabular font-semibold text-brand">{record.jamPulang} WIB</span>
                 </div>
@@ -301,10 +302,10 @@ export function AttendancePhotoModal({
                   alt={`Foto absen pulang ${empName}`}
                   className="w-full aspect-[4/3] object-cover bg-slate-900"
                 />
-                <div className="p-2.5 space-y-1 text-[11px] text-slate-600">
+                <div className="p-3 space-y-1 text-xs text-slate-600">
                   <div className="flex items-center justify-between gap-1">
                     <span className="inline-flex items-center gap-1 text-slate-500">
-                      <MapPin className="w-3 h-3" /> Jarak ke Pabrik
+                      <MapPin className="w-3.5 h-3.5" /> Jarak ke Pabrik
                     </span>
                     <strong className="tabular text-slate-900">
                       {record.distanceOut !== undefined ? `${record.distanceOut} m` : "-"}
@@ -320,9 +321,9 @@ export function AttendancePhotoModal({
             )}
           </div>
 
-          <div className="p-3 rounded-md bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[13px]">
             <span className="inline-flex items-center gap-1.5 text-slate-600">
-              <Clock className="w-3.5 h-3.5 text-slate-500" />
+              <Clock className="w-4 h-4 text-slate-500" />
               Shift tercatat: <strong className="tabular text-slate-900">{record.jamMasuk} – {record.jamPulang}</strong>
             </span>
             <span className="tabular font-semibold text-slate-900">
@@ -331,14 +332,14 @@ export function AttendancePhotoModal({
           </div>
 
           {record.catatan && (
-            <div className="text-slate-600">
+            <div className="text-[13px] text-slate-600">
               <span className="text-slate-500">Catatan:</span> {record.catatan}
             </div>
           )}
 
           <button
             onClick={onClose}
-            className="w-full py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer"
+            className="w-full py-2.5 rounded-md border border-slate-200 text-sm font-medium hover:bg-slate-50 cursor-pointer"
           >
             Tutup
           </button>
@@ -347,3 +348,157 @@ export function AttendancePhotoModal({
     </div>
   );
 }
+
+export function AttendanceHistoryPdfModal({
+  emp,
+  loc,
+  monthYm,
+  records,
+  companyName,
+  onClose,
+}: {
+  emp: Employee;
+  loc: LocationItem;
+  monthYm: string;
+  records: AttendanceRecord[];
+  companyName: string;
+  onClose: () => void;
+}) {
+  const totalHadir = records.filter((r) => r.durasiJam > 0).length;
+  const totalJam = records.reduce((s, r) => s + r.durasiJam, 0);
+  const totalUpah = records.reduce((s, r) => s + r.nominalUpah, 0);
+  const monthLabel = fmtMonthId(monthYm);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 no-print">
+          <div className="font-semibold text-base text-slate-900">
+            Riwayat Absensi PDF — {monthLabel}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white text-[13px] font-medium hover:bg-brand-hover cursor-pointer"
+            >
+              <Printer className="w-4 h-4" /> Cetak / Simpan PDF
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup"
+              className="p-2 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div id="print-slip-area" className="p-5 overflow-y-auto space-y-4 text-[13px]">
+          <div className="flex items-start justify-between border-b border-slate-200 pb-3.5 gap-2">
+            <div className="flex items-center gap-3">
+              <img
+                src="./logo-mark.png"
+                alt="Logo"
+                className="w-11 h-11 object-contain shrink-0 select-none"
+              />
+              <div>
+                <div className="font-bold text-base text-slate-900">REKAP RIWAYAT ABSENSI KARYAWAN</div>
+                <div className="text-xs text-slate-500">{companyName}</div>
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="font-semibold text-sm text-slate-900">{monthLabel}</div>
+              <div className="text-xs text-slate-500 tabular">Dicetak: {TODAY_DATE}</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5">
+            <div className="flex justify-between">
+              <span className="text-slate-500">Nama Karyawan</span>
+              <strong className="text-slate-900">{emp.nama}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Lokasi Pabrik</span>
+              <strong className="text-slate-900">{loc.nama}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">NIK</span>
+              <span className="tabular text-slate-800">{emp.nik}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Jam Shift</span>
+              <span className="tabular text-slate-800">{loc.jamMasuk}–{loc.jamPulang} WIB</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div className="border border-slate-200 rounded-md p-3 bg-slate-50">
+              <div className="text-xs text-slate-500">Hari Hadir</div>
+              <div className="text-base font-bold tabular text-slate-900 mt-0.5">{totalHadir} hari</div>
+            </div>
+            <div className="border border-slate-200 rounded-md p-3 bg-slate-50">
+              <div className="text-xs text-slate-500">Total Jam</div>
+              <div className="text-base font-bold tabular text-slate-900 mt-0.5">{totalJam} jam</div>
+            </div>
+            <div className="border border-slate-200 rounded-md p-3 bg-slate-50">
+              <div className="text-xs text-slate-500">Total Upah</div>
+              <div className="text-base font-bold tabular text-brand mt-0.5">{fmtRp(totalUpah)}</div>
+            </div>
+          </div>
+
+          <table className="w-full text-left border-collapse border border-slate-200 text-[13px]">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+                <th className="py-2.5 px-3">Tanggal</th>
+                <th className="py-2.5 px-3">Jam Kerja</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3">Catatan</th>
+                <th className="py-2.5 px-3 text-right">Upah</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {records.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-5 px-3 text-center text-slate-500">
+                    Tidak ada catatan absensi pada periode ini.
+                  </td>
+                </tr>
+              ) : (
+                records.map((r) => (
+                  <tr key={r.id}>
+                    <td className="py-2 px-3 tabular font-medium text-slate-900 whitespace-nowrap">
+                      {fmtDateId(r.tanggal)}
+                    </td>
+                    <td className="py-2 px-3 tabular text-slate-700 whitespace-nowrap">
+                      {r.durasiJam > 0 ? `${r.jamMasuk}–${r.jamPulang}` : r.status === "Masuk" ? `Masuk ${r.jamMasuk}` : "-"}
+                    </td>
+                    <td className="py-2 px-3 whitespace-nowrap">
+                      {Number.isInteger(Number(r.status)) ? `${r.status} Jam` : r.status}
+                    </td>
+                    <td className="py-2 px-3 text-slate-600">{r.catatan || "-"}</td>
+                    <td className="py-2 px-3 text-right tabular font-medium text-slate-900 whitespace-nowrap">
+                      {fmtRp(r.nominalUpah)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+
+          <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500 pt-2.5 border-t border-slate-200 tabular">
+            <span>Dokumen: ABS-{monthYm.replace("-", "")}-{emp.nik.slice(-6)}</span>
+            <span>Sistem HRIS &amp; Koperasi &bull; {records.length} catatan</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+

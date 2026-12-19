@@ -46,24 +46,24 @@ export function LoginView() {
 
   return (
     <div className="min-h-dvh bg-canvas flex flex-col items-center justify-center px-4 py-8">
-      <div className="w-full max-w-[400px] space-y-4">
+      <div className="w-full max-w-[440px] space-y-4">
         {/* Main Login Card */}
-        <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
-          <div className="flex flex-col items-center text-center space-y-2 pt-1">
+        <div className="bg-white border border-slate-200 rounded-lg p-6 sm:p-7 space-y-5">
+          <div className="flex flex-col items-center text-center space-y-2.5 pt-1">
             <img
               src="./logo-mark.png"
               alt="Logo Perusahaan"
               className="w-16 h-16 object-contain select-none"
             />
-            <div className="space-y-0.5">
-              <h1 className="text-xs font-semibold tracking-wider text-slate-600 uppercase">
+            <div className="space-y-1">
+              <h1 className="text-base font-bold tracking-tight text-slate-900">
                 {data.settings.companyName}
               </h1>
-              <p className="text-xs text-slate-500">Sistem HRIS, Absensi, Payroll &amp; Koperasi</p>
+              <p className="text-[13px] text-slate-500">Sistem HRIS, Absensi, Payroll &amp; Koperasi</p>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 p-1 rounded-md bg-slate-100 border border-slate-200 text-xs font-medium">
+          <div className="grid grid-cols-2 p-1 rounded-md bg-slate-100 border border-slate-200 text-sm font-medium">
             <button
               type="button"
               onClick={() => {
@@ -71,7 +71,7 @@ export function LoginView() {
                 setIdentifier("");
                 setError(null);
               }}
-              className={`py-1.5 rounded transition cursor-pointer ${
+              className={`py-2 rounded transition cursor-pointer ${
                 loginMode === "employee" ? "bg-white text-brand font-semibold shadow-xs" : "text-slate-600"
               }`}
             >
@@ -84,7 +84,7 @@ export function LoginView() {
                 setIdentifier("");
                 setError(null);
               }}
-              className={`py-1.5 rounded transition cursor-pointer ${
+              className={`py-2 rounded transition cursor-pointer ${
                 loginMode === "staff" ? "bg-white text-brand font-semibold shadow-xs" : "text-slate-600"
               }`}
             >
@@ -92,9 +92,9 @@ export function LoginView() {
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-3.5" autoComplete="off">
+          <form onSubmit={handleSubmit} className="space-y-4" autoComplete="off">
             <div>
-              <label htmlFor="login-id" className="block text-xs font-medium text-slate-700 mb-1">
+              <label htmlFor="login-id" className="block text-[13px] font-medium text-slate-700 mb-1.5">
                 {loginMode === "employee" ? "NIK Karyawan (16 Digit)" : "Username Admin / Korlap"}
               </label>
               {loginMode === "employee" ? (
@@ -125,7 +125,7 @@ export function LoginView() {
             </div>
 
             <div>
-              <label htmlFor="login-pw" className="block text-xs font-medium text-slate-700 mb-1">
+              <label htmlFor="login-pw" className="block text-[13px] font-medium text-slate-700 mb-1.5">
                 Password
               </label>
               <div className="relative">
@@ -151,7 +151,7 @@ export function LoginView() {
             </div>
 
             {error && (
-              <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
+              <div className="p-3 rounded-md bg-red-50 border border-red-200 text-[13px] text-red-700">
                 {error}
               </div>
             )}
@@ -164,7 +164,7 @@ export function LoginView() {
             </button>
           </form>
 
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
             <span>Koperasi buka tgl {data.settings.koperasiOpenDay}–{data.settings.koperasiCloseDay}</span>
             <span>Lupa password? Hubungi Admin</span>
           </div>
@@ -175,31 +175,31 @@ export function LoginView() {
           <button
             type="button"
             onClick={() => setShowDemoHelp((v) => !v)}
-            className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            className="w-full px-4 py-3 flex items-center justify-between text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-brand" />
-              Akun Demo Pengujian (Data Dummy • 4 Peran)
+              Akun Demo Pengujian (4 Peran)
             </span>
             {showDemoHelp ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
           </button>
 
           {showDemoHelp && (
-            <div className="px-4 pb-3.5 pt-1 border-t border-slate-100 space-y-2 text-xs">
-              <p className="text-slate-500">
+            <div className="px-4 pb-4 pt-2 border-t border-slate-100 space-y-2.5 text-[13px]">
+              <p className="text-xs text-slate-500">
                 Ketuk salah satu peran di bawah untuk masuk langsung, atau ketik manual di form atas:
               </p>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {STAFF_ACCOUNTS.map((acc) => (
                   <button
                     key={acc.username}
                     type="button"
                     onClick={() => quickLogin(acc.username, acc.password)}
-                    className="w-full text-left p-2.5 rounded-md border border-slate-200 hover:border-brand hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
+                    className="w-full text-left p-3 rounded-md border border-slate-200 hover:border-brand hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
                   >
                     <div className="min-w-0">
-                      <div className="font-semibold text-slate-900">{acc.user.roleLabel}</div>
-                      <div className="text-xs text-slate-500 truncate">{acc.hint}</div>
+                      <div className="font-semibold text-sm text-slate-900">{acc.user.roleLabel}</div>
+                      <div className="text-xs text-slate-500 truncate mt-0.5">{acc.hint}</div>
                     </div>
                     <div className="text-right shrink-0 tabular text-xs text-slate-600">
                       <div>ID: <strong className="text-slate-900">{acc.username}</strong></div>
@@ -210,11 +210,11 @@ export function LoginView() {
                 <button
                   type="button"
                   onClick={quickLoginDemoEmployee}
-                  className="w-full text-left p-2.5 rounded-md border border-slate-200 hover:border-brand hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
+                  className="w-full text-left p-3 rounded-md border border-slate-200 hover:border-brand hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
                 >
                   <div className="min-w-0">
-                    <div className="font-semibold text-slate-900">Karyawan ({DEMO_EMPLOYEE_LOGIN.name})</div>
-                    <div className="text-xs text-slate-500 truncate">{DEMO_EMPLOYEE_LOGIN.hint}</div>
+                    <div className="font-semibold text-sm text-slate-900">Karyawan ({DEMO_EMPLOYEE_LOGIN.name})</div>
+                    <div className="text-xs text-slate-500 truncate mt-0.5">{DEMO_EMPLOYEE_LOGIN.hint}</div>
                   </div>
                   <div className="text-right shrink-0 tabular text-xs text-slate-600">
                     <div>NIK: <strong className="text-slate-900">…960001</strong></div>

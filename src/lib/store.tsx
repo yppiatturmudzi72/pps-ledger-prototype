@@ -5,6 +5,8 @@ import type {
   AppDataState,
   AppSettings,
   Employee,
+  LeaveRequest,
+  LeaveType,
   LocationItem,
   SessionUser,
 } from "./types";
@@ -12,7 +14,10 @@ import {
   CURRENT_PERIOD,
   STAFF_ACCOUNTS,
   TODAY_DATE,
+  addDaysIso,
+  calcAutoShiftDuration,
   calcUpah,
+  countDaysInclusive,
   createSeedData,
   fmtRp,
   getPayrollSummary,
@@ -77,6 +82,19 @@ interface AppContextValue {
     durasiJamOut?: number;
     catatan?: string;
   }) => { ok: boolean; error?: string };
+  submitLeaveRequest: (payload: {
+    karyawanId: string;
+    jenis: LeaveType;
+    tanggalMulai: string;
+    tanggalSelesai: string;
+    jamDatang?: string;
+    alasan: string;
+    lampiran?: string;
+  }) => { ok: boolean; error?: string; kode?: string };
+  processLeaveRequest: (id: string) => void;
+  approveLeaveRequest: (id: string) => void;
+  rejectLeaveRequest: (id: string, alasanTolak: string) => void;
+  cancelLeaveRequest: (id: string) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -118,6 +136,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 radiusMeters: typeof loc.radiusMeters === "number" && loc.radiusMeters > 0 ? loc.radiusMeters : fallback.radiusMeters,
               };
             });
+          }
+          // Migrasi otomatis pengajuan izin/sakit/cuti bila belum ada di localStorage lama
+          if (!Array.isArray(parsed.leaveRequests)) {
+            parsed.leaveRequests = createSeedData().leaveRequests;
           }
           setData(parsed);
         }
@@ -843,8 +865,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           };
         }
 
-        // Check-out
-        const hours = Math.min(12, Math.max(6, Math.round(payload.durasiJamOut || 12)));
+        // Check-out: hitung otomatis durasi shift dari jam pertama masuk sampai sekarang
+        const firstInTime = existing?.jamMasuk && existing.jamMasuk !== "-" ? existing.jamMasuk : loc.jamMasuk;
+        const autoDur = calcAutoShiftDuration(firstInTime, now);
+        const hours = autoDur.payableHours;
         const statusStr = String(hours);
         const upah = calcUpah(prev.locations, loc.id, statusStr);
         const nextRec = {
@@ -855,9 +879,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           status: statusStr,
           durasiJam: hours,
           nominalUpah: upah,
-          jamMasuk: existing?.jamMasuk && existing.jamMasuk !== "-" ? existing.jamMasuk : loc.jamMasuk,
+          jamMasuk: firstInTime,
           jamPulang: timeStr,
-          catatan: payload.catatan?.trim() || `Absen foto GPS selesai (${hours} Jam • ${payload.distanceMeters}m)`,
+          catatan: payload.catatan?.trim() || `Durasi otomatis ${autoDur.elapsedLabel} (${hours} Jam • ${payload.distanceMeters}m)`,
           checkInMethod: "photo_gps" as const,
           photoIn: existing?.photoIn,
           latIn: existing?.latIn,
@@ -878,9 +902,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           auditLogs: withAudit(
             prev,
             "Absensi",
-            "Absen Pulang (Foto & GPS)",
+            "Absen Pulang (Selfie & GPS)",
             `${emp.nama} — ${loc.nama}`,
-            `Pulang ${timeStr} WIB • ${hours} Jam (${fmtRp(upah)}) • Jarak ${payload.distanceMeters}m`
+            `Pulang ${timeStr} WIB • Otomatis ${autoDur.elapsedLabel} (${hours} Jam / ${fmtRp(upah)}) • Jarak ${payload.distanceMeters}m`
           ),
         };
       });
@@ -893,6 +917,191 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { ok: true };
     },
     [data.employees, data.locations, data.settings.payrollLocked, persist, showToast]
+  );
+
+  const submitLeaveRequest = useCallback(
+    (payload: {
+      karyawanId: string;
+      jenis: LeaveType;
+      tanggalMulai: string;
+      tanggalSelesai: string;
+      jamDatang?: string;
+      alasan: string;
+      lampiran?: string;
+    }): { ok: boolean; error?: string; kode?: string } => {
+      const emp = data.employees.find((e) => e.id === payload.karyawanId);
+      if (!emp) return { ok: false, error: "Data karyawan tidak ditemukan." };
+      if (!payload.tanggalMulai || !payload.tanggalSelesai) {
+        return { ok: false, error: "Tanggal mulai dan selesai wajib diisi." };
+      }
+      if (payload.tanggalSelesai < payload.tanggalMulai) {
+        return { ok: false, error: "Tanggal selesai tidak boleh lebih awal dari tanggal mulai." };
+      }
+      if (!payload.alasan.trim()) {
+        return { ok: false, error: "Alasan pengajuan wajib diisi." };
+      }
+      const jumlahHari = countDaysInclusive(payload.tanggalMulai, payload.tanggalSelesai);
+      const seq = String((data.leaveRequests?.length || 0) + 1).padStart(3, "0");
+      const kode = `IZN-2612-${seq}`;
+      const newReq: LeaveRequest = {
+        id: "lv-" + Date.now(),
+        kode,
+        karyawanId: emp.id,
+        lokasiId: emp.lokasiId,
+        jenis: payload.jenis,
+        tanggalMulai: payload.tanggalMulai,
+        tanggalSelesai: payload.tanggalSelesai,
+        jumlahHari,
+        jamDatang: payload.jenis === "Izin Terlambat" ? payload.jamDatang || "09:30" : undefined,
+        alasan: payload.alasan.trim(),
+        lampiran: payload.lampiran?.trim() || undefined,
+        status: "Menunggu",
+        createdAt: makeTimestamp(),
+      };
+      persist((prev) => ({
+        ...prev,
+        leaveRequests: [newReq, ...(prev.leaveRequests || [])],
+        auditLogs: withAudit(
+          prev,
+          "Pengajuan",
+          `Ajukan ${payload.jenis}`,
+          `${kode} — ${emp.nama}`,
+          `${payload.tanggalMulai} s/d ${payload.tanggalSelesai} (${jumlahHari} hari)`
+        ),
+      }));
+      showToast(`Pengajuan ${payload.jenis} (${kode}) berhasil dikirim.`);
+      return { ok: true, kode };
+    },
+    [data.employees, data.leaveRequests, persist, showToast]
+  );
+
+  const processLeaveRequest = useCallback(
+    (id: string) => {
+      persist((prev) => {
+        const target = (prev.leaveRequests || []).find((r) => r.id === id);
+        if (!target || target.status !== "Menunggu") return prev;
+        const emp = prev.employees.find((e) => e.id === target.karyawanId);
+        return {
+          ...prev,
+          leaveRequests: (prev.leaveRequests || []).map((r) =>
+            r.id === id ? { ...r, status: "Diproses", updatedAt: makeTimestamp() } : r
+          ),
+          auditLogs: withAudit(
+            prev,
+            "Pengajuan",
+            "Tinjau Pengajuan",
+            `${target.kode} (${emp?.nama || target.karyawanId})`,
+            `Status Menunggu -> Diproses (${target.jenis})`
+          ),
+        };
+      });
+      showToast("Status pengajuan diperbarui menjadi Diproses.");
+    },
+    [persist, showToast]
+  );
+
+  const approveLeaveRequest = useCallback(
+    (id: string) => {
+      persist((prev) => {
+        const target = (prev.leaveRequests || []).find((r) => r.id === id);
+        if (!target || target.status === "Disetujui" || target.status === "Dibatalkan") return prev;
+        const emp = prev.employees.find((e) => e.id === target.karyawanId);
+        const updatedAtt = [...prev.attendance];
+
+        // Sinkronkan status kehadiran untuk setiap hari pada rentang pengajuan
+        const mappedStatus =
+          target.jenis === "Sakit"
+            ? "Sakit"
+            : target.jenis === "Cuti"
+              ? "Cuti"
+              : target.jenis === "Izin (Full)"
+                ? "Izin"
+                : null;
+
+        if (mappedStatus) {
+          for (let i = 0; i < target.jumlahHari; i++) {
+            const dStr = addDaysIso(target.tanggalMulai, i);
+            const idx = updatedAtt.findIndex((a) => a.karyawanId === target.karyawanId && a.tanggal === dStr);
+            const rec = {
+              id: idx >= 0 ? updatedAtt[idx].id : `att-${target.karyawanId}-${dStr}`,
+              karyawanId: target.karyawanId,
+              lokasiId: target.lokasiId,
+              tanggal: dStr,
+              status: mappedStatus,
+              durasiJam: 0,
+              nominalUpah: 0,
+              jamMasuk: "-",
+              jamPulang: "-",
+              catatan: `${target.jenis} (${target.kode}): ${target.alasan}`,
+            };
+            if (idx >= 0) updatedAtt[idx] = { ...updatedAtt[idx], ...rec };
+            else updatedAtt.push(rec);
+          }
+        }
+
+        return {
+          ...prev,
+          attendance: updatedAtt,
+          leaveRequests: (prev.leaveRequests || []).map((r) =>
+            r.id === id ? { ...r, status: "Disetujui", updatedAt: makeTimestamp() } : r
+          ),
+          auditLogs: withAudit(
+            prev,
+            "Pengajuan",
+            "Setujui Pengajuan",
+            `${target.kode} (${emp?.nama || target.karyawanId})`,
+            `${target.jenis} • ${target.tanggalMulai} s/d ${target.tanggalSelesai} (${target.jumlahHari} hari)`
+          ),
+        };
+      });
+      showToast("Pengajuan disetujui & disinkronkan ke riwayat absensi.");
+    },
+    [persist, showToast]
+  );
+
+  const rejectLeaveRequest = useCallback(
+    (id: string, alasanTolak: string) => {
+      persist((prev) => {
+        const target = (prev.leaveRequests || []).find((r) => r.id === id);
+        if (!target) return prev;
+        const emp = prev.employees.find((e) => e.id === target.karyawanId);
+        return {
+          ...prev,
+          leaveRequests: (prev.leaveRequests || []).map((r) =>
+            r.id === id
+              ? { ...r, status: "Ditolak", alasanTolak: alasanTolak.trim(), updatedAt: makeTimestamp() }
+              : r
+          ),
+          auditLogs: withAudit(
+            prev,
+            "Pengajuan",
+            "Tolak Pengajuan",
+            `${target.kode} (${emp?.nama || target.karyawanId})`,
+            `Alasan: ${alasanTolak.trim()}`
+          ),
+        };
+      });
+      showToast("Pengajuan ditolak.");
+    },
+    [persist, showToast]
+  );
+
+  const cancelLeaveRequest = useCallback(
+    (id: string) => {
+      persist((prev) => {
+        const target = (prev.leaveRequests || []).find((r) => r.id === id);
+        if (!target || target.status !== "Menunggu") return prev;
+        return {
+          ...prev,
+          leaveRequests: (prev.leaveRequests || []).map((r) =>
+            r.id === id ? { ...r, status: "Dibatalkan", updatedAt: makeTimestamp() } : r
+          ),
+          auditLogs: withAudit(prev, "Pengajuan", "Batalkan Pengajuan", target.kode, `${target.jenis} dibatalkan karyawan`),
+        };
+      });
+      showToast("Pengajuan berhasil dibatalkan.");
+    },
+    [persist, showToast]
   );
 
   return (
@@ -932,6 +1141,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateLocation,
         addLocation,
         submitPhotoAttendance,
+        submitLeaveRequest,
+        processLeaveRequest,
+        approveLeaveRequest,
+        rejectLeaveRequest,
+        cancelLeaveRequest,
       }}
     >
       {children}

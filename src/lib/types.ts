@@ -82,6 +82,27 @@ export interface AttendanceCorrection {
   createdAt: string;
 }
 
+export type LeaveType = "Izin (Full)" | "Izin Terlambat" | "Sakit" | "Cuti";
+export type LeaveRequestStatus = "Menunggu" | "Diproses" | "Disetujui" | "Ditolak" | "Dibatalkan";
+
+export interface LeaveRequest {
+  id: string;
+  kode: string;
+  karyawanId: string;
+  lokasiId: string;
+  jenis: LeaveType;
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  jumlahHari: number;
+  jamDatang?: string;
+  alasan: string;
+  lampiran?: string;
+  status: LeaveRequestStatus;
+  alasanTolak?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export type LoanStatus = "Menunggu" | "Diproses" | "Dicairkan" | "Ditolak" | "Dibatalkan";
 
 export interface LoanRequest {
@@ -164,6 +185,7 @@ export interface AppDataState {
   employees: Employee[];
   attendance: AttendanceRecord[];
   corrections: AttendanceCorrection[];
+  leaveRequests: LeaveRequest[];
   loans: LoanRequest[];
   deductions: DeductionRecord[];
   settings: AppSettings;

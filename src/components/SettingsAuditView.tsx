@@ -163,40 +163,40 @@ export function SettingsView() {
   return (
     <div className="space-y-4">
       {/* SECTION 1: PENGATURAN LOKASI PABRIK & GEOFENCE ABSENSI FOTO */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3.5 text-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4 text-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
           <div>
-            <h2 className="font-semibold text-sm text-slate-900">
+            <h2 className="font-semibold text-base tracking-tight text-slate-900">
               Lokasi Pabrik, Koordinat GPS &amp; Radius Absensi Foto ({data.locations.length})
             </h2>
-            <p className="text-slate-500 mt-0.5">
+            <p className="text-[13px] text-slate-500 mt-0.5 leading-relaxed">
               Atur titik koordinat, radius geofence, jam shift, dan tarif setiap pabrik. Karyawan hanya bisa absen foto saat berada di dalam radius pabrik penempatannya.
             </p>
           </div>
           <button
             type="button"
             onClick={openNewLocation}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" /> Tambah Lokasi Pabrik
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {data.locations.map((l) => {
             const empCount = data.employees.filter((e) => e.lokasiId === l.id && e.status === "Aktif").length;
             return (
               <div
                 key={l.id}
-                className="p-3.5 rounded-lg border border-slate-200 hover:border-slate-300 transition flex flex-col justify-between gap-3"
+                className="p-4 rounded-lg border border-slate-200 hover:border-slate-300 transition flex flex-col justify-between gap-3.5"
               >
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-semibold text-sm text-slate-900 truncate">{l.nama}</div>
-                      <div className="text-slate-500 tabular">
+                      <div className="font-semibold text-[15px] text-slate-900 truncate">{l.nama}</div>
+                      <div className="text-xs text-slate-500 tabular mt-0.5">
                         {l.kode} &middot; {empCount} karyawan aktif &middot;{" "}
-                        <span className={l.active ? "text-teal-700 font-medium" : "text-slate-400"}>
+                        <span className={l.active ? "text-teal-700 font-semibold" : "text-slate-400"}>
                           {l.active ? "Aktif" : "Nonaktif"}
                         </span>
                       </div>
@@ -204,31 +204,31 @@ export function SettingsView() {
                     <button
                       type="button"
                       onClick={() => openEditLocation(l)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-slate-700 font-medium hover:border-brand hover:text-brand cursor-pointer shrink-0 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 font-medium hover:border-brand hover:text-brand cursor-pointer shrink-0 whitespace-nowrap"
                     >
                       <Pencil className="w-3.5 h-3.5" /> Atur GPS
                     </button>
                   </div>
 
-                  <p className="text-slate-600 leading-relaxed">{l.alamat || "Alamat pabrik belum diatur"}</p>
+                  <p className="text-[13px] text-slate-600 leading-relaxed">{l.alamat || "Alamat pabrik belum diatur"}</p>
                 </div>
 
-                <div className="pt-2.5 border-t border-slate-100 grid grid-cols-3 gap-2 text-[11px]">
-                  <div>
+                <div className="pt-3 border-t border-slate-100 grid grid-cols-3 gap-2 text-xs">
+                  <div className="min-w-0">
                     <div className="text-slate-500">Titik GPS</div>
-                    <div className="font-medium tabular text-slate-900 truncate">
+                    <div className="font-medium tabular text-slate-900 truncate mt-0.5">
                       {l.lat.toFixed(4)}, {l.lng.toFixed(4)}
                     </div>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-slate-500">Radius / Shift</div>
-                    <div className="font-medium tabular text-slate-900">
+                    <div className="font-medium tabular text-slate-900 mt-0.5">
                       {l.radiusMeters} m &middot; {l.jamMasuk}–{l.jamPulang}
                     </div>
                   </div>
                   <div className="text-right">
                     <div className="text-slate-500">Tarif 12 Jam</div>
-                    <div className="font-semibold tabular text-slate-900">{fmtRp(l.rate12h)}</div>
+                    <div className="font-semibold tabular text-slate-900 mt-0.5">{fmtRp(l.rate12h)}</div>
                   </div>
                 </div>
               </div>
@@ -252,59 +252,59 @@ export function SettingsView() {
               weekdaysOnly: fd.get("weekdaysOnly") === "on",
             });
           }}
-          className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 text-xs"
+          className="bg-white border border-slate-200 rounded-lg p-5 space-y-3.5 text-sm"
         >
           <div>
-            <h2 className="font-semibold text-sm text-slate-900">Jadwal Operasional &amp; Aturan Kasbon</h2>
-            <p className="text-slate-500">Berlaku langsung secara real-time di Portal Karyawan.</p>
+            <h2 className="font-semibold text-base tracking-tight text-slate-900">Jadwal Operasional &amp; Aturan Kasbon</h2>
+            <p className="text-[13px] text-slate-500 mt-0.5">Berlaku langsung secara real-time di Portal Karyawan.</p>
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-medium mb-1">Tgl Buka (1–28)</label>
-              <NumericInput value={openDay} onValueChange={setOpenDay} maxLength={2} required className="w-full px-2.5 py-2 rounded border border-slate-300" />
+              <label className="block text-[13px] font-medium text-slate-700 mb-1">Tgl Buka (1–28)</label>
+              <NumericInput value={openDay} onValueChange={setOpenDay} maxLength={2} required className="w-full px-3 py-2 rounded-md border border-slate-300" />
             </div>
             <div>
-              <label className="block font-medium mb-1">Tgl Tutup (1–31)</label>
-              <NumericInput value={closeDay} onValueChange={setCloseDay} maxLength={2} required className="w-full px-2.5 py-2 rounded border border-slate-300" />
+              <label className="block text-[13px] font-medium text-slate-700 mb-1">Tgl Tutup (1–31)</label>
+              <NumericInput value={closeDay} onValueChange={setCloseDay} maxLength={2} required className="w-full px-3 py-2 rounded-md border border-slate-300" />
             </div>
             <div>
-              <label className="block font-medium mb-1">Limit (% Gaji)</label>
-              <NumericInput value={limitPercent} onValueChange={setLimitPercent} maxLength={2} required className="w-full px-2.5 py-2 rounded border border-slate-300" />
+              <label className="block text-[13px] font-medium text-slate-700 mb-1">Limit (% Gaji)</label>
+              <NumericInput value={limitPercent} onValueChange={setLimitPercent} maxLength={2} required className="w-full px-3 py-2 rounded-md border border-slate-300" />
             </div>
             <div>
-              <label className="block font-medium mb-1">Admin Flat</label>
-              <NumericInput value={flatAdminFee} onValueChange={setFlatAdminFee} maxLength={7} formatThousands prefix="Rp" required className="w-full px-2.5 py-2 rounded border border-slate-300" />
+              <label className="block text-[13px] font-medium text-slate-700 mb-1">Admin Flat</label>
+              <NumericInput value={flatAdminFee} onValueChange={setFlatAdminFee} maxLength={7} formatThousands prefix="Rp" required className="w-full px-3 py-2 rounded-md border border-slate-300" />
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-medium mb-1">Override Darurat</label>
-              <Select name="overrideMode" defaultValue={s.overrideMode} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
+              <label className="block text-[13px] font-medium text-slate-700 mb-1">Override Darurat</label>
+              <Select name="overrideMode" defaultValue={s.overrideMode} className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
                 <option value="auto">Otomatis Sesuai Jadwal</option>
                 <option value="force_open">Paksa Buka Sekarang</option>
                 <option value="force_closed">Paksa Tutup Sementara</option>
               </Select>
             </div>
-            <label className="flex items-center gap-2 pt-2 sm:pt-6 cursor-pointer">
+            <label className="flex items-center gap-2 pt-2 sm:pt-6 text-[13px] text-slate-700 cursor-pointer">
               <input type="checkbox" name="weekdaysOnly" defaultChecked={s.weekdaysOnly} />
               <span>Tutup Sabtu &amp; Minggu</span>
             </label>
           </div>
-          <button type="submit" className="w-full sm:w-auto px-4 py-2 rounded-md bg-brand text-white font-medium cursor-pointer">
+          <button type="submit" className="w-full sm:w-auto px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer">
             Simpan Pengaturan
           </button>
         </form>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 text-xs flex flex-col justify-between">
-          <div className="space-y-3">
+        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3.5 text-sm flex flex-col justify-between">
+          <div className="space-y-3.5">
             <div>
-              <h2 className="font-semibold text-sm text-slate-900">Master Bank Aktif ({data.banks.length})</h2>
-              <p className="text-slate-500">Sinkron otomatis di profil karyawan, filter kasbon, dan export bank.</p>
+              <h2 className="font-semibold text-base tracking-tight text-slate-900">Master Bank Aktif ({data.banks.length})</h2>
+              <p className="text-[13px] text-slate-500 mt-0.5">Sinkron otomatis di profil karyawan, filter kasbon, dan export bank.</p>
             </div>
-            <div className="text-slate-700 leading-relaxed">
+            <div className="text-[13px] text-slate-700 leading-relaxed">
               {data.banks.join(" · ")}
             </div>
-            {bankErr && <div className="text-red-700">{bankErr}</div>}
+            {bankErr && <div className="text-[13px] text-red-700">{bankErr}</div>}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -315,14 +315,14 @@ export function SettingsView() {
               }}
               className="flex gap-2"
             >
-              <input value={bankInput} onChange={(e) => setBankInput(e.target.value)} required placeholder="Tambah bank (misal: BSI)" className="flex-1 px-2.5 py-2 rounded border border-slate-300" />
-              <button type="submit" className="px-3.5 py-2 rounded border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer shrink-0">Tambah</button>
+              <input value={bankInput} onChange={(e) => setBankInput(e.target.value)} required placeholder="Tambah bank (misal: BSI)" className="flex-1 px-3 py-2 rounded-md border border-slate-300" />
+              <button type="submit" className="px-4 py-2 rounded-md border border-slate-300 text-[13px] font-medium hover:bg-slate-50 cursor-pointer shrink-0">Tambah</button>
             </form>
           </div>
 
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-            <span className="text-slate-500">Kembalikan seluruh data dummy ke kondisi awal:</span>
-            <button onClick={resetDemoData} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer shrink-0">
+          <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
+            <span className="text-[13px] text-slate-500">Kembalikan seluruh data dummy ke kondisi awal:</span>
+            <button onClick={resetDemoData} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 text-[13px] font-medium hover:bg-slate-50 cursor-pointer shrink-0">
               <RefreshCw className="w-3.5 h-3.5" /> Reset Data
             </button>
           </div>
@@ -337,14 +337,14 @@ export function SettingsView() {
         >
           <form
             onSubmit={handleSaveLocation}
-            className="bg-white border border-slate-200 rounded-lg w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden text-xs"
+            className="bg-white border border-slate-200 rounded-lg w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden text-sm"
           >
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
               <div>
-                <h3 className="font-semibold text-sm text-slate-900">
+                <h3 className="font-semibold text-base text-slate-900">
                   {locModal.id ? `Pengaturan Pabrik — ${locModal.nama}` : "Tambah Lokasi Pabrik Baru"}
                 </h3>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500 mt-0.5">
                   Koordinat dan radius ini menjadi batas validasi absen foto karyawan.
                 </p>
               </div>
@@ -352,74 +352,74 @@ export function SettingsView() {
                 type="button"
                 onClick={() => setLocModal(null)}
                 aria-label="Tutup"
-                className="p-2.5 -m-1 rounded border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50"
+                className="p-2 -m-1 rounded-md border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 overflow-y-auto space-y-3.5">
+            <div className="p-5 overflow-y-auto space-y-4">
               {locErr && (
-                <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 flex items-start gap-2">
+                <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px] flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{locErr}</span>
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block font-medium text-slate-700 mb-1">Nama Pabrik / Lokasi*</label>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Nama Pabrik / Lokasi*</label>
                   <input
                     required
                     value={locModal.nama}
                     onChange={(e) => setLocModal({ ...locModal, nama: e.target.value })}
                     placeholder="Contoh: PABRIK TEKSTIL RANCAMANYAR"
-                    className="w-full px-2.5 py-2 rounded-md border border-slate-300"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Kode Lokasi*</label>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Kode Lokasi*</label>
                   <input
                     required
                     value={locModal.kode}
                     onChange={(e) => setLocModal({ ...locModal, kode: e.target.value.toUpperCase() })}
                     placeholder="TX-RCM"
-                    className="w-full px-2.5 py-2 rounded-md border border-slate-300 uppercase"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 uppercase"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">Alamat Lengkap Pabrik*</label>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1">Alamat Lengkap Pabrik*</label>
                 <input
                   required
                   value={locModal.alamat}
                   onChange={(e) => setLocModal({ ...locModal, alamat: e.target.value })}
                   placeholder="Jl. Industri No. 12, Kab. Bandung"
-                  className="w-full px-2.5 py-2 rounded-md border border-slate-300"
+                  className="w-full px-3 py-2 rounded-md border border-slate-300"
                 />
               </div>
 
               {/* Geofence Coordinates Block */}
-              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
+              <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-semibold text-slate-900 inline-flex items-center gap-1.5">
+                  <div className="font-semibold text-sm text-slate-900 inline-flex items-center gap-1.5">
                     <MapPin className="w-4 h-4 text-brand" /> Titik Koordinat &amp; Radius Geofence
                   </div>
                   <button
                     type="button"
                     disabled={gpsLoading}
                     onClick={detectCurrentGps}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-800 font-medium hover:border-brand hover:text-brand cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs text-slate-800 font-medium hover:border-brand hover:text-brand cursor-pointer disabled:opacity-50"
                   >
                     <Crosshair className={`w-3.5 h-3.5 ${gpsLoading ? "animate-spin" : ""}`} />
                     {gpsLoading ? "Mendeteksi GPS..." : "Ambil GPS Perangkat"}
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Latitude*</label>
+                    <label className="block text-[13px] font-medium text-slate-700 mb-1">Latitude*</label>
                     <input
                       required
                       type="text"
@@ -427,11 +427,11 @@ export function SettingsView() {
                       value={locModal.lat}
                       onChange={(e) => setLocModal({ ...locModal, lat: e.target.value })}
                       placeholder="-6.99325"
-                      className="w-full px-2.5 py-2 rounded-md border border-slate-300 bg-white tabular"
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white tabular"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Longitude*</label>
+                    <label className="block text-[13px] font-medium text-slate-700 mb-1">Longitude*</label>
                     <input
                       required
                       type="text"
@@ -439,24 +439,24 @@ export function SettingsView() {
                       value={locModal.lng}
                       onChange={(e) => setLocModal({ ...locModal, lng: e.target.value })}
                       placeholder="107.56214"
-                      className="w-full px-2.5 py-2 rounded-md border border-slate-300 bg-white tabular"
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white tabular"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="font-medium text-slate-700">Radius Validasi Absen (meter)*</label>
-                    <span className="tabular font-semibold text-brand">{locModal.radiusMeters || 0} meter</span>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-[13px] font-medium text-slate-700">Radius Validasi Absen (meter)*</label>
+                    <span className="text-xs tabular font-semibold text-brand">{locModal.radiusMeters || 0} meter</span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <NumericInput
                       value={locModal.radiusMeters}
                       onValueChange={(v) => setLocModal({ ...locModal, radiusMeters: v })}
                       maxLength={4}
                       required
                       placeholder="150"
-                      className="w-28 px-2.5 py-2 rounded-md border border-slate-300 bg-white tabular"
+                      className="w-28 px-3 py-2 rounded-md border border-slate-300 bg-white tabular"
                     />
                     <div className="flex flex-wrap gap-1.5">
                       {[50, 100, 150, 250, 500].map((r) => (
@@ -464,7 +464,7 @@ export function SettingsView() {
                           key={r}
                           type="button"
                           onClick={() => setLocModal({ ...locModal, radiusMeters: String(r) })}
-                          className={`px-2 py-1.5 rounded-md border tabular font-medium cursor-pointer ${
+                          className={`px-2.5 py-1.5 rounded-md border text-xs tabular font-medium cursor-pointer ${
                             locModal.radiusMeters === String(r)
                               ? "bg-brand text-white border-brand"
                               : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
@@ -477,7 +477,7 @@ export function SettingsView() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1 border-t border-slate-200/80">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-2 border-t border-slate-200/80">
                   <span className="inline-flex items-center gap-1">
                     <Radio className="w-3.5 h-3.5 text-teal-600" />
                     Area aktif radius {locModal.radiusMeters || 150} m dari titik pusat pabrik
@@ -489,9 +489,9 @@ export function SettingsView() {
               </div>
 
               {/* Shift & Wage Settings */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Tarif 12 Jam*</label>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Tarif 12 Jam*</label>
                   <NumericInput
                     value={locModal.rate12h}
                     onValueChange={(v) => setLocModal({ ...locModal, rate12h: v })}
@@ -499,34 +499,34 @@ export function SettingsView() {
                     formatThousands
                     prefix="Rp"
                     required
-                    className="w-full px-2.5 py-2 rounded-md border border-slate-300 font-medium"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 font-medium"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Jam Masuk Shift</label>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Jam Masuk Shift</label>
                   <div className="relative">
                     <input
                       type="time"
                       value={locModal.jamMasuk}
                       onChange={(e) => setLocModal({ ...locModal, jamMasuk: e.target.value })}
-                      className="w-full px-2.5 py-2 rounded-md border border-slate-300 tabular"
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Jam Pulang Shift</label>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Jam Pulang Shift</label>
                   <div className="relative">
                     <input
                       type="time"
                       value={locModal.jamPulang}
                       onChange={(e) => setLocModal({ ...locModal, jamPulang: e.target.value })}
-                      className="w-full px-2.5 py-2 rounded-md border border-slate-300 tabular"
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
                     />
                   </div>
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 pt-1 cursor-pointer">
+              <label className="flex items-center gap-2 pt-1 text-[13px] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={locModal.active}
@@ -536,21 +536,21 @@ export function SettingsView() {
               </label>
             </div>
 
-            <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
-              <span className="text-[11px] text-slate-500 inline-flex items-center gap-1 tabular">
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-500 inline-flex items-center gap-1 tabular">
                 <Clock className="w-3.5 h-3.5" /> {fmtRp((Number(locModal.rate12h) || 0) / 12)}/jam
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setLocModal(null)}
-                  className="px-3.5 py-2 rounded-md border border-slate-200 bg-white text-slate-700 font-medium cursor-pointer"
+                  className="px-3.5 py-2 rounded-md border border-slate-200 bg-white text-[13px] text-slate-700 font-medium hover:bg-slate-50 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer"
+                  className="px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
                 >
                   {locModal.id ? "Simpan Perubahan" : "Tambah Pabrik"}
                 </button>
@@ -569,25 +569,25 @@ export function AuditLogView() {
   const logs = data.auditLogs.filter((l) => !modul || l.modul === modul);
 
   return (
-    <div className="space-y-3 text-xs">
-      <div className="bg-white border border-slate-200 rounded-lg p-3 flex items-center justify-between gap-2">
-        <Select value={modul} onChange={(e) => setModul(e.target.value)} className="px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+    <div className="space-y-3.5 text-sm">
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-2 text-[13px]">
+        <Select value={modul} onChange={(e) => setModul(e.target.value)} className="w-full sm:w-56 px-3 py-2 rounded-md border border-slate-300 bg-white">
           <option value="">Semua Modul ({logs.length})</option>
           {["Karyawan", "Absensi", "Koperasi", "Potongan", "Payroll", "Pengaturan"].map((m) => <option key={m} value={m}>{m}</option>)}
         </Select>
-        <span className="text-slate-500">Log permanen (read-only)</span>
+        <span className="text-xs text-slate-500">Log permanen (read-only)</span>
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {logs.map((l) => (
-          <div key={l.id} className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-brand">{l.modul}</span>
+          <div key={l.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-brand uppercase tracking-wide">{l.modul}</span>
               <span className="text-slate-500 tabular">{l.time}</span>
             </div>
-            <div className="font-semibold text-slate-900">{l.aksi} &bull; {l.target}</div>
-            <div className="text-slate-600">{l.detail}</div>
-            <div className="text-xs text-slate-500 pt-1 border-t border-slate-100">{l.actor} ({l.role})</div>
+            <div className="font-semibold text-[15px] text-slate-900">{l.aksi} &bull; {l.target}</div>
+            <div className="text-[13px] text-slate-600 leading-relaxed">{l.detail}</div>
+            <div className="text-xs text-slate-500 pt-1.5 border-t border-slate-100">{l.actor} ({l.role})</div>
           </div>
         ))}
       </div>

@@ -22,8 +22,9 @@
     padding: 0;
     background-color: var(--color-canvas);
     color: var(--color-ink);
-    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     overscroll-behavior-y: none;
   }
@@ -87,26 +88,33 @@ textarea:focus {
 }
 
 /* ===== Ukuran field seragam (input, textarea, dropdown, pilihan dropdown) =====
-   Mobile: tinggi 44px + font 16px (target sentuh, tanpa auto-zoom iOS).
-   Desktop: tinggi 40px + font 14px. */
+   Mobile: tinggi 44px + font 15px (nyaman dibaca & disentuh).
+   Desktop: tinggi 42px + font 14px.
+   Compact (.compact-controls): tinggi 36px + font 13px untuk bar filter & pager ringkas. */
 :root {
   --field-h: 44px;
-  --field-fs: 16px;
+  --field-fs: 15px;
   --field-px: 12px;
-  --pager-btn: 40px;
+  --pager-btn: 38px;
 }
 @media (min-width: 640px) {
   :root {
-    --field-h: 40px;
+    --field-h: 42px;
     --field-fs: 14px;
     --pager-btn: 36px;
   }
+}
+.compact-controls {
+  --field-h: 36px;
+  --field-fs: 13px;
+  --field-px: 10px;
+  --pager-btn: 30px;
 }
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]),
 .field-box {
   min-height: var(--field-h);
   font-size: var(--field-fs);
-  line-height: 1.25rem;
+  line-height: 1.35rem;
   color: var(--color-ink);
 }
 /* Lebar & padding default ada di layer base agar bisa ditimpa utilitas (w-52, pl-8, dst) */

@@ -6,6 +6,7 @@ import type {
   AuditLog,
   DeductionRecord,
   Employee,
+  LeaveRequest,
   LoanRequest,
   LocationItem,
   PayrollSummary,
@@ -344,6 +345,51 @@ export function createSeedData(): AppDataState {
     { id: "log-5", time: "2026-12-05 08:10 WIB", actor: "Yudi Pratama", role: "Super Admin", modul: "Potongan", aksi: "Isi Potongan Massal", target: "Periode 2026-12", detail: "Admin Bank Rp 2.500 & BPU Rp 16.800 untuk 11 karyawan" },
   ];
 
+  const leaveRequests: LeaveRequest[] = [
+    {
+      id: "lv-1",
+      kode: "IZN-2612-001",
+      karyawanId: "emp-1",
+      lokasiId: "loc-1",
+      jenis: "Izin (Full)",
+      tanggalMulai: "2026-12-11",
+      tanggalSelesai: "2026-12-11",
+      jumlahHari: 1,
+      alasan: "Mengurus perpanjangan dokumen keluarga di kecamatan.",
+      status: "Disetujui",
+      createdAt: "2026-12-10 18:15 WIB",
+      updatedAt: "2026-12-10 20:05 WIB",
+    },
+    {
+      id: "lv-2",
+      kode: "IZN-2612-002",
+      karyawanId: "emp-1",
+      lokasiId: "loc-1",
+      jenis: "Cuti",
+      tanggalMulai: "2026-12-21",
+      tanggalSelesai: "2026-12-23",
+      jumlahHari: 3,
+      alasan: "Cuti tahunan untuk acara keluarga di kampung halaman.",
+      status: "Diproses",
+      createdAt: "2026-12-15 11:20 WIB",
+      updatedAt: "2026-12-16 08:30 WIB",
+    },
+    {
+      id: "lv-3",
+      kode: "IZN-2612-003",
+      karyawanId: "emp-2",
+      lokasiId: "loc-1",
+      jenis: "Izin Terlambat",
+      tanggalMulai: "2026-12-17",
+      tanggalSelesai: "2026-12-17",
+      jumlahHari: 1,
+      jamDatang: "09:30",
+      alasan: "Mengantar anak pemeriksaan rutin pagi di puskesmas.",
+      status: "Menunggu",
+      createdAt: "2026-12-16 07:10 WIB",
+    },
+  ];
+
   return {
     session: null, // ALWAYS starts at Login screen!
     locations,
@@ -351,6 +397,7 @@ export function createSeedData(): AppDataState {
     employees,
     attendance,
     corrections,
+    leaveRequests,
     loans,
     deductions,
     settings,
@@ -494,3 +541,81 @@ export function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: 
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return Math.round(R * c);
 }
+
+/** Hitung durasi kerja otomatis dari jam masuk ("HH:mm") sampai waktu pulang saat ini. */
+export function calcAutoShiftDuration(
+  jamMasuk: string | undefined,
+  now: Date
+): {
+  elapsedMinutes: number;
+  elapsedLabel: string;
+  payableHours: number;
+} {
+  const match = /^(\d{1,2}):(\d{2})$/.exec((jamMasuk || "").trim());
+  if (!match) {
+    return { elapsedMinutes: 60, elapsedLabel: "1 jam", payableHours: 1 };
+  }
+  const inH = Number(match[1]);
+  const inM = Number(match[2]);
+  const inTotal = inH * 60 + inM;
+  const outTotal = now.getHours() * 60 + now.getMinutes();
+  let diffMin = outTotal - inTotal;
+  if (diffMin < 0) diffMin += 24 * 60;
+
+  const jam = Math.floor(diffMin / 60);
+  const menit = diffMin % 60;
+  const elapsedLabel =
+    jam > 0
+      ? menit > 0
+        ? `${jam} jam ${menit} menit`
+        : `${jam} jam`
+      : `${Math.max(1, menit)} menit`;
+
+  // Jam terhitung untuk payroll: dibulatkan ke jam terdekat, minimal 1 jam & maksimal 12 jam
+  const payableHours = Math.min(12, Math.max(1, Math.round(diffMin / 60)));
+  return { elapsedMinutes: diffMin, elapsedLabel, payableHours };
+}
+
+/** Hitung jumlah hari inklusif antara tanggalMulai dan tanggalSelesai ("YYYY-MM-DD"). */
+export function countDaysInclusive(startIso: string, endIso: string): number {
+  if (!startIso || !endIso) return 1;
+  const s = new Date(`${startIso}T00:00:00`);
+  const e = new Date(`${endIso}T00:00:00`);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return 1;
+  const diff = Math.round((e.getTime() - s.getTime()) / 86400000);
+  return Math.max(1, diff + 1);
+}
+
+/** Tambahkan sejumlah hari pada tanggal ISO ("YYYY-MM-DD"). */
+export function addDaysIso(iso: string, addDays: number): string {
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  d.setDate(d.getDate() + addDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/** Format "YYYY-MM" menjadi nama bulan Indonesia (misal "Desember 2026"). */
+export function fmtMonthId(ym: string): string {
+  if (!ym || ym.length < 7) return "-";
+  const months = [
+    "Januari",
+    "Februari",
+    "Maret",
+    "April",
+    "Mei",
+    "Juni",
+    "Juli",
+    "Agustus",
+    "September",
+    "Oktober",
+    "November",
+    "Desember",
+  ];
+  const [y, m] = ym.split("-");
+  return `${months[Number(m) - 1] || m} ${y}`;
+}
+
+

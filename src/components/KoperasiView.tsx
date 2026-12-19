@@ -59,31 +59,31 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
   return (
     <div className="space-y-4">
       {/* KPI Strip */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3 text-xs">
-        <div className="bg-white border border-slate-200 rounded-lg p-3"><div className="text-xs text-slate-500 uppercase">Menunggu</div><div className="text-sm sm:text-xl font-bold tabular mt-0.5 truncate">{fmtRp(sumMenunggu)}</div></div>
-        <div className="bg-white border border-slate-200 rounded-lg p-3"><div className="text-xs text-slate-500 uppercase">Diproses</div><div className="text-sm sm:text-xl font-bold tabular mt-0.5 truncate">{fmtRp(sumDiproses)}</div></div>
-        <div className="bg-white border border-slate-200 rounded-lg p-3"><div className="text-xs text-slate-500 uppercase">Dicairkan</div><div className="text-sm sm:text-xl font-bold tabular mt-0.5 truncate">{fmtRp(sumCair)}</div></div>
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4"><div className="text-xs font-medium text-slate-500 uppercase tracking-wide">Menunggu</div><div className="text-sm sm:text-xl lg:text-2xl font-bold tabular text-slate-900 mt-0.5 truncate">{fmtRp(sumMenunggu)}</div></div>
+        <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4"><div className="text-xs font-medium text-slate-500 uppercase tracking-wide">Diproses</div><div className="text-sm sm:text-xl lg:text-2xl font-bold tabular text-slate-900 mt-0.5 truncate">{fmtRp(sumDiproses)}</div></div>
+        <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4"><div className="text-xs font-medium text-slate-500 uppercase tracking-wide">Dicairkan</div><div className="text-sm sm:text-xl lg:text-2xl font-bold tabular text-slate-900 mt-0.5 truncate">{fmtRp(sumCair)}</div></div>
       </div>
 
       {/* Filters & Actions */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
-        <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2">
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama, NIK, kode..." className="col-span-2 lg:w-56 px-3 py-2 rounded-md border border-slate-300" />
-          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="lg:w-56 px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-[13px]">
+        <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 flex-1">
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama, NIK, kode..." className="col-span-2 lg:w-52 px-3 py-2 rounded-md border border-slate-300" />
+          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="lg:w-40 px-3 py-2 rounded-md border border-slate-300 bg-white">
             <option value="">Semua Status</option>
             {["Menunggu", "Diproses", "Dicairkan", "Ditolak", "Dibatalkan"].map((s) => <option key={s} value={s}>{s}</option>)}
           </Select>
-          <Select value={bankFilter} onChange={(e) => setBankFilter(e.target.value)} className="lg:w-56 px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+          <Select value={bankFilter} onChange={(e) => setBankFilter(e.target.value)} className="lg:w-44 px-3 py-2 rounded-md border border-slate-300 bg-white">
             <option value="">Semua Bank ({data.banks.length})</option>
             {data.banks.map((b) => <option key={b} value={b}>{b}</option>)}
           </Select>
-          <Select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="col-span-2 lg:col-span-1 lg:w-56 px-2.5 py-2 rounded-md border border-slate-300 bg-white">
+          <Select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="col-span-2 lg:col-span-1 lg:w-48 px-3 py-2 rounded-md border border-slate-300 bg-white">
             <option value="">Semua Lokasi</option>
             {data.locations.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
           </Select>
         </div>
 
-        <div className="grid grid-cols-2 lg:flex items-center gap-2">
+        <div className="grid grid-cols-2 lg:flex items-center gap-2 shrink-0">
           <button
             onClick={() => {
               const sorted = [...filtered].sort((a, b) => a.bank.localeCompare(b.bank));
@@ -94,22 +94,22 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
               );
               showToast("Daftar transfer kasbon per bank diunduh.");
             }}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5" /> Export Bank
+            <Download className="w-4 h-4" /> Export Bank
           </button>
           <button
             disabled={locked}
             onClick={() => { setManualErr(null); setShowManual(true); }}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white font-medium disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-3.5 h-3.5" /> Catat Manual
+            <Plus className="w-4 h-4" /> Catat Manual
           </button>
         </div>
       </div>
 
-      {/* Cards (Mobile) */}
-      <div className="lg:hidden space-y-2.5 text-xs">
+      {/* Cards (< xl so 6-column table never overflows horizontally) */}
+      <div className="xl:hidden space-y-2.5 text-sm">
         {filtered.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-lg p-6 text-center text-slate-500">Tidak ada kasbon sesuai filter.</div>
         ) : (
@@ -117,42 +117,42 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
             const emp = data.employees.find((e) => e.id === l.karyawanId);
             const loc = data.locations.find((x) => x.id === emp?.lokasiId);
             return (
-              <div key={l.id} className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2">
+              <div key={l.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-sm text-slate-900">{emp?.nama || "-"}</div>
-                    <div className="text-slate-500 tabular">{l.kode} &bull; {fmtDateId(l.tanggal)}</div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[15px] text-slate-900 truncate">{emp?.nama || "-"}</div>
+                    <div className="text-xs text-slate-500 tabular mt-0.5">{l.kode} &bull; {fmtDateId(l.tanggal)}</div>
                   </div>
                   <StatusBadge status={l.status} />
                 </div>
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                  <div>
+                <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100 text-[13px]">
+                  <div className="min-w-0">
                     <div className="font-medium text-slate-800">{l.bank} &bull; <span className="tabular">{l.noRek}</span></div>
-                    <div className="text-slate-500">{loc?.nama}</div>
+                    <div className="text-xs text-slate-500 truncate">{loc?.nama}</div>
                   </div>
-                  <div className="text-right">
-                    <div className="text-sm font-bold tabular text-slate-900">{fmtRp(l.nominal)}</div>
+                  <div className="text-right shrink-0">
+                    <div className="text-[15px] font-bold tabular text-slate-900">{fmtRp(l.nominal)}</div>
                     {l.buktiTransfer && (
-                      <button onClick={() => setViewProof(l)} className="underline text-xs text-slate-500 cursor-pointer">Bukti TF</button>
+                      <button onClick={() => setViewProof(l)} className="underline text-xs text-slate-500 hover:text-brand cursor-pointer">Bukti TF</button>
                     )}
                   </div>
                 </div>
-                {l.alasanTolak && <div className="text-red-700">Alasan: {l.alasanTolak}</div>}
-                <div className="flex flex-wrap gap-1.5 pt-1">
+                {l.alasanTolak && <div className="text-[13px] text-red-700">Alasan: {l.alasanTolak}</div>}
+                <div className="flex flex-wrap gap-2 pt-1 text-[13px]">
                   {l.status === "Menunggu" && !locked && (
                     <>
-                      <button onClick={() => processLoan(l.id)} className="flex-1 py-1.5 rounded-md bg-brand text-white font-medium cursor-pointer">Proses</button>
-                      <button onClick={() => setRejectLoanObj(l)} className="px-3 py-1.5 rounded-md border border-red-200 text-red-700 font-medium cursor-pointer">Tolak</button>
+                      <button onClick={() => processLoan(l.id)} className="flex-1 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer">Proses</button>
+                      <button onClick={() => setRejectLoanObj(l)} className="px-3.5 py-2 rounded-md border border-red-200 text-red-700 font-medium hover:bg-red-50 cursor-pointer">Tolak</button>
                     </>
                   )}
                   {l.status === "Diproses" && !locked && (
                     <>
-                      <button onClick={() => { setProofFileName(""); setDisburseLoanObj(l); }} className="flex-1 py-1.5 rounded-md bg-brand text-white font-medium cursor-pointer">Cairkan &amp; Potong</button>
-                      <button onClick={() => setRejectLoanObj(l)} className="px-3 py-1.5 rounded-md border border-red-200 text-red-700 font-medium cursor-pointer">Tolak</button>
+                      <button onClick={() => { setProofFileName(""); setDisburseLoanObj(l); }} className="flex-1 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer">Cairkan &amp; Potong</button>
+                      <button onClick={() => setRejectLoanObj(l)} className="px-3.5 py-2 rounded-md border border-red-200 text-red-700 font-medium hover:bg-red-50 cursor-pointer">Tolak</button>
                     </>
                   )}
                   {["Diproses", "Dicairkan", "Ditolak"].includes(l.status) && (
-                    <button onClick={() => setWaLoan(l)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 font-medium cursor-pointer">
+                    <button onClick={() => setWaLoan(l)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer">
                       <MessageSquare className="w-3.5 h-3.5" /> WA
                     </button>
                   )}
@@ -163,17 +163,17 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
         )}
       </div>
 
-      {/* Desktop Table */}
-      <div className="hidden lg:block bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <table className="w-full text-xs border-collapse">
+      {/* Desktop Table (>= xl, zero horizontal scroll) */}
+      <div className="hidden xl:block bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <table className="w-full text-[13px] border-collapse">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 text-left">
-              <th scope="col" className="py-2.5 px-3.5 font-semibold">Kode &amp; Tanggal</th>
-              <th scope="col" className="py-2.5 px-3.5 font-semibold">Karyawan &amp; Lokasi</th>
-              <th scope="col" className="py-2.5 px-3.5 font-semibold">Rekening Tujuan</th>
-              <th scope="col" className="py-2.5 px-3.5 font-semibold text-right">Nominal</th>
-              <th scope="col" className="py-2.5 px-3.5 font-semibold">Status</th>
-              <th scope="col" className="py-2.5 px-3.5 font-semibold text-right">Aksi</th>
+            <tr className="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500 text-left">
+              <th scope="col" className="py-3 px-2.5 2xl:px-3.5 font-semibold">Kode &amp; Tanggal</th>
+              <th scope="col" className="py-3 px-2.5 2xl:px-3.5 font-semibold">Karyawan &amp; Lokasi</th>
+              <th scope="col" className="py-3 px-2.5 2xl:px-3.5 font-semibold">Rekening Tujuan</th>
+              <th scope="col" className="py-3 px-2.5 2xl:px-3.5 font-semibold text-right">Nominal</th>
+              <th scope="col" className="py-3 px-2.5 2xl:px-3.5 font-semibold">Status</th>
+              <th scope="col" className="py-3 px-2.5 2xl:px-3.5 font-semibold text-right">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
@@ -182,32 +182,41 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
               const loc = data.locations.find((x) => x.id === emp?.lokasiId);
               return (
                 <tr key={l.id} className="hover:bg-slate-50">
-                  <td className="py-2.5 px-3.5"><div className="font-semibold tabular">{l.kode}</div><div className="text-slate-500 tabular">{fmtDateId(l.tanggal)}</div></td>
-                  <td className="py-2.5 px-3.5"><div className="font-semibold">{emp?.nama || "-"}</div><div className="text-slate-500">{loc?.nama}</div></td>
-                  <td className="py-2.5 px-3.5"><div className="font-medium">{l.bank}</div><div className="text-slate-500 tabular">{l.noRek}</div></td>
-                  <td className="py-2.5 px-3.5 text-right font-bold tabular">{fmtRp(l.nominal)}</td>
-                  <td className="py-2.5 px-3.5">
+                  <td className="py-3 px-2.5 2xl:px-3.5 whitespace-nowrap">
+                    <div className="font-semibold tabular text-slate-900">{l.kode}</div>
+                    <div className="text-xs text-slate-500 tabular">{fmtDateId(l.tanggal)}</div>
+                  </td>
+                  <td className="py-3 px-2.5 2xl:px-3.5">
+                    <div className="font-semibold text-slate-900">{emp?.nama || "-"}</div>
+                    <div className="text-xs text-slate-500">{loc?.nama}</div>
+                  </td>
+                  <td className="py-3 px-2.5 2xl:px-3.5 whitespace-nowrap">
+                    <div className="font-medium text-slate-900">{l.bank}</div>
+                    <div className="text-xs text-slate-500 tabular">{l.noRek}</div>
+                  </td>
+                  <td className="py-3 px-2.5 2xl:px-3.5 text-right font-bold tabular whitespace-nowrap text-slate-900">{fmtRp(l.nominal)}</td>
+                  <td className="py-3 px-2.5 2xl:px-3.5 whitespace-nowrap">
                     <StatusBadge status={l.status} />
                     {l.buktiTransfer && (
-                      <div><button onClick={() => setViewProof(l)} className="underline text-xs text-slate-500 mt-0.5 cursor-pointer">Bukti TF</button></div>
+                      <div><button onClick={() => setViewProof(l)} className="underline text-xs text-slate-500 hover:text-brand mt-0.5 cursor-pointer">Bukti TF</button></div>
                     )}
                   </td>
-                  <td className="py-2.5 px-3.5 text-right space-x-1.5 whitespace-nowrap">
+                  <td className="py-3 px-2.5 2xl:px-3.5 text-right space-x-1.5 whitespace-nowrap">
                     {l.status === "Menunggu" && !locked && (
                       <>
-                        <button onClick={() => processLoan(l.id)} className="px-2.5 py-1 rounded bg-brand text-white font-medium cursor-pointer">Proses</button>
-                        <button onClick={() => setRejectLoanObj(l)} className="px-2.5 py-1 rounded border border-red-200 text-red-700 cursor-pointer">Tolak</button>
+                        <button onClick={() => processLoan(l.id)} className="px-2.5 py-1 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer">Proses</button>
+                        <button onClick={() => setRejectLoanObj(l)} className="px-2.5 py-1 rounded-md border border-red-200 text-xs text-red-700 font-medium hover:bg-red-50 cursor-pointer">Tolak</button>
                       </>
                     )}
                     {l.status === "Diproses" && !locked && (
                       <>
-                        <button onClick={() => { setProofFileName(""); setDisburseLoanObj(l); }} className="px-2.5 py-1 rounded bg-brand text-white font-medium cursor-pointer">Cairkan</button>
-                        <button onClick={() => setRejectLoanObj(l)} className="px-2.5 py-1 rounded border border-red-200 text-red-700 cursor-pointer">Tolak</button>
+                        <button onClick={() => { setProofFileName(""); setDisburseLoanObj(l); }} className="px-2.5 py-1 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer">Cairkan</button>
+                        <button onClick={() => setRejectLoanObj(l)} className="px-2.5 py-1 rounded-md border border-red-200 text-xs text-red-700 font-medium hover:bg-red-50 cursor-pointer">Tolak</button>
                       </>
                     )}
                     {["Diproses", "Dicairkan", "Ditolak"].includes(l.status) && (
-                      <button onClick={() => setWaLoan(l)} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer">
-                        <MessageSquare className="w-3 h-3" /> WA
+                      <button onClick={() => setWaLoan(l)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium hover:bg-slate-100 cursor-pointer">
+                        <MessageSquare className="w-3.5 h-3.5" /> WA
                       </button>
                     )}
                   </td>
@@ -229,25 +238,25 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
               disburseLoan(disburseLoanObj.id, proofFileName);
               setDisburseLoanObj(null);
             }}
-            className="bg-white border border-slate-200 rounded-lg w-full max-w-sm p-4 space-y-3 text-xs"
+            className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-sm">Cairkan {disburseLoanObj.kode}</h3>
-              <button type="button" onClick={() => setDisburseLoanObj(null)} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
+              <h3 className="font-semibold text-base text-slate-900">Cairkan {disburseLoanObj.kode}</h3>
+              <button type="button" onClick={() => setDisburseLoanObj(null)} aria-label="Tutup" className="p-2 -m-1 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
             </div>
-            <div className="p-3 rounded bg-slate-50 border border-slate-200 space-y-1">
-              <div className="flex justify-between"><span className="text-slate-500">Penerima</span><strong>{data.employees.find((e) => e.id === disburseLoanObj.karyawanId)?.nama}</strong></div>
-              <div className="flex justify-between"><span className="text-slate-500">Rekening</span><span className="tabular">{disburseLoanObj.bank} &bull; {disburseLoanObj.noRek}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Transfer</span><strong className="tabular text-sm">{fmtRp(disburseLoanObj.diterima)}</strong></div>
+            <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 space-y-1.5 text-[13px]">
+              <div className="flex justify-between gap-2"><span className="text-slate-500">Penerima</span><strong className="text-slate-900 text-right">{data.employees.find((e) => e.id === disburseLoanObj.karyawanId)?.nama}</strong></div>
+              <div className="flex justify-between gap-2"><span className="text-slate-500">Rekening</span><span className="tabular text-slate-800">{disburseLoanObj.bank} &bull; {disburseLoanObj.noRek}</span></div>
+              <div className="flex justify-between gap-2 pt-1 border-t border-slate-200/70"><span className="text-slate-500">Transfer</span><strong className="tabular text-base text-slate-900">{fmtRp(disburseLoanObj.diterima)}</strong></div>
             </div>
             <div>
-              <label className="block font-medium mb-1">Unggah Bukti Transfer (Opsional di Demo)</label>
-              <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setProofFileName(e.target.files?.[0]?.name || "")} className="w-full px-2 py-1.5 rounded border border-slate-300" />
+              <label className="block text-[13px] font-medium text-slate-700 mb-1.5">Unggah Bukti Transfer (Opsional di Demo)</label>
+              <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setProofFileName(e.target.files?.[0]?.name || "")} className="w-full px-2.5 py-2 rounded-md border border-slate-300 text-[13px]" />
             </div>
-            <div className="text-slate-500">Auto-sync: otomatis menambahkan potongan <strong>Kasbon Koperasi</strong> di payroll Desember 2026.</div>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setDisburseLoanObj(null)} className="px-3 py-1.5 rounded border border-slate-200 cursor-pointer">Batal</button>
-              <button type="submit" className="px-4 py-1.5 rounded bg-brand text-white font-medium cursor-pointer">Konfirmasi Cairkan</button>
+            <div className="text-xs text-slate-500 leading-relaxed">Auto-sync: otomatis menambahkan potongan <strong className="text-slate-700">Kasbon Koperasi</strong> di payroll Desember 2026.</div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setDisburseLoanObj(null)} className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer">Konfirmasi Cairkan</button>
             </div>
           </form>
         </div>
@@ -264,13 +273,13 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
               setRejectReason("");
               setRejectLoanObj(null);
             }}
-            className="bg-white border border-slate-200 rounded-lg w-full max-w-sm p-4 space-y-3 text-xs"
+            className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm"
           >
-            <div className="font-semibold text-sm">Tolak {rejectLoanObj.kode}</div>
-            <textarea required rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Alasan penolakan..." className="w-full p-2.5 rounded border border-slate-300" />
+            <div className="font-semibold text-base text-slate-900">Tolak {rejectLoanObj.kode}</div>
+            <textarea required rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Alasan penolakan..." className="w-full p-3 rounded-md border border-slate-300" />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setRejectLoanObj(null)} className="px-3 py-1.5 rounded border border-slate-200 cursor-pointer">Batal</button>
-              <button type="submit" className="px-3 py-1.5 rounded bg-red-600 text-white font-medium cursor-pointer">Tolak</button>
+              <button type="button" onClick={() => setRejectLoanObj(null)} className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-md bg-red-600 text-white text-[13px] font-semibold hover:bg-red-700 cursor-pointer">Tolak</button>
             </div>
           </form>
         </div>
@@ -286,22 +295,22 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
               if (!res.ok) setManualErr(res.error || "Gagal");
               else { setManualNote(""); setShowManual(false); }
             }}
-            className="bg-white border border-slate-200 rounded-lg w-full max-w-sm p-4 space-y-3 text-xs"
+            className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-sm">Catat Kasbon Manual</h3>
-              <button type="button" onClick={() => setShowManual(false)} aria-label="Tutup" className="p-2.5 -m-1 rounded border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
+              <h3 className="font-semibold text-base text-slate-900">Catat Kasbon Manual</h3>
+              <button type="button" onClick={() => setShowManual(false)} aria-label="Tutup" className="p-2 -m-1 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
             </div>
-            {manualErr && <div className="p-2 rounded bg-red-50 border border-red-200 text-red-700">{manualErr}</div>}
+            {manualErr && <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px]">{manualErr}</div>}
             <div>
-              <label className="block font-medium mb-1">Karyawan</label>
-              <Select value={manualEmpId} onChange={(e) => setManualEmpId(e.target.value)} className="w-full px-2.5 py-2 rounded border border-slate-300 bg-white">
+              <label className="block text-[13px] font-medium text-slate-700 mb-1">Karyawan</label>
+              <Select value={manualEmpId} onChange={(e) => setManualEmpId(e.target.value)} className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
                 {data.employees.filter((e) => e.status === "Aktif").map((e) => <option key={e.id} value={e.id}>{e.nama}</option>)}
               </Select>
-              <div className="text-slate-500 tabular mt-1">Gaji berjalan: {fmtRp(manualSum.gajiKotor)} &bull; Sisa limit: <strong>{fmtRp(manualSum.sisaLimit)}</strong></div>
+              <div className="text-xs text-slate-500 tabular mt-1.5">Gaji berjalan: {fmtRp(manualSum.gajiKotor)} &bull; Sisa limit: <strong className="text-slate-900">{fmtRp(manualSum.sisaLimit)}</strong></div>
             </div>
             <div>
-              <label className="block font-medium mb-1">Nominal Pinjaman*</label>
+              <label className="block text-[13px] font-medium text-slate-700 mb-1">Nominal Pinjaman*</label>
               <NumericInput
                 value={manualNom ? String(manualNom) : ""}
                 onValueChange={(digits) => setManualNom(digits ? Number(digits) : 0)}
@@ -310,16 +319,16 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                 prefix="Rp"
                 required
                 placeholder="200.000"
-                className="w-full px-2.5 py-2 rounded border border-slate-300"
+                className="w-full px-3 py-2 rounded-md border border-slate-300"
               />
             </div>
             <div>
-              <label className="block font-medium mb-1">Catatan</label>
-              <input type="text" required value={manualNote} onChange={(e) => setManualNote(e.target.value)} placeholder="Alasan input manual..." className="w-full px-2.5 py-2 rounded border border-slate-300" />
+              <label className="block text-[13px] font-medium text-slate-700 mb-1">Catatan</label>
+              <input type="text" required value={manualNote} onChange={(e) => setManualNote(e.target.value)} placeholder="Alasan input manual..." className="w-full px-3 py-2 rounded-md border border-slate-300" />
             </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setShowManual(false)} className="px-3 py-1.5 rounded border border-slate-200 cursor-pointer">Batal</button>
-              <button type="submit" className="px-4 py-1.5 rounded bg-brand text-white font-medium cursor-pointer">Simpan</button>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setShowManual(false)} className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">Batal</button>
+              <button type="submit" className="px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer">Simpan</button>
             </div>
           </form>
         </div>

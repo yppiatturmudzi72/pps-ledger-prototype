@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Camera,
-  MapPin,
   Crosshair,
   RefreshCw,
   CheckCircle2,
@@ -16,10 +15,9 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { TODAY_DATE, calcUpah, fmtDateId, fmtRp, haversineMeters } from "@/lib/seed";
+import { TODAY_DATE, calcAutoShiftDuration, calcUpah, fmtDateId, fmtRp, haversineMeters } from "@/lib/seed";
 import type { AttendanceRecord, Employee, LocationItem } from "@/lib/types";
 import { StatusBadge } from "./ui";
-import Select from "./Select";
 
 interface GpsFix {
   lat: number;
@@ -47,9 +45,9 @@ function drawWatermark(
 ) {
   const barH = Math.max(76, Math.round(h * 0.22));
   const grad = ctx.createLinearGradient(0, h - barH - 24, 0, h);
-  grad.addColorStop(0, "rgba(15, 23, 42, 0)");
-  grad.addColorStop(0.28, "rgba(15, 23, 42, 0.78)");
-  grad.addColorStop(1, "rgba(15, 23, 42, 0.94)");
+  grad.addColorStop(0, "rgba(15, 45, 82, 0)");
+  grad.addColorStop(0.28, "rgba(15, 45, 82, 0.78)");
+  grad.addColorStop(1, "rgba(15, 45, 82, 0.94)");
   ctx.fillStyle = grad;
   ctx.fillRect(0, h - barH - 24, w, barH + 24);
 
@@ -102,7 +100,6 @@ export function EmployeePhotoAttendance({
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
-  const [durasiJamOut, setDurasiJamOut] = useState<string>("12");
   const [catatan, setCatatan] = useState("");
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [reopenMode, setReopenMode] = useState<"in" | "out" | null>(null);
@@ -110,6 +107,7 @@ export function EmployeePhotoAttendance({
   // Pisahkan ref <video> antara HP (layar penuh) & Laptop/Tablet (inline) agar tidak pernah saling menimpa
   const mobileVideoRef = useRef<HTMLVideoElement | null>(null);
   const desktopVideoRef = useRef<HTMLVideoElement | null>(null);
+  const rawPhotoRef = useRef<HTMLCanvasElement | null>(null);
   const activeTargetRef = useRef<"mobile" | "desktop">("desktop");
   const streamRef = useRef<MediaStream | null>(null);
   const lastTriggerRef = useRef<number>(mobileCameraTrigger);
@@ -118,6 +116,12 @@ export function EmployeePhotoAttendance({
   const hasPhotoOut = Boolean(todayRec?.photoOut);
   const baseStage: "in" | "out" | "done" = !hasPhotoIn ? "in" : !hasPhotoOut ? "out" : "done";
   const attendanceStage: "in" | "out" | "done" = reopenMode ?? baseStage;
+
+  // Hitung durasi shift otomatis dari jam pertama masuk sampai waktu saat ini (tanpa dropdown manual)
+  const firstInTime =
+    todayRec?.jamMasuk && todayRec.jamMasuk !== "-" ? todayRec.jamMasuk : loc.jamMasuk;
+  const autoShift = calcAutoShiftDuration(firstInTime, now);
+  const autoUpahEstimasi = calcUpah(data.locations, loc.id, String(autoShift.payableHours));
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -228,13 +232,13 @@ export function EmployeePhotoAttendance({
       setCameraError(null);
       setSubmitErr(null);
       setPhotoDataUrl(null);
+      rawPhotoRef.current = null;
       stopCamera();
 
       if (target === "mobile") {
         setMobileCamOpen(true);
       }
 
-      // Jalankan deteksi GPS otomatis di latar belakang bila belum ada koordinat
       if (!gps) {
         detectRealGps();
       }
@@ -322,6 +326,7 @@ export function EmployeePhotoAttendance({
   const closeMobileCamera = () => {
     stopCamera();
     setPhotoDataUrl(null);
+    rawPhotoRef.current = null;
     setCameraError(null);
     setSubmitErr(null);
     setMobileCamOpen(false);
@@ -343,26 +348,47 @@ export function EmployeePhotoAttendance({
       return;
     }
 
-    const canvas = document.createElement("canvas");
+    const rawCanvas = document.createElement("canvas");
     const targetW = 560;
     const targetH = Math.max(320, Math.round((vh / vw) * targetW));
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    rawCanvas.width = targetW;
+    rawCanvas.height = targetH;
+    const rawCtx = rawCanvas.getContext("2d");
+    if (!rawCtx) return;
 
-    // Cermin horizontal karena selalu kamera selfie depan
-    ctx.translate(targetW, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(video, 0, 0, targetW, targetH);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    rawCtx.translate(targetW, 0);
+    rawCtx.scale(-1, 1);
+    rawCtx.drawImage(video, 0, 0, targetW, targetH);
+    rawCtx.setTransform(1, 0, 0, 1, 0, 0);
+    rawPhotoRef.current = rawCanvas;
+
+    const stamped = document.createElement("canvas");
+    stamped.width = targetW;
+    stamped.height = targetH;
+    const ctx = stamped.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(rawCanvas, 0, 0);
     drawWatermark(ctx, targetW, targetH, emp.nama, loc.nama, gps);
 
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.74);
-    setPhotoDataUrl(dataUrl);
+    setPhotoDataUrl(stamped.toDataURL("image/jpeg", 0.74));
     stopCamera();
     showToast("Foto selfie kehadiran berhasil diambil.");
   };
+
+  // Perbarui stempel GPS pada pratinjau selfie bila koordinat baru terdeteksi setelah jepret
+  useEffect(() => {
+    const raw = rawPhotoRef.current;
+    if (!raw || !photoDataUrl || !gps) return;
+    const stamped = document.createElement("canvas");
+    stamped.width = raw.width;
+    stamped.height = raw.height;
+    const ctx = stamped.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(raw, 0, 0);
+    drawWatermark(ctx, raw.width, raw.height, emp.nama, loc.nama, gps);
+    setPhotoDataUrl(stamped.toDataURL("image/jpeg", 0.74));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gps]);
 
   const isInsideRadius = gps !== null && gps.distanceMeters <= locRadius;
   const canSubmit = !locked && isInsideRadius && !!photoDataUrl && attendanceStage !== "done";
@@ -378,7 +404,6 @@ export function EmployeePhotoAttendance({
       lng: gps.lng,
       distanceMeters: gps.distanceMeters,
       isSimulatedGps: gps.isSimulated,
-      durasiJamOut: attendanceStage === "out" ? Number(durasiJamOut) : undefined,
       catatan,
     });
     if (!res.ok) {
@@ -386,21 +411,12 @@ export function EmployeePhotoAttendance({
       return;
     }
     setPhotoDataUrl(null);
+    rawPhotoRef.current = null;
     setCatatan("");
     setReopenMode(null);
     setMobileCamOpen(false);
     stopCamera();
   };
-
-  const radarDotOffset = (() => {
-    if (!gps) return { x: 60, y: 60 };
-    const ratio = Math.min(1.45, gps.distanceMeters / Math.max(1, locRadius));
-    const r = ratio * 34;
-    return {
-      x: 60 + Math.round(r * 0.78),
-      y: 60 - Math.round(r * 0.62),
-    };
-  })();
 
   const openMobileForStage = (overrideStage?: "in" | "out") => {
     if (locked) return;
@@ -411,18 +427,18 @@ export function EmployeePhotoAttendance({
   return (
     <div className="space-y-4">
       {/* KARTU UTAMA HARI INI + KOTAK ABSEN MASUK & ABSEN PULANG */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3.5 border-b border-slate-100">
           <div className="min-w-0">
             <div className="text-xs text-slate-500 tabular">
               {fmtDateId(TODAY_DATE)} &middot; Shift {loc.jamMasuk}–{loc.jamPulang} WIB
             </div>
-            <h2 className="text-base font-bold text-slate-900 truncate mt-0.5">{loc.nama}</h2>
-            <p className="text-xs text-slate-500 truncate">{loc.alamat}</p>
+            <h2 className="text-lg font-bold tracking-tight text-slate-900 truncate mt-0.5">{loc.nama}</h2>
+            <p className="text-[13px] text-slate-500 truncate">{loc.alamat}</p>
           </div>
-          <div className="flex items-center justify-between sm:flex-col sm:items-end gap-1 shrink-0">
-            <div className="text-xl font-bold tabular text-brand tracking-tight">{formatLiveClock(now)} WIB</div>
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between sm:flex-col sm:items-end gap-1.5 shrink-0">
+            <div className="text-xl sm:text-2xl font-bold tabular text-brand tracking-tight">{formatLiveClock(now)} WIB</div>
+            <div className="flex items-center gap-2.5">
               <StatusBadge
                 status={
                   attendanceStage === "in"
@@ -435,52 +451,48 @@ export function EmployeePhotoAttendance({
               <button
                 type="button"
                 onClick={onGoDashboard}
-                className="text-xs font-medium text-brand hover:underline inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+                className="text-[13px] font-medium text-brand hover:underline inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
               >
-                Dashboard <ChevronRight className="w-3.5 h-3.5" />
+                Dashboard <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </div>
         </div>
 
         {/* KOTAK KETERANGAN ABSEN MASUK & ABSEN PULANG */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
           {/* Kotak Absen Masuk */}
           <div
-            className={`p-3.5 rounded-lg border flex items-center justify-between gap-3 ${
-              hasPhotoIn
-                ? "bg-teal-50/50 border-teal-200"
-                : "bg-slate-50 border-slate-200"
+            className={`p-4 rounded-lg border flex items-center justify-between gap-3 ${
+              hasPhotoIn ? "bg-teal-50/50 border-teal-200" : "bg-slate-50 border-slate-200"
             }`}
           >
             <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-1.5">
-                <span className="font-semibold text-slate-700">Absen Masuk</span>
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-sm text-slate-800">Absen Masuk</span>
                 {hasPhotoIn ? (
-                  <span className="text-[11px] font-semibold text-teal-700 inline-flex items-center gap-0.5">
+                  <span className="text-xs font-semibold text-teal-700 inline-flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5" /> Tercatat
                   </span>
                 ) : (
-                  <span className="text-[11px] text-slate-400">Belum masuk</span>
+                  <span className="text-xs text-slate-400">Belum masuk</span>
                 )}
               </div>
-              <div className="text-base font-bold tabular text-slate-900">
+              <div className="text-lg font-bold tabular text-slate-900">
                 {hasPhotoIn && todayRec?.jamMasuk && todayRec.jamMasuk !== "-"
                   ? `${todayRec.jamMasuk} WIB`
                   : "--:-- WIB"}
               </div>
               {hasPhotoIn && todayRec ? (
-                <div className="text-[11px] text-slate-600 tabular space-y-0.5">
+                <div className="text-xs text-slate-600 tabular space-y-0.5">
                   <div>
                     Lokasi: <strong className="text-slate-800">{loc.nama}</strong>
                     {todayRec.distanceIn !== undefined ? ` (${todayRec.distanceIn} m)` : ""}
                   </div>
-                  {todayRec.catatan && (
-                    <div className="text-slate-500 truncate">{todayRec.catatan}</div>
-                  )}
+                  {todayRec.catatan && <div className="text-slate-500 truncate">{todayRec.catatan}</div>}
                 </div>
               ) : (
-                <div className="text-[11px] text-slate-500">
+                <div className="text-xs text-slate-500">
                   Ambil foto selfie untuk mencatat kehadiran masuk.
                 </div>
               )}
@@ -489,7 +501,7 @@ export function EmployeePhotoAttendance({
               <button
                 type="button"
                 onClick={() => onOpenPhoto(todayRec)}
-                className="w-14 h-14 rounded-md overflow-hidden border border-teal-300 shrink-0 cursor-pointer hover:opacity-90 bg-slate-900"
+                className="w-16 h-16 rounded-md overflow-hidden border border-teal-300 shrink-0 cursor-pointer hover:opacity-90 bg-slate-100"
                 title="Lihat foto selfie masuk"
               >
                 <img src={todayRec.photoIn} alt="Foto Selfie Masuk" className="w-full h-full object-cover" />
@@ -499,50 +511,49 @@ export function EmployeePhotoAttendance({
 
           {/* Kotak Absen Pulang */}
           <div
-            className={`p-3.5 rounded-lg border flex items-center justify-between gap-3 ${
-              hasPhotoOut
-                ? "bg-teal-50/50 border-teal-200"
-                : "bg-slate-50 border-slate-200"
+            className={`p-4 rounded-lg border flex items-center justify-between gap-3 ${
+              hasPhotoOut ? "bg-teal-50/50 border-teal-200" : "bg-slate-50 border-slate-200"
             }`}
           >
             <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-1.5">
-                <span className="font-semibold text-slate-700">Absen Pulang</span>
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-sm text-slate-800">Absen Pulang</span>
                 {hasPhotoOut ? (
-                  <span className="text-[11px] font-semibold text-teal-700 inline-flex items-center gap-0.5">
+                  <span className="text-xs font-semibold text-teal-700 inline-flex items-center gap-1">
                     <CheckCircle2 className="w-3.5 h-3.5" /> Selesai
                   </span>
                 ) : (
-                  <span className="text-[11px] text-slate-400">Belum pulang</span>
+                  <span className="text-xs text-slate-400">Belum pulang</span>
                 )}
               </div>
-              <div className="text-base font-bold tabular text-slate-900">
+              <div className="text-lg font-bold tabular text-slate-900">
                 {hasPhotoOut && todayRec?.jamPulang && todayRec.jamPulang !== "-"
                   ? `${todayRec.jamPulang} WIB`
                   : "--:-- WIB"}
               </div>
               {hasPhotoOut && todayRec ? (
-                <div className="text-[11px] text-slate-600 tabular space-y-0.5">
+                <div className="text-xs text-slate-600 tabular space-y-0.5">
                   <div className="font-semibold text-brand">
                     {todayRec.durasiJam} Jam &bull; {fmtRp(todayRec.nominalUpah)}
                   </div>
+                  <div>Jarak GPS: {todayRec.distanceOut ?? todayRec.distanceIn ?? 0} m dari pabrik</div>
+                </div>
+              ) : hasPhotoIn ? (
+                <div className="text-xs text-slate-600 tabular space-y-0.5">
                   <div>
-                    Jarak GPS: {todayRec.distanceOut ?? todayRec.distanceIn ?? 0} m dari pabrik
+                    Durasi berjalan: <strong className="text-brand">{autoShift.elapsedLabel}</strong>
                   </div>
+                  <div className="text-slate-500">Dihitung otomatis dari masuk ({firstInTime} WIB)</div>
                 </div>
               ) : (
-                <div className="text-[11px] text-slate-500">
-                  {hasPhotoIn
-                    ? "Siap ambil foto selfie saat selesai shift."
-                    : "Tersedia setelah Absen Masuk tercatat."}
-                </div>
+                <div className="text-xs text-slate-500">Tersedia setelah Absen Masuk tercatat.</div>
               )}
             </div>
             {todayRec?.photoOut && (
               <button
                 type="button"
                 onClick={() => onOpenPhoto(todayRec)}
-                className="w-14 h-14 rounded-md overflow-hidden border border-teal-300 shrink-0 cursor-pointer hover:opacity-90 bg-slate-900"
+                className="w-16 h-16 rounded-md overflow-hidden border border-teal-300 shrink-0 cursor-pointer hover:opacity-90 bg-slate-100"
                 title="Lihat foto selfie pulang"
               >
                 <img src={todayRec.photoOut} alt="Foto Selfie Pulang" className="w-full h-full object-cover" />
@@ -551,7 +562,7 @@ export function EmployeePhotoAttendance({
           </div>
         </div>
 
-        {/* KHUSUS HP (< md): TOMBOL LANGSUNG BUKA KAMERA SELFIE LAYAR PENUH (TANPA KOTAK VERIFIKASI & KOTAK KAMERA) */}
+        {/* KHUSUS HP (< md): TOMBOL LANGSUNG BUKA KAMERA SELFIE LAYAR PENUH (TEMA BERSIH) */}
         <div className="md:hidden pt-1 space-y-2">
           {!locked && attendanceStage !== "done" && (
             <button
@@ -565,7 +576,7 @@ export function EmployeePhotoAttendance({
           )}
 
           {attendanceStage === "done" && todayRec && (
-            <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="grid grid-cols-2 gap-2.5 text-sm">
               <button
                 type="button"
                 onClick={() => onOpenPhoto(todayRec)}
@@ -588,7 +599,7 @@ export function EmployeePhotoAttendance({
       </div>
 
       {locked && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+        <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center gap-2">
           <Lock className="w-4 h-4 shrink-0" />
           Periode Desember 2026 sudah dikunci oleh Admin. Input absen selfie dinonaktifkan sementara.
         </div>
@@ -596,21 +607,21 @@ export function EmployeePhotoAttendance({
 
       {/* BANNER SELESAI KHUSUS LAPTOP / TABLET (>= md) */}
       {attendanceStage === "done" && todayRec && (
-        <div className="hidden md:block bg-white border border-slate-200 rounded-lg p-5 text-center space-y-3 text-xs">
-          <div className="w-11 h-11 rounded-full bg-teal-50 border border-teal-200 text-teal-700 mx-auto flex items-center justify-center">
+        <div className="hidden md:block bg-white border border-slate-200 rounded-lg p-6 text-center space-y-3.5 text-sm">
+          <div className="w-12 h-12 rounded-full bg-teal-50 border border-teal-200 text-teal-700 mx-auto flex items-center justify-center">
             <CheckCircle2 className="w-6 h-6" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-slate-900">Absensi Hari Ini Lengkap</h3>
-            <p className="text-slate-500 max-w-md mx-auto">
+            <h3 className="text-base font-bold text-slate-900">Absensi Hari Ini Lengkap</h3>
+            <p className="text-[13px] text-slate-500 max-w-md mx-auto">
               Kehadiran Anda di <strong>{loc.nama}</strong> ({todayRec.jamMasuk}–{todayRec.jamPulang} WIB, {todayRec.durasiJam} jam) sudah tercatat dengan estimasi upah <strong className="tabular text-slate-900">{fmtRp(todayRec.nominalUpah)}</strong>.
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => onOpenPhoto(todayRec)}
-              className="px-3.5 py-2 rounded-md border border-slate-300 font-medium text-slate-800 hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 rounded-md border border-slate-300 text-[13px] font-medium text-slate-800 hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ImageIcon className="w-4 h-4" /> Lihat Bukti Foto &amp; GPS
             </button>
@@ -618,7 +629,7 @@ export function EmployeePhotoAttendance({
               <button
                 type="button"
                 onClick={() => setReopenMode("out")}
-                className="px-3.5 py-2 rounded-md border border-brand text-brand font-semibold hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 rounded-md border border-brand text-brand text-[13px] font-semibold hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Camera className="w-4 h-4" /> Buka Kamera / Selfie Ulang
               </button>
@@ -626,7 +637,7 @@ export function EmployeePhotoAttendance({
             <button
               type="button"
               onClick={onGoDashboard}
-              className="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer"
+              className="px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
             >
               Buka Dashboard Interaktif
             </button>
@@ -634,429 +645,202 @@ export function EmployeePhotoAttendance({
         </div>
       )}
 
-      {/* PANEL LAPTOP & TABLET (>= md) — PERTAHANKAN VERIFIKASI LOKASI PABRIK & KOTAK KAMERA (KHUSUS SELFIE SAJA) */}
-      <div className={attendanceStage === "done" ? "hidden" : "hidden md:grid md:grid-cols-2 gap-4"}>
-        {/* LANGKAH 1: VERIFIKASI LOKASI PABRIK */}
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3.5 text-xs flex flex-col justify-between">
-          <div className="space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="font-semibold text-sm text-slate-900">1. Verifikasi Lokasi Pabrik</h3>
-                <p className="text-slate-500 mt-0.5">
-                  Batas radius dari titik <strong>{loc.nama}</strong>:{" "}
-                  <span className="tabular font-semibold text-slate-800">{locRadius} m</span>
-                </p>
-              </div>
+      {/* PANEL KAMERA SELFIE LAPTOP & TABLET (>= md) — TANPA KOTAK VERIFIKASI GPS TERPISAH, STATUS GPS MENYATU DI LAYAR KAMERA */}
+      <div className={attendanceStage === "done" ? "hidden" : "hidden md:block"}>
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4 text-sm">
+          {/* Header Kamera + Status GPS Ringkas */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div>
+              <h3 className="font-semibold text-base text-slate-900 tracking-tight">
+                Selfie {attendanceStage === "in" ? "Absen Masuk" : "Absen Pulang"}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Wajib ambil foto selfie langsung dari kamera depan (tidak bisa dari galeri).
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium tabular ${
+                  gpsLoading
+                    ? "bg-amber-50 border-amber-200 text-amber-800"
+                    : gps && isInsideRadius
+                      ? "bg-teal-50 border-teal-200 text-teal-700"
+                      : gps
+                        ? "bg-red-50 border-red-200 text-red-700"
+                        : "bg-slate-50 border-slate-200 text-slate-600"
+                }`}
+              >
+                {gpsLoading ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Mencari GPS...
+                  </>
+                ) : gps && isInsideRadius ? (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Dalam radius ({gps.distanceMeters} m)
+                  </>
+                ) : gps ? (
+                  <>
+                    <AlertTriangle className="w-3.5 h-3.5" /> Luar radius ({gps.distanceMeters.toLocaleString("id-ID")} m / maks {locRadius} m)
+                  </>
+                ) : (
+                  <>GPS otomatis saat kamera dibuka</>
+                )}
+              </span>
               <button
                 type="button"
                 disabled={gpsLoading}
                 onClick={detectRealGps}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white font-medium hover:bg-brand-hover cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
-              >
-                <Crosshair className={`w-3.5 h-3.5 ${gpsLoading ? "animate-spin" : ""}`} />
-                {gpsLoading ? "Mencari..." : "Deteksi GPS"}
-              </button>
-            </div>
-
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-3.5">
-              <svg width="96" height="96" viewBox="0 0 120 120" className="shrink-0" aria-label="Visualisasi radius lokasi pabrik">
-                <circle cx="60" cy="60" r="54" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1" />
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="34"
-                  fill={gps ? (isInsideRadius ? "rgba(13,148,136,0.12)" : "rgba(220,38,38,0.10)") : "rgba(15,45,82,0.06)"}
-                  stroke={gps ? (isInsideRadius ? "#0D9488" : "#DC2626") : "#94A3B8"}
-                  strokeWidth="1.5"
-                  strokeDasharray="4 3"
-                />
-                <line x1="60" y1="8" x2="60" y2="112" stroke="#E2E8F0" strokeWidth="1" />
-                <line x1="8" y1="60" x2="112" y2="60" stroke="#E2E8F0" strokeWidth="1" />
-                <circle cx="60" cy="60" r="5" fill="#0F2D52" />
-                {gps && (
-                  <g>
-                    <line x1="60" y1="60" x2={radarDotOffset.x} y2={radarDotOffset.y} stroke={isInsideRadius ? "#0D9488" : "#DC2626"} strokeWidth="1.5" />
-                    <circle cx={radarDotOffset.x} cy={radarDotOffset.y} r="6" fill={isInsideRadius ? "#0D9488" : "#DC2626"} stroke="#FFFFFF" strokeWidth="2" />
-                  </g>
-                )}
-              </svg>
-
-              <div className="min-w-0 flex-1 space-y-1.5">
-                {!gps ? (
-                  <>
-                    <div className="font-semibold text-slate-900">Lokasi GPS Belum Terdeteksi</div>
-                    <p className="text-slate-500 leading-relaxed">
-                      Klik <strong>Deteksi GPS</strong> untuk mencocokkan posisi Anda dengan koordinat pabrik ({locLat.toFixed(4)}, {locLng.toFixed(4)}).
-                    </p>
-                  </>
-                ) : isInsideRadius ? (
-                  <>
-                    <div className="font-semibold text-teal-700 inline-flex items-center gap-1">
-                      <CheckCircle2 className="w-4 h-4 shrink-0" /> Di Dalam Area Pabrik
-                    </div>
-                    <div className="text-slate-700 tabular">
-                      Jarak ke pusat pabrik: <strong className="text-slate-900">{gps.distanceMeters} m</strong> (maks {locRadius} m)
-                    </div>
-                    <div className="text-[11px] text-slate-500 tabular">
-                      GPS Anda: {gps.lat.toFixed(5)}, {gps.lng.toFixed(5)}
-                      {gps.isSimulated ? " · Simulasi Uji" : ` · Akurasi ±${gps.accuracy}m`}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="font-semibold text-red-700 inline-flex items-center gap-1">
-                      <AlertTriangle className="w-4 h-4 shrink-0" /> Di Luar Radius Pabrik
-                    </div>
-                    <div className="text-red-700 tabular">
-                      Jarak Anda <strong>{gps.distanceMeters.toLocaleString("id-ID")} m</strong> dari {loc.nama} (batas {locRadius} m).
-                    </div>
-                    <div className="text-[11px] text-slate-500 tabular">
-                      Mendekat ke area pabrik agar tombol absen aktif.
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {gpsError && (
-              <div className="p-2.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 leading-relaxed">
-                {gpsError}
-              </div>
-            )}
-          </div>
-
-          <div className="pt-3 border-t border-slate-100 space-y-2">
-            <div className="flex items-center justify-between text-[11px] text-slate-500">
-              <span className="inline-flex items-center gap-1 font-medium text-slate-600">
-                <MapPin className="w-3.5 h-3.5" /> Uji Lokasi Pabrik (Simulasi Desktop)
-              </span>
-              <span className="tabular">{loc.kode}</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => simulateGps(true)}
-                className="py-2 px-2.5 rounded-md border border-slate-200 bg-white text-slate-700 font-medium hover:border-teal-600 hover:text-teal-700 cursor-pointer"
-              >
-                Simulasi Di Pabrik
-              </button>
-              <button
-                type="button"
-                onClick={() => simulateGps(false)}
-                className="py-2 px-2.5 rounded-md border border-slate-200 bg-white text-slate-700 font-medium hover:border-red-400 hover:text-red-700 cursor-pointer"
-              >
-                Simulasi Di Luar Radius
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* LANGKAH 2: KAMERA SELFIE (LAPTOP/TABLET — KHUSUS SELFIE LANGSUNG, TANPA GALERI) */}
-        <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3.5 text-xs flex flex-col justify-between">
-          <div className="space-y-3">
-            <div>
-              <h3 className="font-semibold text-sm text-slate-900">
-                2. Selfie {attendanceStage === "in" ? "Absen Masuk" : "Absen Pulang"}
-              </h3>
-              <p className="text-slate-500 mt-0.5">
-                Wajib ambil foto selfie langsung dari kamera depan (tidak bisa dari galeri).
-              </p>
-            </div>
-
-            <div className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-900 aspect-[4/3] flex items-center justify-center">
-              <video
-                ref={desktopVideoRef}
-                playsInline
-                muted
-                autoPlay
-                onLoadedMetadata={(e) => {
-                  setCameraReady(true);
-                  void e.currentTarget.play().catch(() => {});
-                }}
-                onCanPlay={() => setCameraReady(true)}
-                onPlaying={() => setCameraReady(true)}
-                className={`absolute inset-0 w-full h-full object-cover -scale-x-100 ${
-                  cameraActive && !mobileCamOpen && !photoDataUrl ? "opacity-100 z-10" : "opacity-0 pointer-events-none"
-                }`}
-              />
-
-              {photoDataUrl && !mobileCamOpen ? (
-                <img
-                  src={photoDataUrl}
-                  alt="Pratinjau foto selfie"
-                  className="relative z-20 w-full h-full object-cover"
-                />
-              ) : cameraActive && !mobileCamOpen ? (
-                <>
-                  {!cameraReady && (
-                    <div className="absolute inset-0 z-20 bg-slate-900/75 flex flex-col items-center justify-center gap-2 text-white text-xs">
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                      <span>Menyiapkan kamera selfie...</span>
-                    </div>
-                  )}
-                  <div className="absolute inset-x-0 bottom-0 z-20 p-2.5 bg-gradient-to-t from-black/80 via-black/40 to-transparent text-white flex items-center justify-between text-[11px]">
-                    <span className="truncate">{loc.nama}</span>
-                    <span className="tabular font-medium shrink-0">{formatLiveClock(now)} WIB</span>
-                  </div>
-                </>
-              ) : cameraLoading && !mobileCamOpen ? (
-                <div className="relative z-20 p-5 text-center space-y-2 text-white">
-                  <Loader2 className="w-6 h-6 animate-spin mx-auto" />
-                  <div className="text-xs font-medium">Meminta akses kamera selfie...</div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void startSelfieCamera("desktop")}
-                  className="relative z-20 w-full h-full p-5 text-center flex flex-col items-center justify-center space-y-2.5 text-slate-300 hover:bg-slate-800/60 transition cursor-pointer"
-                >
-                  <div className="w-12 h-12 rounded-full bg-white/15 flex items-center justify-center">
-                    <Camera className="w-6 h-6 text-white" />
-                  </div>
-                  <div className="text-white font-semibold text-xs">Klik untuk Buka Kamera Selfie</div>
-                  <p className="text-[11px] text-slate-300 max-w-xs">
-                    Foto otomatis dibubuhi stempel waktu &amp; titik koordinat pabrik.
-                  </p>
-                </button>
-              )}
-            </div>
-
-            {cameraError && !mobileCamOpen && (
-              <div className="p-2.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 leading-relaxed">
-                {cameraError}
-              </div>
-            )}
-
-            {/* Tombol Kontrol Kamera Selfie — HANYA SELFIE LANGSUNG */}
-            <div>
-              {!cameraActive && !photoDataUrl && (
-                <button
-                  type="button"
-                  disabled={cameraLoading}
-                  onClick={() => void startSelfieCamera("desktop")}
-                  className="w-full py-2.5 px-3 rounded-md bg-slate-900 text-white font-semibold hover:bg-slate-800 disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Camera className="w-4 h-4" /> {cameraLoading ? "Membuka Kamera..." : "Buka Kamera Selfie"}
-                </button>
-              )}
-
-              {cameraActive && !mobileCamOpen && (
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => captureSelfie("desktop")}
-                    className="flex-1 py-2.5 px-3 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Camera className="w-4 h-4" /> Jepret Selfie Sekarang
-                  </button>
-                  <button
-                    type="button"
-                    onClick={stopCamera}
-                    className="py-2.5 px-3 rounded-md border border-slate-300 text-slate-700 font-medium hover:bg-slate-50 cursor-pointer"
-                  >
-                    Batal
-                  </button>
-                </div>
-              )}
-
-              {photoDataUrl && !mobileCamOpen && (
-                <button
-                  type="button"
-                  onClick={() => void startSelfieCamera("desktop")}
-                  className="w-full py-2 px-3 rounded-md border border-slate-300 text-slate-700 font-medium hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" /> Ambil Selfie Ulang
-                </button>
-              )}
-            </div>
-
-            {attendanceStage === "out" && (
-              <div className="p-3 rounded-md bg-slate-50 border border-slate-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="font-medium text-slate-700 inline-flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" /> Total Durasi Shift Hari Ini
-                  </label>
-                  <span className="font-bold tabular text-brand">
-                    {fmtRp(calcUpah(data.locations, loc.id, durasiJamOut))}
-                  </span>
-                </div>
-                <Select
-                  value={durasiJamOut}
-                  onChange={(e) => setDurasiJamOut(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-md border border-slate-300 bg-white tabular"
-                >
-                  {["12", "11", "10", "9", "8", "7", "6"].map((h) => (
-                    <option key={h} value={h}>
-                      {h} Jam ({fmtRp(calcUpah(data.locations, loc.id, h))})
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            )}
-
-            <div>
-              <input
-                type="text"
-                value={catatan}
-                onChange={(e) => setCatatan(e.target.value)}
-                placeholder="Catatan kehadiran (opsional, misal: Shift Pagi Jalur B)..."
-                className="w-full px-3 py-2 rounded-md border border-slate-300"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-2 border-t border-slate-100">
-            {submitErr && !mobileCamOpen && (
-              <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700">
-                {submitErr}
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={!canSubmit}
-              onClick={handleSubmitAttendance}
-              className="w-full min-h-[46px] py-2.5 px-4 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition"
-            >
-              {attendanceStage === "in" ? "Kirim Absen Masuk" : "Kirim Absen Pulang"}
-            </button>
-
-            {!canSubmit && !locked && (
-              <p className="text-[11px] text-slate-500 text-center">
-                {!gps
-                  ? "Deteksi lokasi GPS pabrik terlebih dahulu (atau klik Simulasi Di Pabrik)."
-                  : !isInsideRadius
-                    ? `Absen terkunci: posisi Anda di luar radius ${locRadius} m dari ${loc.nama}.`
-                    : "Ambil foto selfie terlebih dahulu untuk mengaktifkan tombol kirim."}
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* OVERLAY KAMERA SELFIE LAYAR PENUH — KHUSUS HP (< md) */}
-      {mobileCamOpen && (
-        <div className="md:hidden fixed inset-0 z-50 bg-black flex flex-col text-white">
-          {/* Bilah Atas Transparan (Nama Pabrik, Jam, Status GPS Otomatis, Tombol Tutup) */}
-          <div className="relative z-30 flex items-center justify-between gap-2 px-4 pt-4 pb-3 bg-gradient-to-b from-black/85 via-black/50 to-transparent">
-            <div className="min-w-0">
-              <div className="text-xs font-bold truncate">
-                Selfie {attendanceStage === "in" ? "Absen Masuk" : "Absen Pulang"} &bull; {loc.nama}
-              </div>
-              <div className="text-[11px] text-white/80 tabular flex items-center gap-1.5 mt-0.5">
-                <span>{formatLiveClock(now)} WIB</span>
-                <span>&middot;</span>
-                {gpsLoading ? (
-                  <span className="inline-flex items-center gap-1 text-amber-300">
-                    <Loader2 className="w-3 h-3 animate-spin" /> Mencari GPS...
-                  </span>
-                ) : gps && isInsideRadius ? (
-                  <span className="text-emerald-300 font-medium">
-                    Dalam radius ({gps.distanceMeters} m)
-                  </span>
-                ) : gps ? (
-                  <span className="text-red-300 font-medium">
-                    Luar radius ({gps.distanceMeters.toLocaleString("id-ID")} m)
-                  </span>
-                ) : (
-                  <span className="text-amber-300">GPS belum aktif</span>
-                )}
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={detectRealGps}
+                title="Segarkan lokasi GPS"
                 aria-label="Segarkan GPS"
-                className="w-10 h-10 rounded-full bg-white/15 backdrop-blur-xs flex items-center justify-center text-white active:bg-white/25 cursor-pointer"
+                className="w-9 h-9 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50 inline-flex items-center justify-center cursor-pointer"
               >
-                <Crosshair className={`w-4 h-4 ${gpsLoading ? "animate-spin" : ""}`} />
-              </button>
-              <button
-                type="button"
-                onClick={closeMobileCamera}
-                aria-label="Tutup"
-                className="w-10 h-10 rounded-full bg-white/15 backdrop-blur-xs flex items-center justify-center text-white active:bg-white/25 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
+                <Crosshair className={`w-4 h-4 ${gpsLoading ? "animate-spin text-brand" : ""}`} />
               </button>
             </div>
           </div>
 
-          {/* Area Viewfinder Layar Penuh */}
-          <div className="relative flex-1 overflow-hidden bg-black flex items-center justify-center">
-            <video
-              ref={mobileVideoRef}
-              playsInline
-              muted
-              autoPlay
-              onLoadedMetadata={(e) => {
-                setCameraReady(true);
-                void e.currentTarget.play().catch(() => {});
-              }}
-              onCanPlay={() => setCameraReady(true)}
-              onPlaying={() => setCameraReady(true)}
-              className={`absolute inset-0 w-full h-full object-cover -scale-x-100 ${
-                cameraActive && !photoDataUrl ? "opacity-100 z-10" : "opacity-0 pointer-events-none"
-              }`}
-            />
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 items-start">
+            {/* Kiri: Bingkai Kamera Bersih */}
+            <div className="lg:col-span-3 space-y-2.5">
+              <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
+                <div className="relative rounded-md overflow-hidden border border-slate-200 bg-white aspect-[4/3] flex items-center justify-center">
+                  <video
+                    ref={desktopVideoRef}
+                    playsInline
+                    muted
+                    autoPlay
+                    onLoadedMetadata={(e) => {
+                      setCameraReady(true);
+                      void e.currentTarget.play().catch(() => {});
+                    }}
+                    onCanPlay={() => setCameraReady(true)}
+                    onPlaying={() => setCameraReady(true)}
+                    className={`absolute inset-0 w-full h-full object-cover -scale-x-100 ${
+                      cameraActive && !mobileCamOpen && !photoDataUrl ? "opacity-100 z-10" : "opacity-0 pointer-events-none"
+                    }`}
+                  />
 
-            {photoDataUrl ? (
-              <img
-                src={photoDataUrl}
-                alt="Hasil foto selfie"
-                className="relative z-20 w-full h-full object-contain bg-black"
-              />
-            ) : cameraError ? (
-              <div className="relative z-20 px-6 text-center space-y-4 max-w-sm">
-                <div className="w-14 h-14 rounded-full bg-red-500/20 border border-red-400/40 mx-auto flex items-center justify-center">
-                  <AlertTriangle className="w-7 h-7 text-red-300" />
+                  {photoDataUrl && !mobileCamOpen ? (
+                    <img
+                      src={photoDataUrl}
+                      alt="Pratinjau foto selfie"
+                      className="relative z-20 w-full h-full object-cover"
+                    />
+                  ) : cameraActive && !mobileCamOpen ? (
+                    <>
+                      <div className="pointer-events-none absolute inset-3 z-20">
+                        <span className="absolute top-0 left-0 w-5 h-5 border-t-2 border-l-2 border-white/90 rounded-tl-sm" />
+                        <span className="absolute top-0 right-0 w-5 h-5 border-t-2 border-r-2 border-white/90 rounded-tr-sm" />
+                        <span className="absolute bottom-8 left-0 w-5 h-5 border-b-2 border-l-2 border-white/90 rounded-bl-sm" />
+                        <span className="absolute bottom-8 right-0 w-5 h-5 border-b-2 border-r-2 border-white/90 rounded-br-sm" />
+                      </div>
+                      {!cameraReady && (
+                        <div className="absolute inset-0 z-20 bg-slate-50/90 flex flex-col items-center justify-center gap-2 text-slate-700 text-xs">
+                          <Loader2 className="w-5 h-5 animate-spin text-brand" />
+                          <span className="font-medium">Menyiapkan kamera selfie...</span>
+                        </div>
+                      )}
+                      <div className="absolute inset-x-0 bottom-0 z-20 px-3 py-1.5 bg-white/92 backdrop-blur-xs border-t border-slate-200 text-slate-800 flex items-center justify-between text-[11px]">
+                        <span className="truncate font-medium">{loc.nama}</span>
+                        <span className="tabular font-semibold text-brand shrink-0">{formatLiveClock(now)} WIB</span>
+                      </div>
+                    </>
+                  ) : cameraLoading && !mobileCamOpen ? (
+                    <div className="relative z-20 p-5 text-center space-y-2 text-slate-700">
+                      <Loader2 className="w-6 h-6 animate-spin mx-auto text-brand" />
+                      <div className="text-xs font-medium">Meminta akses kamera selfie...</div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void startSelfieCamera("desktop")}
+                      className="relative z-20 w-full h-full p-5 text-center flex flex-col items-center justify-center space-y-2.5 text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+                    >
+                      <div className="w-12 h-12 rounded-full bg-brand/10 border border-brand/20 flex items-center justify-center">
+                        <Camera className="w-6 h-6 text-brand" />
+                      </div>
+                      <div className="text-slate-900 font-semibold text-sm">Klik untuk Buka Kamera Selfie</div>
+                      <p className="text-xs text-slate-500 max-w-xs">
+                        GPS pabrik otomatis diverifikasi saat kamera dibuka.
+                      </p>
+                    </button>
+                  )}
                 </div>
-                <div className="space-y-1">
-                  <div className="text-sm font-bold text-white">Kamera Selfie Tidak Dapat Dibuka</div>
-                  <p className="text-xs text-slate-300 leading-relaxed">{cameraError}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void startSelfieCamera("mobile")}
-                  className="px-5 py-2.5 rounded-lg bg-white text-slate-900 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RefreshCw className="w-4 h-4" /> Coba Buka Kamera Lagi
-                </button>
               </div>
-            ) : (cameraLoading || !cameraReady) ? (
-              <div className="relative z-20 text-center space-y-2.5">
-                <Loader2 className="w-8 h-8 animate-spin mx-auto text-white" />
-                <div className="text-xs font-medium text-white/90">Membuka kamera selfie depan...</div>
-              </div>
-            ) : (
-              /* Panduan oval wajah selfie yang halus */
-              <div className="pointer-events-none relative z-20 w-56 h-72 rounded-full border-2 border-dashed border-white/50" />
-            )}
-          </div>
 
-          {/* Bilah Kontrol Bawah Layar Penuh */}
-          <div className="relative z-30 px-4 pt-3 pb-6 safe-pb bg-gradient-to-t from-black via-black/95 to-black/75 space-y-3">
-            {!photoDataUrl ? (
-              <div className="flex flex-col items-center gap-2">
-                <button
-                  type="button"
-                  disabled={!cameraActive || cameraLoading}
-                  onClick={() => captureSelfie("mobile")}
-                  aria-label="Jepret Foto Selfie"
-                  className="w-18 h-18 rounded-full border-4 border-white p-1 flex items-center justify-center disabled:opacity-40 active:scale-95 transition cursor-pointer"
-                >
-                  <span className="w-full h-full rounded-full bg-white block" />
-                </button>
-                <span className="text-[11px] text-white/75">
-                  Ketuk tombol untuk ambil foto selfie langsung
-                </span>
+              {cameraError && !mobileCamOpen && (
+                <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-[13px] text-amber-900 leading-relaxed">
+                  {cameraError}
+                </div>
+              )}
+
+              <div>
+                {!cameraActive && !photoDataUrl && (
+                  <button
+                    type="button"
+                    disabled={cameraLoading}
+                    onClick={() => void startSelfieCamera("desktop")}
+                    className="w-full py-2.5 px-4 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4" /> {cameraLoading ? "Membuka Kamera..." : "Buka Kamera Selfie"}
+                  </button>
+                )}
+
+                {cameraActive && !mobileCamOpen && (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => captureSelfie("desktop")}
+                      className="flex-1 py-2.5 px-4 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4" /> Jepret Selfie Sekarang
+                    </button>
+                    <button
+                      type="button"
+                      onClick={stopCamera}
+                      className="py-2.5 px-4 rounded-md border border-slate-300 bg-white text-sm text-slate-700 font-medium hover:bg-slate-50 cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                )}
+
+                {photoDataUrl && !mobileCamOpen && (
+                  <button
+                    type="button"
+                    onClick={() => void startSelfieCamera("desktop")}
+                    className="w-full py-2.5 px-4 rounded-md border border-slate-300 bg-white text-sm text-slate-700 font-medium hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4" /> Ambil Selfie Ulang
+                  </button>
+                )}
               </div>
-            ) : (
-              <div className="space-y-2.5 text-xs">
-                {/* Peringatan GPS otomatis bila di luar radius / izin ditolak */}
-                {!isInsideRadius && (
-                  <div className="p-2.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-100 space-y-2">
+            </div>
+
+            {/* Kanan: Detail Otomatis, Catatan & Kirim */}
+            <div className="lg:col-span-2 flex flex-col justify-between space-y-3.5 h-full">
+              <div className="space-y-3.5">
+                {attendanceStage === "out" && (
+                  <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[13px]">
+                      <span className="font-semibold text-slate-700 inline-flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-brand" /> Durasi Shift Otomatis
+                      </span>
+                      <span className="font-bold tabular text-brand">{fmtRp(autoUpahEstimasi)}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-slate-600 tabular">
+                      <span>
+                        Masuk {firstInTime} WIB &rarr; {formatLiveClock(now).slice(0, 5)} WIB
+                      </span>
+                      <strong className="text-slate-900">
+                        {autoShift.elapsedLabel} ({autoShift.payableHours} Jam)
+                      </strong>
+                    </div>
+                  </div>
+                )}
+
+                {!isInsideRadius && (gps || gpsError || photoDataUrl) && (
+                  <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-[13px] text-amber-900 space-y-2.5">
                     <div className="leading-relaxed">
                       {!gps
                         ? gpsError || "Lokasi GPS pabrik belum terdeteksi."
@@ -1066,14 +850,215 @@ export function EmployeePhotoAttendance({
                       <button
                         type="button"
                         onClick={detectRealGps}
-                        className="flex-1 py-1.5 px-2.5 rounded bg-white/15 text-white font-medium cursor-pointer"
+                        className="flex-1 py-2 px-3 rounded-md border border-amber-300 bg-white text-[13px] text-amber-900 font-medium cursor-pointer"
+                      >
+                        Deteksi Ulang
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => simulateGps(true)}
+                        className="flex-1 py-2 px-3 rounded-md bg-brand text-white text-[13px] font-semibold cursor-pointer"
+                      >
+                        Uji Di Pabrik
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1.5">Catatan Kehadiran (Opsional)</label>
+                  <input
+                    type="text"
+                    value={catatan}
+                    onChange={(e) => setCatatan(e.target.value)}
+                    placeholder="Misal: Shift Pagi Jalur B..."
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-2.5 border-t border-slate-100">
+                {submitErr && !mobileCamOpen && (
+                  <div className="p-3 rounded-md bg-red-50 border border-red-200 text-[13px] text-red-700">{submitErr}</div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={!canSubmit}
+                  onClick={handleSubmitAttendance}
+                  className="w-full min-h-[46px] py-2.5 px-4 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition"
+                >
+                  {attendanceStage === "in" ? "Kirim Absen Masuk" : "Kirim Absen Pulang"}
+                </button>
+
+                {!canSubmit && !locked && (
+                  <p className="text-xs text-slate-500 text-center">
+                    {!photoDataUrl
+                      ? "Ambil foto selfie terlebih dahulu untuk mengaktifkan tombol kirim."
+                      : !gps
+                        ? "Menunggu lokasi GPS pabrik terverifikasi."
+                        : `Absen terkunci: posisi Anda di luar radius ${locRadius} m dari ${loc.nama}.`}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* OVERLAY KAMERA SELFIE LAYAR PENUH TEMA BERSIH — KHUSUS HP (< md) */}
+      {mobileCamOpen && (
+        <div className="md:hidden fixed inset-0 z-50 bg-canvas flex flex-col text-slate-900">
+          {/* Header Bersih Sesuai Tema Aplikasi */}
+          <div className="shrink-0 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-base font-bold text-slate-900 truncate">
+                Selfie {attendanceStage === "in" ? "Absen Masuk" : "Absen Pulang"}
+              </div>
+              <div className="text-xs text-slate-500 tabular flex items-center gap-1.5 mt-0.5 flex-wrap">
+                <span className="truncate font-medium text-slate-700">{loc.nama}</span>
+                <span>&middot;</span>
+                {gpsLoading ? (
+                  <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Mencari GPS...
+                  </span>
+                ) : gps && isInsideRadius ? (
+                  <span className="text-teal-700 font-semibold">Dalam radius ({gps.distanceMeters} m)</span>
+                ) : gps ? (
+                  <span className="text-red-700 font-semibold">
+                    Luar radius ({gps.distanceMeters.toLocaleString("id-ID")} m)
+                  </span>
+                ) : (
+                  <span className="text-amber-700 font-medium">GPS belum aktif</span>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={detectRealGps}
+                aria-label="Segarkan GPS"
+                className="w-9 h-9 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 flex items-center justify-center cursor-pointer"
+              >
+                <Crosshair className={`w-4 h-4 ${gpsLoading ? "animate-spin text-brand" : ""}`} />
+              </button>
+              <button
+                type="button"
+                onClick={closeMobileCamera}
+                aria-label="Tutup"
+                className="w-9 h-9 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Bingkai Viewfinder Kamera Tema Bersih */}
+          <div className="flex-1 min-h-0 p-3 flex flex-col">
+            <div className="flex-1 min-h-0 bg-white border border-slate-200 rounded-xl p-2 flex flex-col shadow-xs">
+              <div className="relative flex-1 min-h-0 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
+                <video
+                  ref={mobileVideoRef}
+                  playsInline
+                  muted
+                  autoPlay
+                  onLoadedMetadata={(e) => {
+                    setCameraReady(true);
+                    void e.currentTarget.play().catch(() => {});
+                  }}
+                  onCanPlay={() => setCameraReady(true)}
+                  onPlaying={() => setCameraReady(true)}
+                  className={`absolute inset-0 w-full h-full object-cover -scale-x-100 ${
+                    cameraActive && !photoDataUrl ? "opacity-100 z-10" : "opacity-0 pointer-events-none"
+                  }`}
+                />
+
+                {photoDataUrl ? (
+                  <img
+                    src={photoDataUrl}
+                    alt="Hasil foto selfie"
+                    className="relative z-20 w-full h-full object-cover"
+                  />
+                ) : cameraError ? (
+                  <div className="relative z-20 px-6 text-center space-y-3.5 max-w-sm">
+                    <div className="w-12 h-12 rounded-full bg-amber-50 border border-amber-200 mx-auto flex items-center justify-center">
+                      <AlertTriangle className="w-6 h-6 text-amber-600" />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="text-sm font-bold text-slate-900">Kamera Selfie Tidak Dapat Dibuka</div>
+                      <p className="text-xs text-slate-600 leading-relaxed">{cameraError}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void startSelfieCamera("mobile")}
+                      className="px-4 py-2.5 rounded-lg bg-brand text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className="w-4 h-4" /> Coba Buka Kamera Lagi
+                    </button>
+                  </div>
+                ) : cameraLoading || !cameraReady ? (
+                  <div className="relative z-20 text-center space-y-2.5 text-slate-700">
+                    <Loader2 className="w-7 h-7 animate-spin mx-auto text-brand" />
+                    <div className="text-xs font-medium">Membuka kamera selfie depan...</div>
+                  </div>
+                ) : (
+                  <>
+                    {/* Bingkai sudut bersih + panduan wajah oval */}
+                    <div className="pointer-events-none absolute inset-4 z-20">
+                      <span className="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-white/95 rounded-tl-md" />
+                      <span className="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-white/95 rounded-tr-md" />
+                      <span className="absolute bottom-10 left-0 w-6 h-6 border-b-2 border-l-2 border-white/95 rounded-bl-md" />
+                      <span className="absolute bottom-10 right-0 w-6 h-6 border-b-2 border-r-2 border-white/95 rounded-br-md" />
+                    </div>
+                    <div className="pointer-events-none relative z-20 w-52 h-68 rounded-full border-2 border-dashed border-white/80" />
+                    {/* Bilah info waktu bersih di bawah viewfinder */}
+                    <div className="absolute inset-x-0 bottom-0 z-20 px-3 py-2 bg-white/92 backdrop-blur-xs border-t border-slate-200 text-slate-800 flex items-center justify-between text-[11px]">
+                      <span className="truncate font-medium">{emp.nama}</span>
+                      <span className="tabular font-bold text-brand shrink-0">{formatLiveClock(now)} WIB</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+            <div className="shrink-0 bg-white border-t border-slate-200 px-4 pt-3 pb-5 safe-pb space-y-3">
+            {!photoDataUrl ? (
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!cameraActive || cameraLoading}
+                  onClick={() => captureSelfie("mobile")}
+                  aria-label="Jepret Foto Selfie"
+                  className="w-16 h-16 rounded-full bg-brand text-white ring-4 ring-brand/15 hover:bg-brand-hover active:scale-95 disabled:opacity-40 flex items-center justify-center transition cursor-pointer shadow-sm"
+                >
+                  <Camera className="w-7 h-7" />
+                </button>
+                <span className="text-xs font-medium text-slate-500">
+                  Ketuk untuk ambil foto selfie langsung
+                </span>
+              </div>
+            ) : (
+              <div className="space-y-3 text-[13px]">
+                {!isInsideRadius && (
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 space-y-2">
+                    <div className="leading-relaxed">
+                      {!gps
+                        ? gpsError || "Lokasi GPS pabrik belum terdeteksi."
+                        : `Posisi Anda ${gps.distanceMeters.toLocaleString("id-ID")} m dari ${loc.nama} (maks ${locRadius} m).`}
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={detectRealGps}
+                        className="flex-1 py-2 px-2.5 rounded-md border border-amber-300 bg-white text-amber-900 font-medium cursor-pointer"
                       >
                         Deteksi Ulang GPS
                       </button>
                       <button
                         type="button"
                         onClick={() => simulateGps(true)}
-                        className="flex-1 py-1.5 px-2.5 rounded bg-teal-600 text-white font-semibold cursor-pointer"
+                        className="flex-1 py-2 px-2.5 rounded-md bg-brand text-white font-semibold cursor-pointer"
                       >
                         Uji Di Area Pabrik
                       </button>
@@ -1081,20 +1066,18 @@ export function EmployeePhotoAttendance({
                   </div>
                 )}
 
+                {/* Durasi otomatis saat Absen Pulang (tanpa dropdown pilihan) */}
                 {attendanceStage === "out" && (
-                  <div className="flex items-center justify-between gap-2 bg-white/10 rounded-lg px-3 py-2">
-                    <span className="text-white/85 font-medium shrink-0">Durasi Shift</span>
-                    <select
-                      value={durasiJamOut}
-                      onChange={(e) => setDurasiJamOut(e.target.value)}
-                      className="bg-slate-900 text-white border border-white/25 rounded-md px-2.5 py-1.5 text-xs tabular"
-                    >
-                      {["12", "11", "10", "9", "8", "7", "6"].map((h) => (
-                        <option key={h} value={h}>
-                          {h} Jam ({fmtRp(calcUpah(data.locations, loc.id, h))})
-                        </option>
-                      ))}
-                    </select>
+                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-800 inline-flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-brand" /> Durasi Otomatis ({autoShift.elapsedLabel})
+                      </div>
+                      <div className="text-xs text-slate-500 tabular mt-0.5">
+                        Masuk {firstInTime} WIB &rarr; {formatLiveClock(now).slice(0, 5)} WIB ({autoShift.payableHours} Jam)
+                      </div>
+                    </div>
+                    <span className="font-bold tabular text-sm text-brand shrink-0">{fmtRp(autoUpahEstimasi)}</span>
                   </div>
                 )}
 
@@ -1103,20 +1086,18 @@ export function EmployeePhotoAttendance({
                   value={catatan}
                   onChange={(e) => setCatatan(e.target.value)}
                   placeholder="Catatan singkat (opsional)..."
-                  className="w-full px-3 py-2.5 rounded-lg bg-white/10 border border-white/20 text-white placeholder:text-white/50 text-xs"
+                  className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 text-sm"
                 />
 
                 {submitErr && (
-                  <div className="p-2 rounded bg-red-500/25 border border-red-400/40 text-red-100">
-                    {submitErr}
-                  </div>
+                  <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700">{submitErr}</div>
                 )}
 
-                <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <div className="grid grid-cols-2 gap-2.5 pt-0.5 text-sm">
                   <button
                     type="button"
                     onClick={() => void startSelfieCamera("mobile")}
-                    className="min-h-[46px] py-2.5 px-3 rounded-lg bg-white/15 text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] py-2 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <RefreshCw className="w-4 h-4" /> Foto Ulang
                   </button>
@@ -1124,7 +1105,7 @@ export function EmployeePhotoAttendance({
                     type="button"
                     disabled={!canSubmit}
                     onClick={handleSubmitAttendance}
-                    className="min-h-[46px] py-2.5 px-3 rounded-lg bg-teal-600 text-white font-semibold disabled:opacity-45 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] py-2 px-3 rounded-lg bg-brand text-white font-semibold disabled:opacity-45 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     {attendanceStage === "in" ? "Kirim Masuk" : "Kirim Pulang"}
