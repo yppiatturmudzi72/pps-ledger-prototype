@@ -187,3 +187,49 @@ textarea::placeholder {
 }
 /* Baris tabel: header menempel saat scroll horizontal tetap terbaca */
 th { white-space: nowrap; }
+
+/* Cegah field tanggal/bulan/jam melebar & menabrak kolom sebelah di iOS Safari */
+input[type="date"],
+input[type="month"],
+input[type="time"] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0 !important;
+  -webkit-min-logical-width: 0;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
+}
+input[type="date"]::-webkit-date-and-time-value,
+input[type="month"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
+
+/* Semua pop-up: kunci agar isi tidak bisa digeser ke kiri/kanan dan tidak menarik halaman belakang */
+.fixed.inset-0[class*="z-50"],
+.fixed.inset-0[class*="z-40"],
+[role="dialog"] {
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+.fixed.inset-0[class*="z-50"] > *,
+.fixed.inset-0[class*="z-40"] > *,
+[role="dialog"] > * {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+  touch-action: pan-y;
+}
+.fixed.inset-0[class*="z-50"] .overflow-y-auto,
+.fixed.inset-0[class*="z-40"] .overflow-y-auto,
+[role="dialog"] .overflow-y-auto {
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}

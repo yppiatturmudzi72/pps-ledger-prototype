@@ -231,16 +231,16 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
 
       {/* Employee Side Drawer */}
       {drawerEmp && drawerSum && (
-        <div className="fixed inset-0 z-50 bg-slate-900/45 flex justify-end" onClick={(e) => e.target === e.currentTarget && setDrawerEmpId(null)}>
+        <div className="fixed inset-0 z-50 bg-slate-900/45 flex justify-end overflow-hidden overscroll-none" onClick={(e) => e.target === e.currentTarget && setDrawerEmpId(null)}>
           <div className="bg-white w-full max-w-md h-dvh flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <div className="font-semibold text-base text-slate-900 truncate">{drawerEmp.nama}</div>
                 <div className="text-xs text-slate-500 tabular mt-0.5">NIK {drawerEmp.nik}</div>
               </div>
-              <button onClick={() => setDrawerEmpId(null)} aria-label="Tutup" className="p-2 -m-1 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
+              <button onClick={() => setDrawerEmpId(null)} aria-label="Tutup" className="p-2 -m-1 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50 shrink-0"><X className="w-4 h-4" /></button>
             </div>
-            <div className="flex-1 overflow-y-auto p-5 space-y-4 text-sm">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y p-5 space-y-4 text-sm">
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-2 text-[13px]">
                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Ringkasan Upah Des 2026</div>
                 <div className="flex justify-between"><span>Hadir / Jam</span><span className="tabular font-medium text-slate-900">{drawerSum.hadir} hr ({drawerSum.totalJam} jam)</span></div>
@@ -278,13 +278,13 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
 
       {/* Add Employee Modal */}
       {showAdd && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3" onClick={(e) => e.target === e.currentTarget && setShowAdd(false)}>
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 overflow-hidden overscroll-none" onClick={(e) => e.target === e.currentTarget && setShowAdd(false)}>
           <div className="bg-white border border-slate-200 rounded-lg w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
               <h3 className="font-semibold text-base text-slate-900">Tambah Karyawan Baru</h3>
               <button onClick={() => setShowAdd(false)} aria-label="Tutup" className="p-2 -m-1 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
             </div>
-            <form onSubmit={handleAdd} className="p-5 overflow-y-auto space-y-3.5 text-sm">
+            <form onSubmit={handleAdd} className="p-5 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-3.5 text-sm">
               {addError && <div className="p-3 rounded-md bg-red-50 text-red-700 border border-red-200 text-[13px]">{addError}</div>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -329,7 +329,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                   />
                 </div>
                 <div><label className="block text-[13px] font-medium text-slate-700 mb-1">Tempat Lahir*</label><input name="tempatLahir" defaultValue="Bandung" required className="w-full px-3 py-2 rounded-md border border-slate-300" /></div>
-                <div><label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Lahir*</label><input name="tglLahir" type="date" defaultValue="1998-05-10" required className="w-full px-3 py-2 rounded-md border border-slate-300" /></div>
+                <div className="min-w-0 overflow-hidden"><label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Lahir*</label><input name="tglLahir" type="date" defaultValue="1998-05-10" required className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white" /></div>
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1">Lokasi*</label>
                   <Select name="lokasiId" className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
@@ -363,7 +363,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                   />
                 </div>
                 <div><label className="block text-[13px] font-medium text-slate-700 mb-1">Ibu Kandung*</label><input name="ibuKandung" required className="w-full px-3 py-2 rounded-md border border-slate-300" /></div>
-                <div><label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Join*</label><input name="tglJoin" type="date" defaultValue={TODAY_DATE} required className="w-full px-3 py-2 rounded-md border border-slate-300" /></div>
+                <div className="min-w-0 overflow-hidden"><label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Join*</label><input name="tglJoin" type="date" defaultValue={TODAY_DATE} required className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white" /></div>
               </div>
               <div><label className="block text-[13px] font-medium text-slate-700 mb-1">Alamat*</label><textarea name="alamat" rows={2} required className="w-full px-3 py-2 rounded-md border border-slate-300" /></div>
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">

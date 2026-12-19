@@ -522,8 +522,12 @@ export function AbsensiView({
             </div>
             {lapPreset === "custom" && (
               <div className="grid grid-cols-2 gap-2.5 max-w-sm">
-                <input type="date" value={lapDari} onChange={(e) => setLapDari(e.target.value)} className="px-3 py-2 rounded-md border border-slate-300 tabular" />
-                <input type="date" value={lapSampai} onChange={(e) => setLapSampai(e.target.value)} className="px-3 py-2 rounded-md border border-slate-300 tabular" />
+                <div className="min-w-0 overflow-hidden">
+                  <input type="date" value={lapDari} onChange={(e) => setLapDari(e.target.value)} className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 tabular bg-white" />
+                </div>
+                <div className="min-w-0 overflow-hidden">
+                  <input type="date" value={lapSampai} onChange={(e) => setLapSampai(e.target.value)} className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 tabular bg-white" />
+                </div>
               </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-lg">

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Camera,
+  CalendarPlus,
   Crosshair,
   RefreshCw,
   CheckCircle2,
@@ -73,6 +74,7 @@ export function EmployeePhotoAttendance({
   todayRec,
   onOpenPhoto,
   onGoDashboard,
+  onOpenLeaveModal,
   mobileCameraTrigger = 0,
 }: {
   emp: Employee;
@@ -80,6 +82,7 @@ export function EmployeePhotoAttendance({
   todayRec: AttendanceRecord | undefined;
   onOpenPhoto: (rec: AttendanceRecord) => void;
   onGoDashboard: () => void;
+  onOpenLeaveModal?: () => void;
   mobileCameraTrigger?: number;
 }) {
   const { data, submitPhotoAttendance, showToast } = useApp();
@@ -562,8 +565,8 @@ export function EmployeePhotoAttendance({
           </div>
         </div>
 
-        {/* KHUSUS HP (< md): TOMBOL LANGSUNG BUKA KAMERA SELFIE LAYAR PENUH (TEMA BERSIH) */}
-        <div className="md:hidden pt-1 space-y-2">
+        {/* KHUSUS HP (< md): TOMBOL LANGSUNG BUKA KAMERA SELFIE LAYAR PENUH + PENGAJUAN DI BAWAHNYA */}
+        <div className="md:hidden pt-1 space-y-2.5">
           {!locked && attendanceStage !== "done" && (
             <button
               type="button"
@@ -594,6 +597,17 @@ export function EmployeePhotoAttendance({
                 </button>
               )}
             </div>
+          )}
+
+          {onOpenLeaveModal && (
+            <button
+              type="button"
+              onClick={onOpenLeaveModal}
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-lg border border-slate-300 bg-white text-brand text-sm font-semibold hover:bg-slate-50 active:bg-slate-100 inline-flex items-center justify-center gap-2 cursor-pointer transition"
+            >
+              <CalendarPlus className="w-4 h-4" />
+              Pengajuan Izin, Sakit &amp; Cuti
+            </button>
           )}
         </div>
       </div>
@@ -632,6 +646,15 @@ export function EmployeePhotoAttendance({
                 className="px-4 py-2 rounded-md border border-brand text-brand text-[13px] font-semibold hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Camera className="w-4 h-4" /> Buka Kamera / Selfie Ulang
+              </button>
+            )}
+            {onOpenLeaveModal && (
+              <button
+                type="button"
+                onClick={onOpenLeaveModal}
+                className="px-4 py-2 rounded-md border border-slate-300 bg-white text-brand text-[13px] font-semibold hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <CalendarPlus className="w-4 h-4" /> Pengajuan Izin / Cuti
               </button>
             )}
             <button
@@ -812,6 +835,16 @@ export function EmployeePhotoAttendance({
                     className="w-full py-2.5 px-4 rounded-md border border-slate-300 bg-white text-sm text-slate-700 font-medium hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <RefreshCw className="w-4 h-4" /> Ambil Selfie Ulang
+                  </button>
+                )}
+
+                {onOpenLeaveModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenLeaveModal}
+                    className="mt-2.5 w-full py-2.5 px-4 rounded-md border border-slate-300 bg-white text-brand text-sm font-semibold hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                  >
+                    <CalendarPlus className="w-4 h-4" /> Pengajuan Izin, Sakit &amp; Cuti
                   </button>
                 )}
               </div>

@@ -332,16 +332,16 @@ export function SettingsView() {
       {/* MODAL TAMBAH / EDIT LOKASI PABRIK & GEOFENCE */}
       {locModal && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none"
           onClick={(e) => e.target === e.currentTarget && setLocModal(null)}
         >
           <form
             onSubmit={handleSaveLocation}
             className="bg-white border border-slate-200 rounded-lg w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden text-sm"
           >
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
-              <div>
-                <h3 className="font-semibold text-base text-slate-900">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3 className="font-semibold text-base text-slate-900 truncate">
                   {locModal.id ? `Pengaturan Pabrik — ${locModal.nama}` : "Tambah Lokasi Pabrik Baru"}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -352,13 +352,13 @@ export function SettingsView() {
                 type="button"
                 onClick={() => setLocModal(null)}
                 aria-label="Tutup"
-                className="p-2 -m-1 rounded-md border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50"
+                className="p-2 -m-1 rounded-md border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 overflow-y-auto space-y-4">
+            <div className="p-4 sm:p-5 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-4">
               {locErr && (
                 <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px] flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -418,7 +418,7 @@ export function SettingsView() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[13px] font-medium text-slate-700 mb-1">Latitude*</label>
                     <input
                       required
@@ -430,7 +430,7 @@ export function SettingsView() {
                       className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white tabular"
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[13px] font-medium text-slate-700 mb-1">Longitude*</label>
                     <input
                       required
@@ -502,27 +502,23 @@ export function SettingsView() {
                     className="w-full px-3 py-2 rounded-md border border-slate-300 font-medium"
                   />
                 </div>
-                <div>
+                <div className="min-w-0 overflow-hidden">
                   <label className="block text-[13px] font-medium text-slate-700 mb-1">Jam Masuk Shift</label>
-                  <div className="relative">
-                    <input
-                      type="time"
-                      value={locModal.jamMasuk}
-                      onChange={(e) => setLocModal({ ...locModal, jamMasuk: e.target.value })}
-                      className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
-                    />
-                  </div>
+                  <input
+                    type="time"
+                    value={locModal.jamMasuk}
+                    onChange={(e) => setLocModal({ ...locModal, jamMasuk: e.target.value })}
+                    className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white tabular"
+                  />
                 </div>
-                <div>
+                <div className="min-w-0 overflow-hidden">
                   <label className="block text-[13px] font-medium text-slate-700 mb-1">Jam Pulang Shift</label>
-                  <div className="relative">
-                    <input
-                      type="time"
-                      value={locModal.jamPulang}
-                      onChange={(e) => setLocModal({ ...locModal, jamPulang: e.target.value })}
-                      className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
-                    />
-                  </div>
+                  <input
+                    type="time"
+                    value={locModal.jamPulang}
+                    onChange={(e) => setLocModal({ ...locModal, jamPulang: e.target.value })}
+                    className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white tabular"
+                  />
                 </div>
               </div>
 

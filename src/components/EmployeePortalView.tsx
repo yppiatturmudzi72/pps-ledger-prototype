@@ -10,7 +10,6 @@ import {
   X,
   Camera,
   Calendar,
-  CalendarPlus,
   Image as ImageIcon,
   ChevronRight,
   Clock,
@@ -125,45 +124,35 @@ export function EmployeePortalView({
 
       {tab === "absen" && (
         <div className="space-y-4">
-          {/* Sub-tab garis bawah seragam Admin + Tombol Pengajuan Izin/Sakit/Cuti */}
-          <div className="flex items-center justify-between gap-2 border-b border-slate-200">
-            <div className="flex text-sm overflow-x-auto">
-              <button
-                type="button"
-                onClick={() => setAbsenSubTab("foto")}
-                className={`px-4 py-3 font-medium border-b-2 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition ${
-                  absenSubTab === "foto"
-                    ? "border-brand text-brand font-semibold"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                <Camera className="w-4 h-4" /> Absen Selfie
-              </button>
-              <button
-                type="button"
-                onClick={() => setAbsenSubTab("riwayat")}
-                className={`px-4 py-3 font-medium border-b-2 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition ${
-                  absenSubTab === "riwayat"
-                    ? "border-brand text-brand font-semibold"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                <Calendar className="w-4 h-4" /> Riwayat Absen
-                <span className="tabular text-slate-400">({myAtt.length})</span>
-                {pendingCorCount > 0 && (
-                  <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800 font-semibold tabular">
-                    {pendingCorCount}
-                  </span>
-                )}
-              </button>
-            </div>
-
+          {/* Sub-tab garis bawah seragam Admin */}
+          <div className="border-b border-slate-200 flex text-sm overflow-x-auto">
             <button
               type="button"
-              onClick={() => setLeaveModalOpen(true)}
-              className="mb-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+              onClick={() => setAbsenSubTab("foto")}
+              className={`px-4 py-3 font-medium border-b-2 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition ${
+                absenSubTab === "foto"
+                  ? "border-brand text-brand font-semibold"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
             >
-              <CalendarPlus className="w-4 h-4" /> Pengajuan
+              <Camera className="w-4 h-4" /> Absen Selfie
+            </button>
+            <button
+              type="button"
+              onClick={() => setAbsenSubTab("riwayat")}
+              className={`px-4 py-3 font-medium border-b-2 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition ${
+                absenSubTab === "riwayat"
+                  ? "border-brand text-brand font-semibold"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <Calendar className="w-4 h-4" /> Riwayat Absen
+              <span className="tabular text-slate-400">({myAtt.length})</span>
+              {pendingCorCount > 0 && (
+                <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800 font-semibold tabular">
+                  {pendingCorCount}
+                </span>
+              )}
             </button>
           </div>
 
@@ -175,6 +164,7 @@ export function EmployeePortalView({
                 todayRec={todayRec}
                 onOpenPhoto={setPhotoViewRec}
                 onGoDashboard={() => onChangeTab("beranda")}
+                onOpenLeaveModal={() => setLeaveModalOpen(true)}
                 mobileCameraTrigger={absenCameraTick}
               />
 
@@ -182,7 +172,6 @@ export function EmployeePortalView({
               <EmployeeLeaveStatusSection
                 empId={emp.id}
                 locName={loc.nama}
-                onOpenNewModal={() => setLeaveModalOpen(true)}
               />
             </div>
           ) : (
@@ -601,7 +590,7 @@ export function EmployeePortalView({
 
       {/* Attendance Correction Modal */}
       {corTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setCorTarget(null)}>
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none" onClick={(e) => e.target === e.currentTarget && setCorTarget(null)}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -609,7 +598,7 @@ export function EmployeePortalView({
               submitCorrection(emp.id, corTarget.lokasiId, corTarget.tanggal, corTarget.status, corStatus, corReason);
               setCorTarget(null);
             }}
-            className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm"
+            className="bg-white border border-slate-200 rounded-lg w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y p-5 space-y-3.5 text-sm"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-base text-slate-900">Ajukan Koreksi Absensi</h3>
@@ -636,8 +625,8 @@ export function EmployeePortalView({
 
       {/* 2-Step Kasbon Modal */}
       {loanStep > 0 && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setLoanStep(0)}>
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none" onClick={(e) => e.target === e.currentTarget && setLoanStep(0)}>
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md max-h-[90dvh] overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y p-5 space-y-3.5 text-sm">
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-base text-slate-900">{loanStep === 1 ? "Ajukan Kasbon (1/2)" : "Konfirmasi Rincian (2/2)"}</h3>
               <button onClick={() => setLoanStep(0)} aria-label="Tutup" className="p-2 -m-1 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
@@ -726,13 +715,13 @@ export function EmployeePortalView({
       {/* Pop-up Detail Status Koreksi Absensi */}
       {corDetail && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none"
           onClick={(e) => e.target === e.currentTarget && setCorDetail(null)}
         >
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md overflow-hidden text-sm">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden text-sm">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
-                <h3 className="font-semibold text-base text-slate-900">Detail Koreksi Absensi</h3>
+                <h3 className="font-semibold text-base text-slate-900 truncate">Detail Koreksi Absensi</h3>
                 <div className="text-xs text-slate-500 tabular mt-0.5">
                   Tanggal {fmtDateId(corDetail.tanggal)}
                 </div>
@@ -741,13 +730,13 @@ export function EmployeePortalView({
                 type="button"
                 onClick={() => setCorDetail(null)}
                 aria-label="Tutup"
-                className="p-2 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+                className="p-2 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 space-y-3.5">
+            <div className="p-4 sm:p-5 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-3.5">
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <span className="text-slate-500">Status Pengajuan</span>
                 <StatusBadge status={corDetail.status} />
