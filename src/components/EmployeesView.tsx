@@ -3,14 +3,15 @@
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
 import React, { useState } from "react";
-import { Plus, Search, Upload, X, Printer, Download } from "lucide-react";
+import { Plus, Search, Upload, X, Download } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { TODAY_DATE, downloadCsv, fmtDateId, fmtRp, getPayrollSummary } from "@/lib/seed";
+import { TODAY_DATE, downloadCsv, fmtDateId, fmtRp } from "@/lib/seed";
 import { StatusBadge } from "./ui";
 import { NumericInput } from "./NumericInput";
+import { AdminEmployeeDetailView } from "./AdminEmployeeDetailView";
 
 export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
-  const { data, addEmployee, importSampleEmployees, resetEmployeePassword, setSlipEmpId } = useApp();
+  const { data, addEmployee, importSampleEmployees, resetEmployeePassword } = useApp();
   const session = data.session!;
   const isKorlap = session.role === "korlap";
   const canEdit = session.role === "super_admin" || isKorlap;
@@ -18,7 +19,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const [search, setSearch] = useState("");
   const [lokasi, setLokasi] = useState(isKorlap ? session.lokasiId || "loc-1" : initialLokasi || "");
   const [statusFilter, setStatusFilter] = useState("");
-  const [drawerEmpId, setDrawerEmpId] = useState<string | null>(null);
+  const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
@@ -43,8 +44,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const cuti = base.filter((e) => e.status === "Cuti").length;
   const nonaktif = base.filter((e) => e.status === "Resign" || e.status === "Nonaktif").length;
 
-  const drawerEmp = drawerEmpId ? data.employees.find((e) => e.id === drawerEmpId) : null;
-  const drawerSum = drawerEmp ? getPayrollSummary(data, drawerEmp.id) : null;
+  const selectedEmp = selectedEmpId ? data.employees.find((e) => e.id === selectedEmpId) : null;
 
   const openAddModal = () => {
     setAddError(null);
@@ -95,6 +95,16 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   };
 
   const pg = usePaged(filtered);
+
+  if (selectedEmp) {
+    return (
+      <AdminEmployeeDetailView
+        emp={selectedEmp}
+        canEdit={canEdit}
+        onBack={() => setSelectedEmpId(null)}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -158,7 +168,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
           pg.rows.map((e) => {
             const loc = data.locations.find((l) => l.id === e.lokasiId);
             return (
-              <div key={e.id} onClick={() => setDrawerEmpId(e.id)} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5 cursor-pointer hover:border-slate-300 transition">
+              <div key={e.id} onClick={() => setSelectedEmpId(e.id)} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5 cursor-pointer hover:border-slate-300 transition">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-semibold text-[15px] text-slate-900 truncate">{e.nama}</div>
@@ -171,7 +181,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                   <div className="min-w-0"><div className="text-xs text-slate-500">Rekening</div><div className="tabular text-slate-800 truncate">{e.bank} &bull; {e.noRek}</div></div>
                 </div>
                 <div className="flex gap-2 pt-1 text-[13px]" onClick={(ev) => ev.stopPropagation()}>
-                  <button onClick={() => setDrawerEmpId(e.id)} className="flex-1 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer">Detail &amp; Upah</button>
+                  <button onClick={() => setSelectedEmpId(e.id)} className="flex-1 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer">Detail &amp; Absensi</button>
                   {canEdit && (
                     <button onClick={() => resetEmployeePassword(e.id)} className="px-3.5 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer">Reset PW</button>
                   )}
@@ -200,7 +210,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
             {pg.rows.map((e) => {
               const loc = data.locations.find((l) => l.id === e.lokasiId);
               return (
-                <tr key={e.id} onClick={() => setDrawerEmpId(e.id)} className="hover:bg-slate-50 cursor-pointer">
+                <tr key={e.id} onClick={() => setSelectedEmpId(e.id)} className="hover:bg-slate-50 cursor-pointer">
                   <td className="py-3 px-2.5 2xl:px-3.5">
                     <div className="font-semibold text-slate-900">{e.nama}</div>
                     <div className="text-xs text-slate-500 tabular">{e.nik}</div>
@@ -217,7 +227,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                   <td className="py-3 px-2.5 2xl:px-3.5 whitespace-nowrap tabular text-slate-700">{fmtDateId(e.tglJoin)}</td>
                   <td className="py-3 px-2.5 2xl:px-3.5 whitespace-nowrap"><StatusBadge status={e.status} /></td>
                   <td className="py-3 px-2.5 2xl:px-3.5 text-right space-x-1.5 whitespace-nowrap" onClick={(ev) => ev.stopPropagation()}>
-                    <button onClick={() => setDrawerEmpId(e.id)} className="px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium hover:bg-slate-100 cursor-pointer">Detail</button>
+                    <button onClick={() => setSelectedEmpId(e.id)} className="px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium hover:bg-slate-100 cursor-pointer">Detail</button>
                     {canEdit && <button onClick={() => resetEmployeePassword(e.id)} className="px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium hover:bg-slate-100 cursor-pointer">Reset PW</button>}
                   </td>
                 </tr>
@@ -228,53 +238,6 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       </div>
 
       <Pager p={pg.pager} />
-
-      {/* Employee Side Drawer */}
-      {drawerEmp && drawerSum && (
-        <div className="fixed inset-0 z-50 bg-slate-900/45 flex justify-end overflow-hidden overscroll-none" onClick={(e) => e.target === e.currentTarget && setDrawerEmpId(null)}>
-          <div className="bg-white w-full max-w-md h-dvh flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-              <div className="min-w-0">
-                <div className="font-semibold text-base text-slate-900 truncate">{drawerEmp.nama}</div>
-                <div className="text-xs text-slate-500 tabular mt-0.5">NIK {drawerEmp.nik}</div>
-              </div>
-              <button onClick={() => setDrawerEmpId(null)} aria-label="Tutup" className="p-2 -m-1 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50 shrink-0"><X className="w-4 h-4" /></button>
-            </div>
-            <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y p-5 space-y-4 text-sm">
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-2 text-[13px]">
-                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Ringkasan Upah Des 2026</div>
-                <div className="flex justify-between"><span>Hadir / Jam</span><span className="tabular font-medium text-slate-900">{drawerSum.hadir} hr ({drawerSum.totalJam} jam)</span></div>
-                <div className="flex justify-between"><span>Gaji Kotor</span><span className="tabular text-slate-800">{fmtRp(drawerSum.gajiKotor)}</span></div>
-                <div className="flex justify-between"><span>Potongan Non-Kasbon</span><span className="tabular text-slate-800">- {fmtRp(drawerSum.potNonKasbon)}</span></div>
-                <div className="flex justify-between"><span>Potongan Kasbon</span><span className="tabular text-slate-800">- {fmtRp(drawerSum.potKasbon)}</span></div>
-                <div className="flex justify-between font-bold text-base pt-2 border-t border-slate-200 text-slate-900">
-                  <span>Gaji Bersih</span><span className="tabular">{fmtRp(drawerSum.gajiBersih)}</span>
-                </div>
-                <button
-                  onClick={() => {
-                    const id = drawerEmp.id;
-                    setDrawerEmpId(null);
-                    setSlipEmpId(id);
-                  }}
-                  className="w-full mt-2 py-2.5 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Printer className="w-4 h-4" /> Lihat &amp; Cetak Slip PDF
-                </button>
-              </div>
-
-              <div className="space-y-1.5 text-[13px]">
-                <div className="flex justify-between py-1.5 border-b border-slate-100"><span className="text-slate-500">Status</span><StatusBadge status={drawerEmp.status} /></div>
-                <div className="flex justify-between py-1.5 border-b border-slate-100"><span className="text-slate-500">No KK</span><span className="tabular text-slate-800">{drawerEmp.noKk}</span></div>
-                <div className="flex justify-between py-1.5 border-b border-slate-100"><span className="text-slate-500">TTL</span><span className="text-slate-800 text-right">{drawerEmp.tempatLahir}, {fmtDateId(drawerEmp.tglLahir)}</span></div>
-                <div className="flex justify-between py-1.5 border-b border-slate-100"><span className="text-slate-500">No HP</span><span className="tabular text-slate-800">{drawerEmp.noHp}</span></div>
-                <div className="flex justify-between py-1.5 border-b border-slate-100"><span className="text-slate-500">Rekening</span><span className="tabular font-medium text-slate-900">{drawerEmp.bank} &bull; {drawerEmp.noRek}</span></div>
-                <div className="flex justify-between py-1.5 border-b border-slate-100"><span className="text-slate-500">Ibu Kandung</span><span className="text-slate-800">{drawerEmp.ibuKandung}</span></div>
-                <div className="py-1.5"><div className="text-slate-500">Alamat</div><div className="mt-1 text-slate-800 leading-relaxed">{drawerEmp.alamat}</div></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Add Employee Modal */}
       {showAdd && (

@@ -2,28 +2,52 @@
 
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
-import React, { useEffect, useState } from "react";
-import { Download, Lock, Printer, Unlock } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { CheckSquare, Download, Lock, Printer, RefreshCw, Search, Square, Unlock, Users } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { CURRENT_PERIOD, downloadCsv, fmtRp, getPayrollSummary } from "@/lib/seed";
+import { CURRENT_PERIOD, downloadCsv, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
 import { NumericInput } from "./NumericInput";
 
+const STANDARD_POT_ORDER = ["Admin Bank", "BPU / BPJS", "Seragam", "Claim", "Kasbon Koperasi"] as const;
+const PRESET_JENIS = ["Admin Bank", "BPU / BPJS", "Seragam", "Claim"] as const;
+
 export function PayrollView({ initialTab }: { initialTab?: string }) {
-  const { data, togglePayrollLock, applyBulkDeduction, saveSingleDeduction, setSlipEmpId, showToast } = useApp();
+  const { data, togglePayrollLock, applySelectedDeductions, setSlipEmpId, showToast } = useApp();
   const session = data.session!;
   const locked = data.settings.payrollLocked;
 
   const [subTab, setSubTab] = useState<"rekap" | "potongan">(initialTab === "potongan" ? "potongan" : "rekap");
   const [locFilter, setLocFilter] = useState("");
-  const [bulkErr, setBulkErr] = useState<string | null>(null);
-  const [bulkNominal, setBulkNominal] = useState("");
-  const [singleNominal, setSingleNominal] = useState("");
+
+  // Filter tab Potongan Gaji: bulanan, lokasi, dan perorangan
+  const [potMonth, setPotMonth] = useState<string>(CURRENT_PERIOD);
+  const [potLocFilter, setPotLocFilter] = useState<string>("");
+  const [potEmpFilter, setPotEmpFilter] = useState<string>("");
+
+  // State form terpadu (1 kotak untuk 1 orang maupun banyak dengan sistem ceklis)
+  const [pickSearch, setPickSearch] = useState("");
+  const [pickLoc, setPickLoc] = useState("");
+  const [selectedEmpIds, setSelectedEmpIds] = useState<string[]>([]);
+  const [formJenis, setFormJenis] = useState<string>("Admin Bank");
+  const [formNominal, setFormNominal] = useState<string>("");
+  const [formKeterangan, setFormKeterangan] = useState<string>("");
+  const [formErr, setFormErr] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialTab === "rekap" || initialTab === "potongan") setSubTab(initialTab);
   }, [initialTab]);
 
-  const emps = data.employees.filter((e) => e.status !== "Resign" && (!locFilter || e.lokasiId === locFilter));
+  // Sinkronkan pilihan ceklis bila filter perorangan dipilih agar langsung praktis untuk koreksi 1 orang
+  useEffect(() => {
+    if (potEmpFilter) {
+      setSelectedEmpIds([potEmpFilter]);
+    }
+  }, [potEmpFilter]);
+
+  const activeEmployees = useMemo(() => data.employees.filter((e) => e.status !== "Resign"), [data.employees]);
+
+  // --- Data Rekap Payroll ---
+  const emps = activeEmployees.filter((e) => !locFilter || e.lokasiId === locFilter);
   let totKotor = 0;
   let totPotNon = 0;
   let totKasbon = 0;
@@ -37,14 +61,130 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
     return { emp, sum };
   });
 
-  // Deduction aggregates
-  const periodPots = data.deductions.filter((d) => d.periode === CURRENT_PERIOD);
-  const byJenis: Record<string, { total: number; count: number; isSystem: boolean }> = {};
-  periodPots.forEach((p) => {
-    if (!byJenis[p.jenis]) byJenis[p.jenis] = { total: 0, count: 0, isSystem: p.isSystemKasbon };
-    byJenis[p.jenis].total += p.nominal;
-    byJenis[p.jenis].count += 1;
-  });
+  // --- Data Potongan Gaji (terfilter bulanan + lokasi + perorangan) ---
+  const potEmployeesPool = useMemo(
+    () => activeEmployees.filter((e) => !potLocFilter || e.lokasiId === potLocFilter),
+    [activeEmployees, potLocFilter]
+  );
+
+  // Reset filter perorangan bila lokasi berubah dan karyawan tsb tidak di lokasi tersebut
+  useEffect(() => {
+    if (potEmpFilter && !potEmployeesPool.some((e) => e.id === potEmpFilter)) {
+      setPotEmpFilter("");
+    }
+  }, [potEmpFilter, potEmployeesPool]);
+
+  const filteredPots = useMemo(() => {
+    const allowedEmpIds = potEmpFilter
+      ? new Set([potEmpFilter])
+      : new Set(potEmployeesPool.map((e) => e.id));
+    return data.deductions.filter((d) => d.periode === potMonth && allowedEmpIds.has(d.karyawanId));
+  }, [data.deductions, potMonth, potEmpFilter, potEmployeesPool]);
+
+  // Ringkasan kategori berurutan dari Admin Bank sampai Kasbon Koperasi (+ kategori kustom jika ada)
+  const orderedSummary = useMemo(() => {
+    const map = new Map<string, { jenis: string; total: number; count: number; isSystem: boolean; sampleKet: string }>();
+    STANDARD_POT_ORDER.forEach((j) => {
+      map.set(j.toLowerCase(), {
+        jenis: j,
+        total: 0,
+        count: 0,
+        isSystem: j === "Kasbon Koperasi",
+        sampleKet: "",
+      });
+    });
+
+    filteredPots.forEach((p) => {
+      const key = p.jenis.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.total += p.nominal;
+        existing.count += 1;
+        if (!existing.sampleKet && p.keterangan) existing.sampleKet = p.keterangan;
+      } else {
+        map.set(key, {
+          jenis: p.jenis,
+          total: p.nominal,
+          count: 1,
+          isSystem: p.isSystemKasbon,
+          sampleKet: p.keterangan || "",
+        });
+      }
+    });
+
+    const stdSet = new Set(STANDARD_POT_ORDER.map((x) => x.toLowerCase()));
+    const preKasbon = STANDARD_POT_ORDER.slice(0, -1).map((j) => map.get(j.toLowerCase())!);
+    const customItems = Array.from(map.entries())
+      .filter(([k]) => !stdSet.has(k))
+      .map(([, v]) => v);
+    const kasbonItem = map.get("kasbon koperasi")!;
+    return [...preKasbon, ...customItems, kasbonItem];
+  }, [filteredPots]);
+
+  const totalFilteredPot = useMemo(
+    () => filteredPots.reduce((s, d) => s + d.nominal, 0),
+    [filteredPots]
+  );
+
+  // Daftar karyawan untuk ceklis di kotak input terpadu
+  const pickCandidates = useMemo(() => {
+    const q = pickSearch.trim().toLowerCase();
+    return activeEmployees.filter((e) => {
+      if (pickLoc && e.lokasiId !== pickLoc) return false;
+      if (q && !(e.nama.toLowerCase().includes(q) || e.nik.includes(q))) return false;
+      return true;
+    });
+  }, [activeEmployees, pickLoc, pickSearch]);
+
+  // Nilai potongan saat ini per karyawan untuk jenis & bulan yang sedang diisi
+  const currentJenisMap = useMemo(() => {
+    const m = new Map<string, number>();
+    const targetJenis = formJenis.trim().toLowerCase();
+    if (!targetJenis) return m;
+    data.deductions.forEach((d) => {
+      if (d.periode === potMonth && d.jenis.toLowerCase() === targetJenis) {
+        m.set(d.karyawanId, (m.get(d.karyawanId) || 0) + d.nominal);
+      }
+    });
+    return m;
+  }, [data.deductions, potMonth, formJenis]);
+
+  const allCandidatesSelected =
+    pickCandidates.length > 0 && pickCandidates.every((e) => selectedEmpIds.includes(e.id));
+
+  const toggleOneEmp = (empId: string) => {
+    setSelectedEmpIds((prev) =>
+      prev.includes(empId) ? prev.filter((id) => id !== empId) : [...prev, empId]
+    );
+  };
+
+  const selectAllCandidates = () => {
+    const ids = pickCandidates.map((e) => e.id);
+    setSelectedEmpIds((prev) => Array.from(new Set([...prev, ...ids])));
+  };
+
+  const clearSelected = () => setSelectedEmpIds([]);
+
+  const selectedFilterEmp = potEmpFilter ? activeEmployees.find((e) => e.id === potEmpFilter) : null;
+
+  const handleSaveUnifiedDeduction = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormErr(null);
+    const nom = formNominal === "" ? 0 : Number(formNominal);
+    const res = applySelectedDeductions(
+      selectedEmpIds,
+      potMonth,
+      formJenis,
+      nom,
+      formKeterangan || `Potongan ${fmtMonthId(potMonth)}`
+    );
+    if (!res.ok) {
+      setFormErr(res.error || "Gagal menyimpan potongan.");
+      return;
+    }
+    setFormNominal("");
+    setFormKeterangan("");
+  };
 
   const pg = usePaged(rows);
 
@@ -226,136 +366,340 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
             </div>
           )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {Object.entries(byJenis).map(([jenis, info]) => (
-              <div key={jenis} className="bg-white border border-slate-200 rounded-lg p-4">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs text-slate-500 font-medium truncate">{jenis}</span>
-                  {info.isSystem && <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-xs font-semibold">Auto</span>}
+          {/* BAR FILTER BULANAN, LOKASI & PERORANGAN */}
+          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="font-semibold text-base tracking-tight text-slate-900">
+                  Ringkasan Potongan — {fmtMonthId(potMonth)}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {selectedFilterEmp
+                    ? `Menampilkan rincian perorangan: ${selectedFilterEmp.nama} (${data.locations.find((l) => l.id === selectedFilterEmp.lokasiId)?.nama || "-"})`
+                    : `Menampilkan seluruh karyawan (${potEmployeesPool.length} orang) dari Admin Bank hingga Kasbon Koperasi`}
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                {(potMonth !== CURRENT_PERIOD || potLocFilter || potEmpFilter) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPotMonth(CURRENT_PERIOD);
+                      setPotLocFilter("");
+                      setPotEmpFilter("");
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Reset
+                  </button>
+                )}
+                <div className="text-right pl-2 border-l border-slate-200">
+                  <div className="text-[11px] uppercase tracking-wide text-slate-500 font-medium">Total Potongan</div>
+                  <div className="text-base font-bold tabular text-brand">{fmtRp(totalFilteredPot)}</div>
                 </div>
-                <div className="text-base sm:text-lg font-bold tabular text-slate-900 mt-1">{fmtRp(info.total)}</div>
-                <div className="text-xs text-slate-500 tabular mt-0.5">{info.count} karyawan</div>
+              </div>
+            </div>
+
+            <div className="compact-controls grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="min-w-0 overflow-hidden">
+                <label className="block text-xs font-medium text-slate-600 mb-1">Periode Bulan</label>
+                <input
+                  type="month"
+                  value={potMonth}
+                  onChange={(e) => {
+                    if (e.target.value) setPotMonth(e.target.value);
+                  }}
+                  aria-label="Filter periode bulan potongan"
+                  className="w-full max-w-full min-w-0 border border-slate-300 bg-white tabular"
+                />
+              </div>
+              <div className="min-w-0">
+                <label className="block text-xs font-medium text-slate-600 mb-1">Filter Lokasi</label>
+                <Select
+                  value={potLocFilter}
+                  onChange={(e) => setPotLocFilter(e.target.value)}
+                  aria-label="Filter lokasi potongan"
+                  className="w-full border border-slate-300 bg-white"
+                >
+                  <option value="">Semua Lokasi</option>
+                  {data.locations.map((l) => (
+                    <option key={l.id} value={l.id}>{l.nama}</option>
+                  ))}
+                </Select>
+              </div>
+              <div className="min-w-0">
+                <label className="block text-xs font-medium text-slate-600 mb-1">Filter Perorangan</label>
+                <Select
+                  value={potEmpFilter}
+                  onChange={(e) => setPotEmpFilter(e.target.value)}
+                  aria-label="Filter karyawan perorangan"
+                  className="w-full border border-slate-300 bg-white"
+                >
+                  <option value="">Semua Karyawan ({potEmployeesPool.length} org)</option>
+                  {potEmployeesPool.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.nama} — {data.locations.find((l) => l.id === e.lokasiId)?.kode || ""}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+          </div>
+
+          {/* KARTU HASIL POTONGAN: BERURUTAN DARI ADMIN BANK SAMPAI KASBON KOPERASI */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {orderedSummary.map((info) => (
+              <div key={info.jenis} className="bg-white border border-slate-200 rounded-lg p-4">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs text-slate-600 font-semibold truncate">{info.jenis}</span>
+                  {info.isSystem && (
+                    <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[11px] font-semibold shrink-0">
+                      Auto
+                    </span>
+                  )}
+                </div>
+                <div
+                  className={`text-base sm:text-lg font-bold tabular mt-1 ${
+                    info.total > 0 ? "text-slate-900" : "text-slate-400"
+                  }`}
+                >
+                  {fmtRp(info.total)}
+                </div>
+                <div className="text-xs text-slate-500 tabular mt-0.5 truncate">
+                  {selectedFilterEmp
+                    ? info.total > 0
+                      ? info.sampleKet || "Tercatat"
+                      : "Tidak ada potongan"
+                    : `${info.count} karyawan`}
+                </div>
               </div>
             ))}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setBulkErr(null);
-                const fd = new FormData(e.currentTarget);
-                const res = applyBulkDeduction(
-                  String(fd.get("lokasiId")),
-                  String(fd.get("jenis")),
-                  Number(bulkNominal || 0),
-                  String(fd.get("keterangan"))
-                );
-                if (!res.ok) setBulkErr(res.error || "Gagal");
-                else {
-                  setBulkNominal("");
-                  e.currentTarget.reset();
-                }
-              }}
-              className="bg-white border border-slate-200 rounded-lg p-5 space-y-3.5 text-sm"
-            >
+          {/* SATU KOTAK TERPADU: INPUT POTONGAN MASSAL & KOREKSI 1 KARYAWAN (SISTEM CEKLIS) */}
+          <form
+            onSubmit={handleSaveUnifiedDeduction}
+            className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4 text-sm"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
-                <h3 className="font-semibold text-base tracking-tight text-slate-900">Isi Potongan Massal</h3>
-                <p className="text-[13px] text-slate-500 mt-0.5">Terapkan nominal ke seluruh karyawan aktif (atau 1 lokasi).</p>
+                <h3 className="font-semibold text-base tracking-tight text-slate-900">
+                  Input &amp; Koreksi Potongan Gaji
+                </h3>
+                <p className="text-[13px] text-slate-500 mt-0.5">
+                  Ceklis 1 karyawan untuk koreksi perorangan, atau ceklis banyak karyawan sekaligus untuk potongan massal. Isi nominal <strong>0</strong> untuk menghapus.
+                </p>
               </div>
-              {bulkErr && <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px]">{bulkErr}</div>}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Lokasi</label>
-                  <Select name="lokasiId" disabled={locked} className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
-                    <option value="">Semua Lokasi</option>
-                    {data.locations.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Jenis Potongan*</label>
-                  <input name="jenis" required disabled={locked} aria-label="Seragam / Claim" placeholder="Seragam / Claim" className="w-full px-3 py-2 rounded-md border border-slate-300" />
-                </div>
-                <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Nominal*</label>
-                  <NumericInput
-                    value={bulkNominal}
-                    onValueChange={setBulkNominal}
-                    maxLength={8}
-                    formatThousands
-                    prefix="Rp"
-                    required
-                    disabled={locked}
-                    placeholder="25.000"
-                    className="w-full px-3 py-2 rounded-md border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Keterangan</label>
-                  <input name="keterangan" disabled={locked} defaultValue="Potongan Desember 2026" className="w-full px-3 py-2 rounded-md border border-slate-300" />
-                </div>
-              </div>
-              <button disabled={locked} type="submit" className="w-full sm:w-auto px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover disabled:opacity-50 cursor-pointer">
-                Terapkan Massal
-              </button>
-            </form>
+              <span className="px-2.5 py-1 rounded-md bg-slate-100 text-brand text-xs font-semibold tabular shrink-0">
+                Periode: {fmtMonthId(potMonth)}
+              </span>
+            </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const fd = new FormData(e.currentTarget);
-                saveSingleDeduction(
-                  String(fd.get("karyawanId")),
-                  String(fd.get("jenis")),
-                  Number(singleNominal || 0),
-                  String(fd.get("keterangan")) || "Koreksi individual"
-                );
-                setSingleNominal("");
-                e.currentTarget.reset();
-              }}
-              className="bg-white border border-slate-200 rounded-lg p-5 space-y-3.5 text-sm"
-            >
-              <div>
-                <h3 className="font-semibold text-base tracking-tight text-slate-900">Koreksi 1 Karyawan</h3>
-                <p className="text-[13px] text-slate-500 mt-0.5">Isi 0 untuk menghapus. Item Kasbon Koperasi dikunci otomatis.</p>
+            {formErr && (
+              <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px]">{formErr}</div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* KIRI: DAFTAR CEKLIS KARYAWAN (1 ORANG ATAU BANYAK) */}
+              <div className="lg:col-span-6 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[13px] font-semibold text-slate-800 inline-flex items-center gap-1.5">
+                    <Users className="w-4 h-4 text-brand" />
+                    Pilih Karyawan
+                    <span className="px-2 py-0.5 rounded-full bg-brand/10 text-brand text-xs font-semibold tabular">
+                      {selectedEmpIds.length} dipilih
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <button
+                      type="button"
+                      disabled={locked || pickCandidates.length === 0}
+                      onClick={allCandidatesSelected ? clearSelected : selectAllCandidates}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-700 font-medium hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      {allCandidatesSelected ? (
+                        <>
+                          <Square className="w-3.5 h-3.5" /> Batal Semua
+                        </>
+                      ) : (
+                        <>
+                          <CheckSquare className="w-3.5 h-3.5 text-brand" /> Ceklis Semua ({pickCandidates.length})
+                        </>
+                      )}
+                    </button>
+                    {selectedEmpIds.length > 0 && !allCandidatesSelected && (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={clearSelected}
+                        className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Filter pencarian & lokasi khusus daftar ceklis */}
+                <div className="compact-controls grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      disabled={locked}
+                      value={pickSearch}
+                      onChange={(e) => setPickSearch(e.target.value)}
+                      placeholder="Cari nama / NIK..."
+                      className="w-full pl-8 pr-2.5 border border-slate-300 bg-white"
+                    />
+                  </div>
+                  <Select
+                    disabled={locked}
+                    value={pickLoc}
+                    onChange={(e) => setPickLoc(e.target.value)}
+                    aria-label="Filter lokasi daftar ceklis"
+                    className="w-full border border-slate-300 bg-white"
+                  >
+                    <option value="">Semua Lokasi</option>
+                    {data.locations.map((l) => (
+                      <option key={l.id} value={l.id}>{l.nama}</option>
+                    ))}
+                  </Select>
+                </div>
+
+                {/* Daftar Ceklis Karyawan */}
+                <div className="border border-slate-200 rounded-md divide-y divide-slate-100 max-h-64 overflow-y-auto overflow-x-hidden bg-white">
+                  {pickCandidates.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-slate-500">
+                      Tidak ada karyawan yang sesuai pencarian.
+                    </div>
+                  ) : (
+                    pickCandidates.map((emp) => {
+                      const checked = selectedEmpIds.includes(emp.id);
+                      const locName = data.locations.find((l) => l.id === emp.lokasiId)?.nama || "-";
+                      const curVal = currentJenisMap.get(emp.id) || 0;
+                      return (
+                        <label
+                          key={emp.id}
+                          className={`flex items-center justify-between gap-2.5 px-3 py-2.5 cursor-pointer transition ${
+                            checked ? "bg-brand/5" : "hover:bg-slate-50"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              disabled={locked}
+                              checked={checked}
+                              onChange={() => toggleOneEmp(emp.id)}
+                              className="w-4 h-4 rounded border-slate-300 accent-[#0F2D52] shrink-0 cursor-pointer"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-medium text-[13px] text-slate-900 truncate">{emp.nama}</div>
+                              <div className="text-[11px] text-slate-500 truncate">{locName}</div>
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className={`text-xs font-semibold tabular ${curVal > 0 ? "text-slate-900" : "text-slate-400"}`}>
+                              {fmtRp(curVal)}
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate max-w-[90px]">
+                              {formJenis.trim() || "Saat ini"}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Karyawan*</label>
-                  <Select name="karyawanId" disabled={locked} className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
-                    {data.employees.filter((e) => e.status !== "Resign").map((e) => <option key={e.id} value={e.id}>{e.nama}</option>)}
-                  </Select>
+
+              {/* KANAN: DETAIL POTONGAN (JENIS, NOMINAL, KETERANGAN, SIMPAN) */}
+              <div className="lg:col-span-6 space-y-3.5">
+                <div className="space-y-1.5">
+                  <label className="block text-[13px] font-medium text-slate-700">Jenis Potongan*</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PRESET_JENIS.map((j) => (
+                      <button
+                        key={j}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => setFormJenis(j)}
+                        className={`px-2.5 py-1.5 rounded-md border text-xs font-medium cursor-pointer transition ${
+                          formJenis.toLowerCase() === j.toLowerCase()
+                            ? "border-brand bg-brand text-white"
+                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        {j}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    disabled={locked}
+                    value={formJenis}
+                    onChange={(e) => setFormJenis(e.target.value)}
+                    placeholder="Atau ketik jenis potongan lain (mis. Denda / Seragam)"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                  />
+                  <p className="text-xs text-slate-500">
+                    Kategori <strong>Kasbon Koperasi</strong> dikunci dan terisi otomatis dari pencairan pinjaman.
+                  </p>
                 </div>
+
                 <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Jenis*</label>
-                  <Select name="jenis" disabled={locked} className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
-                    {["Admin Bank", "BPU / BPJS", "Seragam", "Claim"].map((j) => <option key={j} value={j}>{j}</option>)}
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Nominal Baru*</label>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Nominal Potongan*</label>
                   <NumericInput
-                    value={singleNominal}
-                    onValueChange={setSingleNominal}
+                    value={formNominal}
+                    onValueChange={setFormNominal}
                     maxLength={8}
                     formatThousands
                     prefix="Rp"
                     required
                     disabled={locked}
-                    placeholder="0"
-                    className="w-full px-3 py-2 rounded-md border border-slate-300"
+                    placeholder="25.000 (isi 0 untuk hapus)"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
                   />
                 </div>
+
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1">Keterangan</label>
-                  <input name="keterangan" disabled={locked} aria-label="Alasan koreksi" placeholder="Alasan koreksi..." className="w-full px-3 py-2 rounded-md border border-slate-300" />
+                  <input
+                    type="text"
+                    disabled={locked}
+                    value={formKeterangan}
+                    onChange={(e) => setFormKeterangan(e.target.value)}
+                    placeholder={`Potongan ${fmtMonthId(potMonth)} / alasan koreksi...`}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                  />
+                </div>
+
+                <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="text-xs text-slate-500">
+                    {selectedEmpIds.length === 0
+                      ? "Belum ada karyawan yang diceklis."
+                      : selectedEmpIds.length === 1
+                        ? `Target: ${activeEmployees.find((e) => e.id === selectedEmpIds[0])?.nama || "1 karyawan"}`
+                        : `Target: ${selectedEmpIds.length} karyawan terpilih`}
+                  </div>
+                  <button
+                    disabled={locked || selectedEmpIds.length === 0}
+                    type="submit"
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                  >
+                    {selectedEmpIds.length === 0
+                      ? "Pilih Karyawan Dulu"
+                      : Number(formNominal || 0) === 0 && formNominal !== ""
+                        ? `Hapus Potongan (${selectedEmpIds.length} Org)`
+                        : selectedEmpIds.length === 1
+                          ? "Simpan Potongan (1 Org)"
+                          : `Terapkan ke ${selectedEmpIds.length} Karyawan`}
+                  </button>
                 </div>
               </div>
-              <button disabled={locked} type="submit" className="w-full sm:w-auto px-4 py-2 rounded-md border border-slate-300 text-[13px] font-medium hover:bg-slate-50 disabled:opacity-50 cursor-pointer">
-                Simpan Koreksi
-              </button>
-            </form>
-          </div>
+            </div>
+          </form>
         </div>
       )}
     </div>

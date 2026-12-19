@@ -65,6 +65,13 @@ interface AppContextValue {
   cancelLoan: (loanId: string) => void;
   applyBulkDeduction: (lokasiId: string, jenis: string, nominal: number, keterangan: string) => { ok: boolean; error?: string; count?: number };
   saveSingleDeduction: (karyawanId: string, jenis: string, nominal: number, keterangan: string) => void;
+  applySelectedDeductions: (
+    karyawanIds: string[],
+    periode: string,
+    jenis: string,
+    nominal: number,
+    keterangan: string
+  ) => { ok: boolean; error?: string; count?: number };
   togglePayrollLock: (lock: boolean) => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
   addBank: (name: string) => { ok: boolean; error?: string };
@@ -647,6 +654,82 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [data.employees, persist, showToast]
   );
 
+  const applySelectedDeductions = useCallback(
+    (
+      karyawanIds: string[],
+      periode: string,
+      jenis: string,
+      nominal: number,
+      keterangan: string
+    ): { ok: boolean; error?: string; count?: number } => {
+      const cleanJenis = jenis.trim();
+      if (!cleanJenis) {
+        return { ok: false, error: "Jenis potongan wajib diisi." };
+      }
+      if (cleanJenis.toLowerCase().includes("kasbon")) {
+        return { ok: false, error: "Kategori Kasbon Koperasi dikelola otomatis dari pencairan pinjaman." };
+      }
+      const uniqueIds = Array.from(new Set(karyawanIds));
+      const targets = data.employees.filter((e) => e.status !== "Resign" && uniqueIds.includes(e.id));
+      if (targets.length === 0) {
+        return { ok: false, error: "Pilih minimal 1 karyawan terlebih dahulu." };
+      }
+      const targetPeriode = periode || CURRENT_PERIOD;
+      const cleanKet = keterangan.trim() || `Potongan ${targetPeriode}`;
+
+      persist((prev) => {
+        const nextDeds = [...prev.deductions];
+        targets.forEach((emp) => {
+          const idx = nextDeds.findIndex(
+            (d) =>
+              d.karyawanId === emp.id &&
+              d.periode === targetPeriode &&
+              d.jenis.toLowerCase() === cleanJenis.toLowerCase() &&
+              !d.isSystemKasbon
+          );
+          if (nominal === 0) {
+            if (idx >= 0) nextDeds.splice(idx, 1);
+          } else if (idx >= 0) {
+            nextDeds[idx] = { ...nextDeds[idx], jenis: cleanJenis, nominal, keterangan: cleanKet };
+          } else {
+            nextDeds.push({
+              id: `pot-${emp.id}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+              karyawanId: emp.id,
+              periode: targetPeriode,
+              jenis: cleanJenis,
+              nominal,
+              isSystemKasbon: false,
+              pinjamanId: null,
+              keterangan: cleanKet,
+            });
+          }
+        });
+        const aksi = targets.length === 1 ? "Koreksi Potongan Karyawan" : "Input Potongan Terpilih";
+        const targetLabel =
+          targets.length === 1 ? `${targets[0].nama} — ${cleanJenis}` : `${cleanJenis} (${targets.length} org)`;
+        const detail =
+          nominal === 0
+            ? `Dihapus (${targetPeriode}) • ${cleanKet}`
+            : `Nominal ${fmtRp(nominal)} (${targetPeriode}) • ${cleanKet}`;
+        return {
+          ...prev,
+          deductions: nextDeds,
+          auditLogs: withAudit(prev, "Potongan", aksi, targetLabel, detail),
+        };
+      });
+
+      showToast(
+        nominal === 0
+          ? `Potongan ${cleanJenis} dihapus untuk ${targets.length} karyawan.`
+          : targets.length === 1
+            ? `Potongan ${cleanJenis} untuk ${targets[0].nama} diperbarui.`
+            : `Potongan ${cleanJenis} diterapkan ke ${targets.length} karyawan.`
+      );
+      return { ok: true, count: targets.length };
+    },
+    [data.employees, persist, showToast]
+  );
+
   const togglePayrollLock = useCallback(
     (lock: boolean) => {
       persist((prev) => ({
@@ -1134,6 +1217,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         cancelLoan,
         applyBulkDeduction,
         saveSingleDeduction,
+        applySelectedDeductions,
         togglePayrollLock,
         updateSettings,
         addBank,
