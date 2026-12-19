@@ -14,6 +14,10 @@ export function LoginView() {
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDemoHelp, setShowDemoHelp] = useState(true);
+  const outsourcingEnabled = (data.settings.businessMode || "hybrid") !== "direct";
+  const demoMitraAccounts = outsourcingEnabled
+    ? (data.mitraAccounts || []).filter((m) => m.active).slice(0, 2)
+    : [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,14 +92,18 @@ export function LoginView() {
                 loginMode === "staff" ? "bg-white text-brand font-semibold shadow-xs" : "text-slate-600"
               }`}
             >
-              Admin / Korlap
+              {outsourcingEnabled ? "Admin / PIC Mitra" : "Admin / Korlap"}
             </button>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4" autoComplete="off">
             <div>
               <label htmlFor="login-id" className="block text-[13px] font-medium text-slate-700 mb-1.5">
-                {loginMode === "employee" ? "NIK Karyawan (16 Digit)" : "Username Admin / Korlap"}
+                {loginMode === "employee"
+                  ? "NIK Karyawan (16 Digit)"
+                  : outsourcingEnabled
+                    ? "Username Admin / Korlap / PIC Mitra"
+                    : "Username Admin / Korlap"}
               </label>
               {loginMode === "employee" ? (
                 <NumericInput
@@ -117,7 +125,7 @@ export function LoginView() {
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="admin / korlap / keuangan"
+                    placeholder={outsourcingEnabled ? "admin / korlap / mitra_jnt" : "admin / korlap / keuangan"}
                     className="w-full pl-9 pr-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-brand"
                   />
                 </div>
@@ -179,7 +187,7 @@ export function LoginView() {
           >
             <span className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-brand" />
-              Akun Demo Pengujian (4 Peran)
+              Akun Demo Pengujian ({outsourcingEnabled ? "5 Peran · Termasuk PIC Mitra" : "4 Peran"})
             </span>
             {showDemoHelp ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
           </button>
@@ -207,6 +215,33 @@ export function LoginView() {
                     </div>
                   </button>
                 ))}
+                {demoMitraAccounts.map((m) => {
+                  const loc = data.locations.find((l) => l.id === m.lokasiId);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setLoginMode("staff");
+                        quickLogin(m.username, m.password);
+                      }}
+                      className="w-full text-left p-3 rounded-md border border-brand/30 bg-brand/[0.02] hover:border-brand hover:bg-brand/5 transition flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-brand">
+                          PIC Mitra ({loc?.nama || m.namaPic})
+                        </div>
+                        <div className="text-xs text-slate-500 truncate mt-0.5">
+                          Cek kehadiran, sanggahan &amp; approval UCC ({m.namaPic})
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 tabular text-xs text-slate-600">
+                        <div>ID: <strong className="text-slate-900">{m.username}</strong></div>
+                        <div>PW: <strong className="text-slate-900">{m.password}</strong></div>
+                      </div>
+                    </button>
+                  );
+                })}
                 <button
                   type="button"
                   onClick={quickLoginDemoEmployee}

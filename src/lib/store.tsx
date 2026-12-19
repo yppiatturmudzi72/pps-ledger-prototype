@@ -8,9 +8,12 @@ import type {
   LeaveRequest,
   LeaveType,
   LocationItem,
+  MitraAccount,
   SessionUser,
   ShiftAssignment,
   ShiftDefinition,
+  UccConfig,
+  UccDocumentRecord,
   WorkRule,
 } from "./types";
 import {
@@ -36,6 +39,13 @@ import {
   resolveEmployeeShiftForDate,
   resolveEmployeeWorkRule,
 } from "./workRules";
+import {
+  calculateLocationUcc,
+  createPresetUccConfig,
+  makeDefaultInvoiceNumber,
+  makeDefaultUccNumber,
+  resolveLocationUccConfig,
+} from "./ucc";
 
 const STORAGE_KEY = "pps_ledger_app_v2";
 
@@ -132,6 +142,20 @@ interface AppContextValue {
   approveLeaveRequest: (id: string) => void;
   rejectLeaveRequest: (id: string, alasanTolak: string) => void;
   cancelLeaveRequest: (id: string) => void;
+  saveLocationUccConfig: (locId: string, cfg: UccConfig) => { ok: boolean; error?: string };
+  addMitraAccount: (acc: Omit<MitraAccount, "id">) => { ok: boolean; error?: string };
+  toggleMitraAccount: (id: string) => void;
+  deleteMitraAccount: (id: string) => void;
+  submitUccToMitra: (lokasiId: string, periode: string) => { ok: boolean; error?: string };
+  addUccDispute: (
+    lokasiId: string,
+    periode: string,
+    payload: { karyawanId?: string; karyawanNama: string; tanggal: string; catatanMitra: string }
+  ) => { ok: boolean; error?: string };
+  resolveUccDispute: (lokasiId: string, periode: string, disputeId: string, tanggapanVendor: string) => void;
+  approveUccByMitra: (lokasiId: string, periode: string) => { ok: boolean; error?: string };
+  reopenUccToDraft: (lokasiId: string, periode: string) => void;
+  issueInvoiceFromUcc: (lokasiId: string, periode: string, customInvoiceNumber?: string) => { ok: boolean; error?: string };
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -159,9 +183,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (parsed.settings && parsed.settings.companyName === "PT. PUTRA PERDANA SELARAS") {
             parsed.settings.companyName = "PT ADHI GUNA LESTARI PERKASA";
           }
-          // Migrasi otomatis koordinat, radius geofence & multi-shift pabrik untuk data lama di localStorage
+          if (parsed.settings && !parsed.settings.businessMode) {
+            parsed.settings.businessMode = "hybrid";
+          }
+          // Migrasi otomatis koordinat, radius geofence, multi-shift, tipe unit & UCC kustom untuk data lama di localStorage
+          const seedFresh = createSeedData();
           if (Array.isArray(parsed.locations)) {
-            const seedLocs = createSeedData().locations;
+            const seedLocs = seedFresh.locations;
             const seedMap = new Map(seedLocs.map((l) => [l.id, l]));
             parsed.locations = parsed.locations.map((loc, idx) => {
               const fallback = seedMap.get(loc.id) || seedLocs[idx % seedLocs.length];
@@ -196,15 +224,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   typeof loc.earlyOutPenaltyEnabled === "boolean"
                     ? loc.earlyOutPenaltyEnabled
                     : fallback.earlyOutPenaltyEnabled ?? false,
+                unitType: loc.unitType || fallback.unitType || "mitra",
+                uccConfig: loc.uccConfig
+                  ? resolveLocationUccConfig(loc)
+                  : fallback.uccConfig || createPresetUccConfig(loc, "simple_mandays"),
               };
             });
           }
           // Migrasi otomatis pengajuan izin/sakit/cuti bila belum ada di localStorage lama
           if (!Array.isArray(parsed.leaveRequests)) {
-            parsed.leaveRequests = createSeedData().leaveRequests;
+            parsed.leaveRequests = seedFresh.leaveRequests;
+          }
+          if (!Array.isArray(parsed.mitraAccounts)) {
+            parsed.mitraAccounts = seedFresh.mitraAccounts;
+          }
+          if (!Array.isArray(parsed.uccRecords)) {
+            parsed.uccRecords = seedFresh.uccRecords;
           }
           // Migrasi otomatis multi-shift, skema kerja/upah (workRules), dan roster mingguan
-          const seedFresh = createSeedData();
           if (!Array.isArray(parsed.shifts) || parsed.shifts.length === 0) {
             parsed.shifts = seedFresh.shifts;
           }
@@ -308,7 +345,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ok: true };
       }
 
-      // 2. Check employee NIK
+      // 2. Check PIC Mitra / Klien accounts
+      const mitra = (data.mitraAccounts || []).find(
+        (m) => m.username.toLowerCase() === idTrim.toLowerCase() && m.password === pwTrim
+      );
+      if (mitra) {
+        if ((data.settings.businessMode || "hybrid") === "direct") {
+          return { ok: false, error: "Portal PIC Mitra sedang nonaktif (mode Perusahaan Langsung)." };
+        }
+        if (!mitra.active) {
+          return { ok: false, error: "Akun PIC Mitra ini sedang dinonaktifkan oleh Admin." };
+        }
+        const loc = data.locations.find((l) => l.id === mitra.lokasiId);
+        if (!loc) {
+          return { ok: false, error: "Lokasi Mitra untuk akun ini tidak ditemukan." };
+        }
+        const user: SessionUser = {
+          id: mitra.id,
+          username: mitra.username,
+          name: mitra.namaPic,
+          role: "mitra",
+          roleLabel: "PIC Mitra / Klien",
+          scopeLabel: loc.nama,
+          lokasiId: loc.id,
+        };
+        persist((prev) => ({ ...prev, session: user }));
+        showToast(`Selamat datang, ${mitra.namaPic} (${loc.nama})`);
+        return { ok: true };
+      }
+
+      // 3. Check employee NIK
       const emp = data.employees.find((e) => e.nik === idTrim && e.password === pwTrim);
       if (emp) {
         if (emp.status === "Resign" || emp.status === "Nonaktif") {
@@ -332,7 +398,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: false, error: "Username / NIK atau password tidak sesuai." };
     },
-    [data.employees, data.locations, persist, showToast]
+    [data.employees, data.locations, data.mitraAccounts, data.settings.businessMode, persist, showToast]
   );
 
   const logout = useCallback(() => {
@@ -955,6 +1021,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateSettings = useCallback(
     (patch: Partial<AppSettings>) => {
+      const isModeOnly = Object.keys(patch).length === 1 && "businessMode" in patch;
       persist((prev) => {
         const next = { ...prev.settings, ...patch };
         return {
@@ -963,13 +1030,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           auditLogs: withAudit(
             prev,
             "Pengaturan",
-            "Ubah Aturan Koperasi",
-            "Jadwal & Limit",
-            `Tgl ${next.koperasiOpenDay}-${next.koperasiCloseDay}, Limit ${next.limitPercent}%, Admin ${fmtRp(next.flatAdminFee)}, Mode: ${next.overrideMode}`
+            isModeOnly ? "Ubah Mode Bisnis" : "Ubah Pengaturan Sistem",
+            isModeOnly ? "Mode Operasional" : "Jadwal & Limit",
+            isModeOnly
+              ? `Mode operasional diubah ke: ${next.businessMode === "direct" ? "Perusahaan Langsung" : next.businessMode === "outsourcing" ? "Khusus Outsourcing" : "Hybrid (Internal & Mitra)"}`
+              : `Tgl ${next.koperasiOpenDay}-${next.koperasiCloseDay}, Limit ${next.limitPercent}%, Admin ${fmtRp(next.flatAdminFee)}, Mode: ${next.overrideMode}`
           ),
         };
       });
-      showToast("Pengaturan koperasi tersimpan.");
+      showToast(isModeOnly ? "Mode operasional bisnis diperbarui." : "Pengaturan sistem tersimpan.");
     },
     [persist, showToast]
   );
@@ -1092,6 +1161,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const nextDefaultRuleId =
         locInput.defaultWorkRuleId || data.workRules[0]?.id || DEFAULT_WORK_RULES[0].id;
       const defRuleObj = data.workRules.find((r) => r.id === nextDefaultRuleId);
+      const defaultUnitType =
+        locInput.unitType ||
+        ((data.settings.businessMode || "hybrid") === "direct" ? "internal" : "mitra");
       const newLoc: LocationItem = {
         ...locInput,
         id: "loc-" + Date.now(),
@@ -1109,6 +1181,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         latePenaltyBlockMinutes: Math.max(1, Math.round(locInput.latePenaltyBlockMinutes ?? 30)),
         latePenaltyPerBlock: Math.max(0, Math.round(locInput.latePenaltyPerBlock ?? 15000)),
         earlyOutPenaltyEnabled: Boolean(locInput.earlyOutPenaltyEnabled),
+        unitType: defaultUnitType,
+        uccConfig:
+          locInput.uccConfig ||
+          createPresetUccConfig(
+            { nama: cleanName, kode: cleanKode, rate12h: locInput.rate12h || 100000 },
+            "simple_mandays"
+          ),
       };
       persist((prev) => ({
         ...prev,
@@ -1118,13 +1197,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           "Pengaturan",
           "Tambah Lokasi Pabrik",
           `${newLoc.nama} (${newLoc.kode})`,
-          `Default Skema: ${defRuleObj?.nama || "-"} • ${nextShiftIds.length} Shift • Denda: ${formatLatePenaltySummary(newLoc)}`
+          `Tipe: ${defaultUnitType === "mitra" ? "Mitra Outsourcing" : "Internal"} • Default Skema: ${defRuleObj?.nama || "-"} • ${nextShiftIds.length} Shift • Denda: ${formatLatePenaltySummary(newLoc)}`
         ),
       }));
-      showToast(`Lokasi pabrik ${newLoc.nama} ditambahkan.`);
+      showToast(`Perusahaan ${newLoc.nama} ditambahkan.`);
       return { ok: true };
     },
-    [data.locations, data.shifts, data.workRules, persist, showToast]
+    [data.locations, data.settings.businessMode, data.shifts, data.workRules, persist, showToast]
   );
 
   const saveShift = useCallback(
@@ -1824,6 +1903,428 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [persist, showToast]
   );
 
+  const saveLocationUccConfig = useCallback(
+    (locId: string, cfg: UccConfig): { ok: boolean; error?: string } => {
+      const loc = data.locations.find((l) => l.id === locId);
+      if (!loc) return { ok: false, error: "Perusahaan Mitra tidak ditemukan." };
+      if (!cfg.documentTitle.trim()) {
+        return { ok: false, error: "Judul Berita Acara UCC wajib diisi." };
+      }
+      if (cfg.billingDailyRate <= 0) {
+        return { ok: false, error: "Tarif Billing Harian Mitra harus lebih dari Rp 0." };
+      }
+      const cleaned: UccConfig = {
+        ...cfg,
+        documentTitle: cfg.documentTitle.trim(),
+        invoiceTitle: cfg.invoiceTitle.trim() || "PROFORMA INVOICE JASA TENAGA KERJA",
+        cutoffLabel: cfg.cutoffLabel.trim() || "Tanggal 1 – Akhir Bulan",
+        billingDailyRate: Math.max(0, Math.round(cfg.billingDailyRate)),
+        billingOvertimeRate: Math.max(0, Math.round(cfg.billingOvertimeRate)),
+        managementFeeValue: Math.max(0, Number(cfg.managementFeeValue) || 0),
+        ppnPercent: Math.max(0, Math.min(30, Number(cfg.ppnPercent) || 0)),
+        pph23Percent: Math.max(0, Math.min(20, Number(cfg.pph23Percent) || 0)),
+        components: cfg.components.map((c) => ({
+          ...c,
+          nama: c.nama.trim() || "Komponen Tambahan",
+          value: Math.max(0, Number(c.value) || 0),
+          catatan: c.catatan?.trim() || "",
+        })),
+      };
+      persist((prev) => ({
+        ...prev,
+        locations: prev.locations.map((l) =>
+          l.id === locId ? { ...l, uccConfig: cleaned } : l
+        ),
+        auditLogs: withAudit(
+          prev,
+          "UCC & Billing",
+          "Simpan Konfigurasi UCC Kustom",
+          loc.nama,
+          `Tarif Billing ${fmtRp(cleaned.billingDailyRate)}/hr • ${cleaned.components.filter((c) => c.active).length} komponen aktif • Harga Mitra: ${cleaned.showPricingToMitra ? "Tampil" : "Tersembunyi"}`
+        ),
+      }));
+      showToast(`Konfigurasi UCC kustom ${loc.nama} tersimpan.`);
+      return { ok: true };
+    },
+    [data.locations, persist, showToast]
+  );
+
+  const addMitraAccount = useCallback(
+    (acc: Omit<MitraAccount, "id">): { ok: boolean; error?: string } => {
+      const uname = acc.username.trim().toLowerCase();
+      const nama = acc.namaPic.trim();
+      const pw = acc.password.trim();
+      if (!uname || !nama || !pw) {
+        return { ok: false, error: "Nama PIC, username, dan password wajib diisi." };
+      }
+      if (pw.length < 5) {
+        return { ok: false, error: "Password akun PIC Mitra minimal 5 karakter." };
+      }
+      if (
+        STAFF_ACCOUNTS.some((s) => s.username.toLowerCase() === uname) ||
+        (data.mitraAccounts || []).some((m) => m.username.toLowerCase() === uname)
+      ) {
+        return { ok: false, error: `Username "${uname}" sudah digunakan.` };
+      }
+      const loc = data.locations.find((l) => l.id === acc.lokasiId);
+      if (!loc) return { ok: false, error: "Pilih perusahaan Mitra terlebih dahulu." };
+      const newAcc: MitraAccount = {
+        id: "mtr-" + Date.now(),
+        username: uname,
+        password: pw,
+        namaPic: nama,
+        jabatan: acc.jabatan.trim() || `PIC ${loc.nama}`,
+        lokasiId: loc.id,
+        active: acc.active,
+      };
+      persist((prev) => ({
+        ...prev,
+        mitraAccounts: [newAcc, ...(prev.mitraAccounts || [])],
+        auditLogs: withAudit(
+          prev,
+          "Akses Mitra",
+          "Tambah Akun PIC Mitra",
+          `${newAcc.namaPic} (${newAcc.username})`,
+          `Mitra: ${loc.nama}`
+        ),
+      }));
+      showToast(`Akun PIC Mitra ${newAcc.username} untuk ${loc.nama} dibuat.`);
+      return { ok: true };
+    },
+    [data.locations, data.mitraAccounts, persist, showToast]
+  );
+
+  const toggleMitraAccount = useCallback(
+    (id: string) => {
+      persist((prev) => {
+        const target = (prev.mitraAccounts || []).find((m) => m.id === id);
+        if (!target) return prev;
+        const nextActive = !target.active;
+        return {
+          ...prev,
+          mitraAccounts: (prev.mitraAccounts || []).map((m) =>
+            m.id === id ? { ...m, active: nextActive } : m
+          ),
+          auditLogs: withAudit(
+            prev,
+            "Akses Mitra",
+            nextActive ? "Aktifkan Akun PIC Mitra" : "Nonaktifkan Akun PIC Mitra",
+            `${target.namaPic} (${target.username})`,
+            `Status diubah menjadi ${nextActive ? "Aktif" : "Nonaktif"}`
+          ),
+        };
+      });
+      showToast("Status akun PIC Mitra diperbarui.");
+    },
+    [persist, showToast]
+  );
+
+  const deleteMitraAccount = useCallback(
+    (id: string) => {
+      persist((prev) => {
+        const target = (prev.mitraAccounts || []).find((m) => m.id === id);
+        if (!target) return prev;
+        return {
+          ...prev,
+          mitraAccounts: (prev.mitraAccounts || []).filter((m) => m.id !== id),
+          auditLogs: withAudit(
+            prev,
+            "Akses Mitra",
+            "Hapus Akun PIC Mitra",
+            `${target.namaPic} (${target.username})`,
+            "Akses login Mitra dicabut"
+          ),
+        };
+      });
+      showToast("Akun PIC Mitra dihapus.");
+    },
+    [persist, showToast]
+  );
+
+  const submitUccToMitra = useCallback(
+    (lokasiId: string, periode: string): { ok: boolean; error?: string } => {
+      const loc = data.locations.find((l) => l.id === lokasiId);
+      if (!loc) return { ok: false, error: "Mitra tidak ditemukan." };
+      const nowStr = makeTimestamp();
+      persist((prev) => {
+        const records = [...(prev.uccRecords || [])];
+        const idx = records.findIndex((r) => r.lokasiId === lokasiId && r.periode === periode);
+        const actor = prev.session?.name || "Admin";
+        if (idx >= 0) {
+          records[idx] = {
+            ...records[idx],
+            status: "Menunggu Mitra",
+            submittedBy: actor,
+            submittedAt: nowStr,
+            snapshot: undefined,
+          };
+        } else {
+          records.unshift({
+            id: `ucc-${lokasiId}-${periode}`,
+            lokasiId,
+            periode,
+            nomorUcc: makeDefaultUccNumber(loc.kode, periode),
+            status: "Menunggu Mitra",
+            submittedBy: actor,
+            submittedAt: nowStr,
+            disputes: [],
+          });
+        }
+        return {
+          ...prev,
+          uccRecords: records,
+          auditLogs: withAudit(
+            prev,
+            "UCC & Billing",
+            "Ajukan UCC ke Mitra",
+            `${loc.nama} (${periode})`,
+            `Dikirim ke PIC Mitra untuk verifikasi kehadiran & UCC`
+          ),
+        };
+      });
+      showToast(`UCC ${loc.nama} (${periode}) dikirim ke PIC Mitra untuk verifikasi.`);
+      return { ok: true };
+    },
+    [data.locations, persist, showToast]
+  );
+
+  const addUccDispute = useCallback(
+    (
+      lokasiId: string,
+      periode: string,
+      payload: { karyawanId?: string; karyawanNama: string; tanggal: string; catatanMitra: string }
+    ): { ok: boolean; error?: string } => {
+      const loc = data.locations.find((l) => l.id === lokasiId);
+      if (!loc) return { ok: false, error: "Mitra tidak ditemukan." };
+      if (!payload.catatanMitra.trim()) {
+        return { ok: false, error: "Catatan sanggahan wajib diisi." };
+      }
+      const nowStr = makeTimestamp();
+      persist((prev) => {
+        const records = [...(prev.uccRecords || [])];
+        const idx = records.findIndex((r) => r.lokasiId === lokasiId && r.periode === periode);
+        const actor = prev.session?.name || "PIC Mitra";
+        const newNote = {
+          id: "dsp-" + Date.now(),
+          karyawanId: payload.karyawanId,
+          karyawanNama: payload.karyawanNama.trim() || "Umum / Seluruh Tim",
+          tanggal: payload.tanggal || TODAY_DATE,
+          catatanMitra: payload.catatanMitra.trim(),
+          createdBy: actor,
+          createdAt: nowStr,
+          resolved: false,
+        };
+        if (idx >= 0) {
+          records[idx] = {
+            ...records[idx],
+            status: "Perlu Revisi",
+            disputes: [newNote, ...records[idx].disputes],
+          };
+        } else {
+          records.unshift({
+            id: `ucc-${lokasiId}-${periode}`,
+            lokasiId,
+            periode,
+            nomorUcc: makeDefaultUccNumber(loc.kode, periode),
+            status: "Perlu Revisi",
+            disputes: [newNote],
+          });
+        }
+        return {
+          ...prev,
+          uccRecords: records,
+          auditLogs: withAudit(
+            prev,
+            "UCC & Billing",
+            "Catatan Sanggahan Mitra",
+            `${loc.nama} (${newNote.karyawanNama} · ${newNote.tanggal})`,
+            newNote.catatanMitra
+          ),
+        };
+      });
+      showToast("Catatan sanggahan dikirim ke tim Vendor. Status UCC menjadi Perlu Revisi.");
+      return { ok: true };
+    },
+    [data.locations, persist, showToast]
+  );
+
+  const resolveUccDispute = useCallback(
+    (lokasiId: string, periode: string, disputeId: string, tanggapanVendor: string) => {
+      const nowStr = makeTimestamp();
+      persist((prev) => {
+        const loc = prev.locations.find((l) => l.id === lokasiId);
+        const records = (prev.uccRecords || []).map((r) => {
+          if (r.lokasiId !== lokasiId || r.periode !== periode) return r;
+          return {
+            ...r,
+            disputes: r.disputes.map((d) =>
+              d.id === disputeId
+                ? {
+                    ...d,
+                    resolved: true,
+                    tanggapanVendor: tanggapanVendor.trim() || "Sudah diperiksa dan diperbarui di absensi.",
+                    resolvedAt: nowStr,
+                  }
+                : d
+            ),
+          };
+        });
+        return {
+          ...prev,
+          uccRecords: records,
+          auditLogs: withAudit(
+            prev,
+            "UCC & Billing",
+            "Tindak Lanjuti Sanggahan",
+            `${loc?.nama || lokasiId} (${periode})`,
+            tanggapanVendor.trim() || "Sanggahan ditandai selesai"
+          ),
+        };
+      });
+      showToast("Sanggahan ditandai selesai. Anda dapat mengajukan ulang UCC ke Mitra.");
+    },
+    [persist, showToast]
+  );
+
+  const approveUccByMitra = useCallback(
+    (lokasiId: string, periode: string): { ok: boolean; error?: string } => {
+      const loc = data.locations.find((l) => l.id === lokasiId);
+      if (!loc) return { ok: false, error: "Mitra tidak ditemukan." };
+      const existing = (data.uccRecords || []).find(
+        (r) => r.lokasiId === lokasiId && r.periode === periode
+      );
+      const openDisputes = (existing?.disputes || []).filter((d) => !d.resolved).length;
+      if (openDisputes > 0) {
+        return {
+          ok: false,
+          error: `Masih ada ${openDisputes} catatan sanggahan yang belum selesai ditindaklanjuti.`,
+        };
+      }
+      const nowStr = makeTimestamp();
+      persist((prev) => {
+        const targetLoc = prev.locations.find((l) => l.id === lokasiId) || loc;
+        const snapshot = {
+          ...calculateLocationUcc(prev, targetLoc, periode),
+          capturedAt: nowStr,
+        };
+        const actor = prev.session?.name || "PIC Mitra";
+        const records = [...(prev.uccRecords || [])];
+        const idx = records.findIndex((r) => r.lokasiId === lokasiId && r.periode === periode);
+        const nextRec: UccDocumentRecord =
+          idx >= 0
+            ? {
+                ...records[idx],
+                status: "Disetujui",
+                approvedBy: actor,
+                approvedAt: nowStr,
+                snapshot,
+              }
+            : {
+                id: `ucc-${lokasiId}-${periode}`,
+                lokasiId,
+                periode,
+                nomorUcc: makeDefaultUccNumber(targetLoc.kode, periode),
+                status: "Disetujui",
+                approvedBy: actor,
+                approvedAt: nowStr,
+                disputes: [],
+                snapshot,
+              };
+        if (idx >= 0) records[idx] = nextRec;
+        else records.unshift(nextRec);
+        return {
+          ...prev,
+          uccRecords: records,
+          auditLogs: withAudit(
+            prev,
+            "UCC & Billing",
+            "Setujui & Kunci UCC",
+            `${targetLoc.nama} (${periode})`,
+            `Disetujui oleh ${actor} • Total ${snapshot.totalHariEfektif} hari efektif • Nilai ${fmtRp(snapshot.grandTotal)}`
+          ),
+        };
+      });
+      showToast(`UCC ${loc.nama} (${periode}) resmi disetujui & dikunci sebagai dasar Invoice.`);
+      return { ok: true };
+    },
+    [data.locations, data.uccRecords, persist, showToast]
+  );
+
+  const reopenUccToDraft = useCallback(
+    (lokasiId: string, periode: string) => {
+      persist((prev) => {
+        const loc = prev.locations.find((l) => l.id === lokasiId);
+        return {
+          ...prev,
+          uccRecords: (prev.uccRecords || []).map((r) =>
+            r.lokasiId === lokasiId && r.periode === periode
+              ? {
+                  ...r,
+                  status: "Draft",
+                  approvedBy: undefined,
+                  approvedAt: undefined,
+                  snapshot: undefined,
+                }
+              : r
+          ),
+          auditLogs: withAudit(
+            prev,
+            "UCC & Billing",
+            "Buka Kunci UCC",
+            `${loc?.nama || lokasiId} (${periode})`,
+            "Dikembalikan ke Draft oleh Super Admin untuk revisi"
+          ),
+        };
+      });
+      showToast("Kunci UCC dibuka kembali ke status Draft.");
+    },
+    [persist, showToast]
+  );
+
+  const issueInvoiceFromUcc = useCallback(
+    (lokasiId: string, periode: string, customInvoiceNumber?: string): { ok: boolean; error?: string } => {
+      const loc = data.locations.find((l) => l.id === lokasiId);
+      if (!loc) return { ok: false, error: "Mitra tidak ditemukan." };
+      const existing = (data.uccRecords || []).find(
+        (r) => r.lokasiId === lokasiId && r.periode === periode
+      );
+      if (!existing || existing.status !== "Disetujui") {
+        return {
+          ok: false,
+          error: "Proforma Invoice hanya dapat diterbitkan setelah UCC berstatus Disetujui oleh PIC Mitra.",
+        };
+      }
+      const invNum = (customInvoiceNumber || "").trim() || makeDefaultInvoiceNumber(loc.kode, periode);
+      const nowStr = makeTimestamp();
+      persist((prev) => {
+        const actor = prev.session?.name || "Finance";
+        return {
+          ...prev,
+          uccRecords: (prev.uccRecords || []).map((r) =>
+            r.lokasiId === lokasiId && r.periode === periode
+              ? {
+                  ...r,
+                  invoiceNumber: invNum,
+                  invoiceIssuedBy: actor,
+                  invoiceIssuedAt: nowStr,
+                }
+              : r
+          ),
+          auditLogs: withAudit(
+            prev,
+            "UCC & Billing",
+            "Terbitkan Proforma Invoice",
+            `${invNum} (${loc.nama})`,
+            `Dasar UCC ${existing.nomorUcc} • Diterbitkan oleh ${actor}`
+          ),
+        };
+      });
+      showToast(`Proforma Invoice ${invNum} berhasil diterbitkan.`);
+      return { ok: true };
+    },
+    [data.locations, data.uccRecords, persist, showToast]
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -1875,6 +2376,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         approveLeaveRequest,
         rejectLeaveRequest,
         cancelLeaveRequest,
+        saveLocationUccConfig,
+        addMitraAccount,
+        toggleMitraAccount,
+        deleteMitraAccount,
+        submitUccToMitra,
+        addUccDispute,
+        resolveUccDispute,
+        approveUccByMitra,
+        reopenUccToDraft,
+        issueInvoiceFromUcc,
       }}
     >
       {children}

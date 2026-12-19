@@ -1,4 +1,6 @@
-export type Role = "super_admin" | "korlap" | "finance" | "employee";
+export type Role = "super_admin" | "korlap" | "finance" | "mitra" | "employee";
+export type BusinessMode = "direct" | "outsourcing" | "hybrid";
+export type LocationUnitType = "internal" | "mitra";
 
 export interface SessionUser {
   id: string;
@@ -13,6 +15,155 @@ export interface SessionUser {
 
 export type WageMode = "hourly" | "block";
 export type LatePenaltyMode = "none" | "per_minute" | "per_block";
+
+export type UccComponentCalcType =
+  | "per_day"
+  | "per_hour"
+  | "per_ot_hour"
+  | "flat_per_head"
+  | "percent_of_base";
+
+export type ManagementFeeMode = "none" | "percent" | "flat_per_head";
+export type PpnMode = "none" | "fee_only" | "total";
+export type UccStatus = "Draft" | "Menunggu Mitra" | "Perlu Revisi" | "Disetujui";
+
+export interface UccComponentItem {
+  id: string;
+  nama: string;
+  calcType: UccComponentCalcType;
+  value: number;
+  active: boolean;
+  catatan?: string;
+}
+
+export interface UccSigners {
+  vendorTitle: string;
+  vendorName: string;
+  mitraTitle: string;
+  mitraName: string;
+}
+
+export interface UccConfig {
+  documentTitle: string;
+  invoiceTitle: string;
+  cutoffLabel: string;
+  showPricingToMitra: boolean;
+  showPhotoGpsToMitra: boolean;
+  billingDailyRate: number;
+  billingOvertimeRate: number;
+  components: UccComponentItem[];
+  managementFeeMode: ManagementFeeMode;
+  managementFeeValue: number;
+  ppnMode: PpnMode;
+  ppnPercent: number;
+  pph23Enabled: boolean;
+  pph23Percent: number;
+  signers: UccSigners;
+}
+
+export interface MitraAccount {
+  id: string;
+  username: string;
+  password: string;
+  namaPic: string;
+  jabatan: string;
+  lokasiId: string;
+  active: boolean;
+}
+
+export interface UccDisputeNote {
+  id: string;
+  karyawanId?: string;
+  karyawanNama: string;
+  tanggal: string;
+  catatanMitra: string;
+  createdBy: string;
+  createdAt: string;
+  resolved: boolean;
+  tanggapanVendor?: string;
+  resolvedAt?: string;
+}
+
+export interface UccEmployeeLine {
+  karyawanId: string;
+  nik: string;
+  nama: string;
+  statusKaryawan: EmployeeStatus;
+  hariHadir: number;
+  hariPenuh: number;
+  hariSetengah: number;
+  hariKurangJam: number;
+  hariEfektif: number;
+  hariTidakHadir: number;
+  totalJamKerja: number;
+  totalJamLembur: number;
+  totalMenitTelat: number;
+  baseBilling: number;
+  otBilling: number;
+  customComponentsTotal: number;
+  componentBreakdown: { id: string; nama: string; nominal: number }[];
+  totalPersonelBilling: number;
+}
+
+export interface UccComponentSummary {
+  id: string;
+  nama: string;
+  calcType: UccComponentCalcType;
+  value: number;
+  catatan?: string;
+  nominal: number;
+}
+
+export interface UccCalculationResult {
+  lokasiId: string;
+  lokasiNama: string;
+  lokasiKode: string;
+  periode: string;
+  headcount: number;
+  totalHariHadir: number;
+  totalHariPenuh: number;
+  totalHariSetengah: number;
+  totalHariEfektif: number;
+  totalJamKerja: number;
+  totalJamLembur: number;
+  baseBillingTotal: number;
+  otBillingTotal: number;
+  componentSummaries: UccComponentSummary[];
+  customComponentsTotal: number;
+  subtotalDirectCost: number;
+  managementFeeMode: ManagementFeeMode;
+  managementFeeValue: number;
+  managementFeeNominal: number;
+  dppTotal: number;
+  ppnMode: PpnMode;
+  ppnPercent: number;
+  ppnBase: number;
+  ppnNominal: number;
+  grandTotal: number;
+  pph23Enabled: boolean;
+  pph23Percent: number;
+  pph23Nominal: number;
+  netPayableAfterPph23: number;
+  lines: UccEmployeeLine[];
+  capturedAt?: string;
+}
+
+export interface UccDocumentRecord {
+  id: string;
+  lokasiId: string;
+  periode: string;
+  nomorUcc: string;
+  status: UccStatus;
+  submittedBy?: string;
+  submittedAt?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  disputes: UccDisputeNote[];
+  snapshot?: UccCalculationResult;
+  invoiceNumber?: string;
+  invoiceIssuedBy?: string;
+  invoiceIssuedAt?: string;
+}
 
 export interface ShiftDefinition {
   id: string;
@@ -73,6 +224,8 @@ export interface LocationItem {
   latePenaltyBlockMinutes?: number;
   latePenaltyPerBlock?: number;
   earlyOutPenaltyEnabled?: boolean;
+  unitType?: LocationUnitType;
+  uccConfig?: UccConfig;
   active: boolean;
 }
 
@@ -215,6 +368,7 @@ export interface DeductionRecord {
 
 export interface AppSettings {
   companyName: string;
+  businessMode?: BusinessMode;
   koperasiOpenDay: number;
   koperasiCloseDay: number;
   weekdaysOnly: boolean;
@@ -277,6 +431,8 @@ export interface AppDataState {
   leaveRequests: LeaveRequest[];
   loans: LoanRequest[];
   deductions: DeductionRecord[];
+  mitraAccounts?: MitraAccount[];
+  uccRecords?: UccDocumentRecord[];
   settings: AppSettings;
   auditLogs: AuditLog[];
 }

@@ -9,9 +9,11 @@ import type {
   LeaveRequest,
   LoanRequest,
   LocationItem,
+  MitraAccount,
   PayrollSummary,
   SessionUser,
   ShiftAssignment,
+  UccDocumentRecord,
 } from "./types";
 import {
   DEFAULT_SHIFTS,
@@ -20,6 +22,12 @@ import {
   resolveEmployeeShiftForDate,
   resolveEmployeeWorkRule,
 } from "./workRules";
+import {
+  calculateLocationUcc,
+  createPresetUccConfig,
+  makeDefaultInvoiceNumber,
+  makeDefaultUccNumber,
+} from "./ucc";
 
 export const CURRENT_PERIOD = "2026-12";
 export const TODAY_DATE = "2026-12-16"; // Rabu, 16 Desember 2026
@@ -83,16 +91,24 @@ export const DEMO_EMPLOYEE_LOGIN = {
 };
 
 export function createSeedData(): AppDataState {
-  const locations: LocationItem[] = [
-    { id: "loc-1", kode: "JNT-KTP", nama: "DC JNT KATAPANG", alamat: "Jl. Terusan Kopo Km 11, Katapang, Kab. Bandung", lat: -6.99325, lng: 107.56214, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8", "shf-panjang-12"], defaultWorkRuleId: "wr-12h-hourly", graceMinutes: 10, latePenaltyMode: "per_minute", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, active: true },
-    { id: "loc-2", kode: "SBT-BDG", nama: "SETIA BUSANA TEX", alamat: "Jl. Raya Banjaran Km 12, Baleendah, Kab. Bandung", lat: -7.01248, lng: 107.61942, radiusMeters: 200, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 15, latePenaltyMode: "per_block", latePenaltyPerMinute: 1000, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: true, active: true },
-    { id: "loc-3", kode: "LKJ-CMH", nama: "LKJ", alamat: "Jl. Industri Cimahi Selatan No. 18, Cimahi", lat: -6.90612, lng: 107.53588, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 15, latePenaltyMode: "per_block", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 10000, earlyOutPenaltyEnabled: false, active: true },
-    { id: "loc-4", kode: "CAM-SEC", nama: "CAM SECURITY", alamat: "Jl. Raya Padalarang No. 88, Bandung Barat", lat: -6.84291, lng: 107.47935, radiusMeters: 200, rate12h: 105000, jamMasuk: "08:00", jamPulang: "20:00", shiftIds: ["shf-pagi-8", "shf-malam-8", "shf-panjang-12"], defaultWorkRuleId: "wr-12h-block", graceMinutes: 5, latePenaltyMode: "per_minute", latePenaltyPerMinute: 1000, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 25000, earlyOutPenaltyEnabled: true, active: true },
-    { id: "loc-5", kode: "CMB-PDL", nama: "COMBIPHAR", alamat: "Jl. Raya Simpang No. 383, Padalarang, Bandung Barat", lat: -6.85114, lng: 107.49261, radiusMeters: 250, rate12h: 110000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8", "shf-panjang-12"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 10, latePenaltyMode: "per_block", latePenaltyPerMinute: 1000, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 20000, earlyOutPenaltyEnabled: true, active: true },
-    { id: "loc-6", kode: "RYL-SRG", nama: "ROYAL", alamat: "Jl. Raya Soreang-Banjaran Km 3, Soreang", lat: -7.02684, lng: 107.53192, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-panjang-12"], defaultWorkRuleId: "wr-12h-hourly", graceMinutes: 10, latePenaltyMode: "per_minute", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, active: true },
-    { id: "loc-7", kode: "AMD-BDG", nama: "AMIDIS", alamat: "Jl. Soekarno-Hatta No. 720, Gedebage, Bandung", lat: -6.94218, lng: 107.68452, radiusMeters: 200, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 15, latePenaltyMode: "per_block", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, active: true },
-    { id: "loc-8", kode: "MSK-KTP", nama: "MASKINDO", alamat: "Kawasan Industri Katapang Blok C2, Kab. Bandung", lat: -6.99874, lng: 107.55409, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 10, latePenaltyMode: "per_minute", latePenaltyPerMinute: 750, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, active: true },
+  const baseLocations: LocationItem[] = [
+    { id: "loc-1", kode: "JNT-KTP", nama: "DC JNT KATAPANG", alamat: "Jl. Terusan Kopo Km 11, Katapang, Kab. Bandung", lat: -6.99325, lng: 107.56214, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8", "shf-panjang-12"], defaultWorkRuleId: "wr-12h-hourly", graceMinutes: 10, latePenaltyMode: "per_minute", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, unitType: "mitra", active: true },
+    { id: "loc-2", kode: "SBT-BDG", nama: "SETIA BUSANA TEX", alamat: "Jl. Raya Banjaran Km 12, Baleendah, Kab. Bandung", lat: -7.01248, lng: 107.61942, radiusMeters: 200, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 15, latePenaltyMode: "per_block", latePenaltyPerMinute: 1000, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: true, unitType: "mitra", active: true },
+    { id: "loc-3", kode: "LKJ-CMH", nama: "LKJ", alamat: "Jl. Industri Cimahi Selatan No. 18, Cimahi", lat: -6.90612, lng: 107.53588, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 15, latePenaltyMode: "per_block", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 10000, earlyOutPenaltyEnabled: false, unitType: "mitra", active: true },
+    { id: "loc-4", kode: "CAM-SEC", nama: "CAM SECURITY", alamat: "Jl. Raya Padalarang No. 88, Bandung Barat", lat: -6.84291, lng: 107.47935, radiusMeters: 200, rate12h: 105000, jamMasuk: "08:00", jamPulang: "20:00", shiftIds: ["shf-pagi-8", "shf-malam-8", "shf-panjang-12"], defaultWorkRuleId: "wr-12h-block", graceMinutes: 5, latePenaltyMode: "per_minute", latePenaltyPerMinute: 1000, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 25000, earlyOutPenaltyEnabled: true, unitType: "mitra", active: true },
+    { id: "loc-5", kode: "CMB-PDL", nama: "COMBIPHAR", alamat: "Jl. Raya Simpang No. 383, Padalarang, Bandung Barat", lat: -6.85114, lng: 107.49261, radiusMeters: 250, rate12h: 110000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8", "shf-panjang-12"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 10, latePenaltyMode: "per_block", latePenaltyPerMinute: 1000, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 20000, earlyOutPenaltyEnabled: true, unitType: "mitra", active: true },
+    { id: "loc-6", kode: "RYL-SRG", nama: "ROYAL", alamat: "Jl. Raya Soreang-Banjaran Km 3, Soreang", lat: -7.02684, lng: 107.53192, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-panjang-12"], defaultWorkRuleId: "wr-12h-hourly", graceMinutes: 10, latePenaltyMode: "per_minute", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, unitType: "mitra", active: true },
+    { id: "loc-7", kode: "AMD-BDG", nama: "AMIDIS", alamat: "Jl. Soekarno-Hatta No. 720, Gedebage, Bandung", lat: -6.94218, lng: 107.68452, radiusMeters: 200, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 15, latePenaltyMode: "per_block", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, unitType: "mitra", active: true },
+    { id: "loc-8", kode: "MSK-KTP", nama: "MASKINDO (UNIT INTERNAL)", alamat: "Kawasan Industri Katapang Blok C2, Kab. Bandung", lat: -6.99874, lng: 107.55409, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 10, latePenaltyMode: "per_minute", latePenaltyPerMinute: 750, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, unitType: "internal", active: true },
   ];
+
+  const locations: LocationItem[] = baseLocations.map((loc) => ({
+    ...loc,
+    uccConfig:
+      loc.id === "loc-5" || loc.id === "loc-4"
+        ? createPresetUccConfig(loc, "full_unit_cost")
+        : createPresetUccConfig(loc, "simple_mandays"),
+  }));
 
   const banks = ["BCA", "BRI", "BNI", "Mandiri", "BTN", "SeaBank", "Bank Jago", "NeoBank"];
 
@@ -439,6 +455,7 @@ export function createSeedData(): AppDataState {
 
   const settings: AppSettings = {
     companyName: "PT ADHI GUNA LESTARI PERKASA",
+    businessMode: "hybrid",
     koperasiOpenDay: 5,
     koperasiCloseDay: 25,
     weekdaysOnly: true,
@@ -537,8 +554,29 @@ export function createSeedData(): AppDataState {
     },
   ];
 
-  return {
-    session: null, // ALWAYS starts at Login screen!
+  const mitraAccounts: MitraAccount[] = [
+    {
+      id: "mtr-jnt",
+      username: "mitra_jnt",
+      password: "12345",
+      namaPic: "Rudi Hartono",
+      jabatan: "Operations Lead DC JNT",
+      lokasiId: "loc-1",
+      active: true,
+    },
+    {
+      id: "mtr-cmb",
+      username: "mitra_combiphar",
+      password: "12345",
+      namaPic: "Dewi Anggraini",
+      jabatan: "HRGA Site Coordinator",
+      lokasiId: "loc-5",
+      active: true,
+    },
+  ];
+
+  const draftState: AppDataState = {
+    session: null,
     locations,
     shifts,
     workRules,
@@ -550,8 +588,51 @@ export function createSeedData(): AppDataState {
     leaveRequests,
     loans,
     deductions,
+    mitraAccounts,
+    uccRecords: [],
     settings,
     auditLogs,
+  };
+
+  const loc1 = locations.find((l) => l.id === "loc-1")!;
+  const loc5 = locations.find((l) => l.id === "loc-5")!;
+  const loc5Snapshot = {
+    ...calculateLocationUcc(draftState, loc5, CURRENT_PERIOD),
+    capturedAt: "2026-12-16 10:15 WIB",
+  };
+
+  const uccRecords: UccDocumentRecord[] = [
+    {
+      id: `ucc-loc-1-${CURRENT_PERIOD}`,
+      lokasiId: "loc-1",
+      periode: CURRENT_PERIOD,
+      nomorUcc: makeDefaultUccNumber(loc1.kode, CURRENT_PERIOD),
+      status: "Menunggu Mitra",
+      submittedBy: "Asep Supriatna",
+      submittedAt: "2026-12-16 08:45 WIB",
+      disputes: [],
+    },
+    {
+      id: `ucc-loc-5-${CURRENT_PERIOD}`,
+      lokasiId: "loc-5",
+      periode: CURRENT_PERIOD,
+      nomorUcc: makeDefaultUccNumber(loc5.kode, CURRENT_PERIOD),
+      status: "Disetujui",
+      submittedBy: "Yudi Pratama",
+      submittedAt: "2026-12-15 16:20 WIB",
+      approvedBy: "Dewi Anggraini",
+      approvedAt: "2026-12-16 10:15 WIB",
+      disputes: [],
+      snapshot: loc5Snapshot,
+      invoiceNumber: makeDefaultInvoiceNumber(loc5.kode, CURRENT_PERIOD),
+      invoiceIssuedBy: "Rina Marlina",
+      invoiceIssuedAt: "2026-12-16 11:00 WIB",
+    },
+  ];
+
+  return {
+    ...draftState,
+    uccRecords,
   };
 }
 

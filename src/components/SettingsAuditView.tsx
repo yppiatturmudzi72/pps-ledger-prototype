@@ -17,17 +17,31 @@ import {
   Layers,
   CalendarClock,
   ShieldCheck,
+  Building2,
+  Sliders,
+  UserCheck,
+  UserX,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { fmtRp } from "@/lib/seed";
-import type { LatePenaltyMode, LocationItem, ShiftDefinition, WageMode, WorkRule } from "@/lib/types";
+import type {
+  BusinessMode,
+  LatePenaltyMode,
+  LocationItem,
+  LocationUnitType,
+  ShiftDefinition,
+  WageMode,
+  WorkRule,
+} from "@/lib/types";
 import {
   formatLatePenaltySummary,
   getShiftsForLocation,
   resolveEmployeeWorkRule,
   resolveLocationDefaultWorkRule,
 } from "@/lib/workRules";
+import { resolveLocationUccConfig } from "@/lib/ucc";
 import { NumericInput } from "./NumericInput";
+import { UccBuilderModal } from "./UccBuilderModal";
 
 interface LocationFormState {
   id: string | null; // null = new factory
@@ -47,6 +61,7 @@ interface LocationFormState {
   latePenaltyBlockMinutes: string;
   latePenaltyPerBlock: string;
   earlyOutPenaltyEnabled: boolean;
+  unitType: LocationUnitType;
   active: boolean;
 }
 
@@ -68,6 +83,7 @@ const EMPTY_LOC_FORM: LocationFormState = {
   latePenaltyBlockMinutes: "30",
   latePenaltyPerBlock: "15000",
   earlyOutPenaltyEnabled: false,
+  unitType: "mitra",
   active: true,
 };
 
@@ -144,16 +160,38 @@ export function SettingsView() {
     deleteShift,
     saveWorkRule,
     deleteWorkRule,
+    saveLocationUccConfig,
+    addMitraAccount,
+    toggleMitraAccount,
+    deleteMitraAccount,
     resetDemoData,
     showToast,
   } = useApp();
   const s = data.settings;
+  const businessMode: BusinessMode = s.businessMode || "hybrid";
+  const outsourcingEnabled = businessMode !== "direct";
+  const mitraLocations = data.locations.filter(
+    (l) => businessMode === "outsourcing" || (l.unitType || "mitra") === "mitra"
+  );
+
   const [bankInput, setBankInput] = useState("");
   const [bankErr, setBankErr] = useState<string | null>(null);
   const [openDay, setOpenDay] = useState(String(s.koperasiOpenDay));
   const [closeDay, setCloseDay] = useState(String(s.koperasiCloseDay));
   const [limitPercent, setLimitPercent] = useState(String(s.limitPercent));
   const [flatAdminFee, setFlatAdminFee] = useState(String(s.flatAdminFee));
+
+  // UCC Builder Modal State
+  const [uccLocId, setUccLocId] = useState<string | null>(null);
+  const uccTargetLoc = uccLocId ? data.locations.find((l) => l.id === uccLocId) || null : null;
+
+  // PIC Mitra Account Form State
+  const [mitraNama, setMitraNama] = useState("");
+  const [mitraJabatan, setMitraJabatan] = useState("");
+  const [mitraUsername, setMitraUsername] = useState("");
+  const [mitraPassword, setMitraPassword] = useState("12345");
+  const [mitraLocId, setMitraLocId] = useState(() => mitraLocations[0]?.id || data.locations[0]?.id || "");
+  const [mitraErr, setMitraErr] = useState<string | null>(null);
 
   // Factory Location & Geofence Modal State
   const [locModal, setLocModal] = useState<LocationFormState | null>(null);
@@ -200,6 +238,7 @@ export function SettingsView() {
       latePenaltyBlockMinutes: String(l.latePenaltyBlockMinutes ?? 30),
       latePenaltyPerBlock: String(l.latePenaltyPerBlock ?? 15000),
       earlyOutPenaltyEnabled: Boolean(l.earlyOutPenaltyEnabled),
+      unitType: l.unitType || "mitra",
       active: l.active,
     });
   };
@@ -212,6 +251,7 @@ export function SettingsView() {
       shiftIds: data.shifts.map((sh) => sh.id),
       defaultWorkRuleId: data.workRules[0]?.id || "wr-8h-block",
       resetEmployeeOverrides: false,
+      unitType: businessMode === "direct" ? "internal" : "mitra",
     });
   };
 
@@ -441,6 +481,7 @@ export function SettingsView() {
       latePenaltyBlockMinutes: Math.max(1, Number(locModal.latePenaltyBlockMinutes) || 30),
       latePenaltyPerBlock: Math.max(0, Number(locModal.latePenaltyPerBlock) || 0),
       earlyOutPenaltyEnabled: locModal.earlyOutPenaltyEnabled,
+      unitType: locModal.unitType,
       active: locModal.active,
     };
 
@@ -456,15 +497,84 @@ export function SettingsView() {
 
   return (
     <div className="space-y-4">
+      {/* SECTION 0: MODE OPERASIONAL BISNIS (PERUSAHAAN LANGSUNG / OUTSOURCING / HYBRID) */}
+      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3.5 text-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div>
+            <h2 className="font-semibold text-base tracking-tight text-slate-900 flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-brand shrink-0" />
+              Mode Operasional Bisnis
+            </h2>
+            <p className="text-[13px] text-slate-500 mt-0.5 leading-relaxed">
+              Pilih model kerja perusahaan Anda. Mode ini otomatis menyesuaikan menu navigasi, portal PIC Mitra, serta modul UCC &amp; Proforma Invoice.
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-brand shrink-0">
+            Aktif:{" "}
+            {businessMode === "direct"
+              ? "Perusahaan Langsung"
+              : businessMode === "outsourcing"
+                ? "Khusus Outsourcing"
+                : "Hybrid (Internal & Mitra)"}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {[
+            {
+              id: "direct" as BusinessMode,
+              title: "Perusahaan Langsung (Internal)",
+              desc: "Murni HRIS internal (Absensi, Payroll, Koperasi). Menu Mitra, UCC, dan Invoice disembunyikan.",
+            },
+            {
+              id: "outsourcing" as BusinessMode,
+              title: "Khusus Outsourcing (Alih Daya)",
+              desc: "Semua lokasi diperlakukan sebagai Mitra Klien dengan Builder UCC Kustom, Portal PIC Mitra & Invoice.",
+            },
+            {
+              id: "hybrid" as BusinessMode,
+              title: "Hybrid (Internal & Mitra)",
+              desc: "Kelola unit internal sekaligus klien outsourcing dalam satu sistem. Tipe dipilih per perusahaan.",
+            },
+          ].map((opt) => {
+            const active = businessMode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => updateSettings({ businessMode: opt.id })}
+                className={`p-3.5 rounded-lg border text-left transition cursor-pointer ${
+                  active
+                    ? "border-brand bg-brand/5 ring-1 ring-brand/20"
+                    : "border-slate-200 bg-white hover:border-slate-300"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-[13px] font-semibold ${active ? "text-brand" : "text-slate-900"}`}>
+                    {opt.title}
+                  </span>
+                  {active && <CheckCircle2 className="w-4 h-4 text-brand shrink-0" />}
+                </div>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">{opt.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* SECTION 1: PENGATURAN LOKASI PABRIK & GEOFENCE ABSENSI FOTO */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4 text-sm">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
           <div>
             <h2 className="font-semibold text-base tracking-tight text-slate-900">
-              Lokasi Perusahaan / Pabrik, Geofence &amp; Multi-Shift ({data.locations.length})
+              {outsourcingEnabled
+                ? `Daftar Perusahaan / Mitra, Geofence & UCC (${data.locations.length})`
+                : `Lokasi Cabang / Pabrik, Geofence & Multi-Shift (${data.locations.length})`}
             </h2>
             <p className="text-[13px] text-slate-500 mt-0.5 leading-relaxed">
-              Atur titik koordinat GPS, radius absensi, daftar shift aktif (bisa lebih dari 1 shift), dan tarif dasar setiap perusahaan.
+              {outsourcingEnabled
+                ? "Atur koordinat GPS, shift aktif, tarif upah karyawan, denda telat, serta Builder UCC & Billing kustom untuk setiap Mitra."
+                : "Atur titik koordinat GPS, radius absensi, daftar shift aktif, tarif harian, dan denda keterlambatan setiap lokasi."}
             </p>
           </div>
           <button
@@ -472,7 +582,7 @@ export function SettingsView() {
             onClick={openNewLocation}
             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" /> Tambah Perusahaan
+            <Plus className="w-4 h-4" /> {outsourcingEnabled ? "Tambah Perusahaan / Mitra" : "Tambah Lokasi"}
           </button>
         </div>
 
@@ -483,6 +593,11 @@ export function SettingsView() {
             const overrideCount = locActiveEmps.filter((e) => Boolean(e.workRuleId)).length;
             const locShifts = getShiftsForLocation(data.shifts, l);
             const defRule = resolveLocationDefaultWorkRule(data.workRules, l);
+            const isMitraUnit =
+              outsourcingEnabled && (businessMode === "outsourcing" || (l.unitType || "mitra") === "mitra");
+            const uccCfg = isMitraUnit ? resolveLocationUccConfig(l) : null;
+            const activeCmpCount = uccCfg ? uccCfg.components.filter((c) => c.active).length : 0;
+
             return (
               <div
                 key={l.id}
@@ -493,19 +608,40 @@ export function SettingsView() {
                     <div className="min-w-0">
                       <div className="font-semibold text-[15px] text-slate-900 truncate">{l.nama}</div>
                       <div className="text-xs text-slate-500 tabular mt-0.5">
-                        {l.kode} &middot; {empCount} karyawan aktif &middot;{" "}
+                        {l.kode} &middot; {empCount} karyawan aktif
+                        {outsourcingEnabled && (
+                          <>
+                            {" "}
+                            &middot;{" "}
+                            <span className={isMitraUnit ? "text-brand font-semibold" : "text-slate-600 font-medium"}>
+                              {isMitraUnit ? "Mitra Outsourcing" : "Unit Internal"}
+                            </span>
+                          </>
+                        )}{" "}
+                        &middot;{" "}
                         <span className={l.active ? "text-teal-700 font-semibold" : "text-slate-400"}>
                           {l.active ? "Aktif" : "Nonaktif"}
                         </span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openEditLocation(l)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 font-medium hover:border-brand hover:text-brand cursor-pointer shrink-0 whitespace-nowrap"
-                    >
-                      <Pencil className="w-3.5 h-3.5" /> Atur Perusahaan
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isMitraUnit && (
+                        <button
+                          type="button"
+                          onClick={() => setUccLocId(l.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-brand/30 bg-brand/5 text-xs text-brand font-semibold hover:bg-brand/10 cursor-pointer whitespace-nowrap"
+                        >
+                          <Sliders className="w-3.5 h-3.5" /> UCC Kustom
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openEditLocation(l)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs text-slate-700 font-medium hover:border-brand hover:text-brand cursor-pointer whitespace-nowrap"
+                      >
+                        <Pencil className="w-3.5 h-3.5" /> Atur
+                      </button>
+                    </div>
                   </div>
 
                   <p className="text-[13px] text-slate-600 leading-relaxed">{l.alamat || "Alamat perusahaan belum diatur"}</p>
@@ -513,7 +649,7 @@ export function SettingsView() {
                   {/* Skema Kerja Default Perusahaan */}
                   <div className="px-2.5 py-2 rounded-md bg-sky-50/70 border border-sky-200/80 space-y-0.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-sky-900">Skema Default Perusahaan</span>
+                      <span className="font-semibold text-sky-900">Skema Default &amp; Upah Karyawan</span>
                       <span className="tabular font-semibold text-brand">{fmtRp(defRule.dailyRate)}/hr</span>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-1 text-slate-700">
@@ -523,6 +659,31 @@ export function SettingsView() {
                       </span>
                     </div>
                   </div>
+
+                  {/* Ringkasan UCC & Billing Kustom khusus Mitra Outsourcing */}
+                  {isMitraUnit && uccCfg && (
+                    <div className="px-2.5 py-2 rounded-md bg-slate-50 border border-slate-200 space-y-0.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-800">Tarif Billing UCC (Klien)</span>
+                        <span className="tabular font-semibold text-teal-700">{fmtRp(uccCfg.billingDailyRate)}/hr</span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-600 tabular">
+                        <span>
+                          {activeCmpCount} komponen &middot; Fee{" "}
+                          {uccCfg.managementFeeMode === "none"
+                            ? "0"
+                            : uccCfg.managementFeeMode === "percent"
+                              ? `${uccCfg.managementFeeValue}%`
+                              : `${fmtRp(uccCfg.managementFeeValue)}/org`}
+                          {" · "}
+                          PPN {uccCfg.ppnMode === "none" ? "0%" : `${uccCfg.ppnPercent}%`}
+                        </span>
+                        <span className="font-medium text-slate-700">
+                          PIC Mitra: {uccCfg.showPricingToMitra ? "Lihat Harga" : "Kehadiran Saja"}
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Daftar Multi-Shift Aktif di Perusahaan */}
                   <div className="p-2.5 rounded-md bg-slate-50 border border-slate-200/80 space-y-1.5">
@@ -564,7 +725,7 @@ export function SettingsView() {
                     <div className="font-medium tabular text-slate-900 mt-0.5">{l.radiusMeters} meter</div>
                   </div>
                   <div className="text-right">
-                    <div className="text-slate-500">Tarif Default</div>
+                    <div className="text-slate-500">Upah Karyawan</div>
                     <div className="font-semibold tabular text-slate-900 mt-0.5">{fmtRp(defRule.dailyRate)}</div>
                   </div>
                 </div>
@@ -573,6 +734,171 @@ export function SettingsView() {
           })}
         </div>
       </div>
+
+      {/* SECTION 1B: KELOLA AKUN LOGIN PIC MITRA / KLIEN (Hanya aktif di Mode Outsourcing & Hybrid) */}
+      {outsourcingEnabled && (
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4 text-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
+            <div>
+              <h2 className="font-semibold text-base tracking-tight text-slate-900 flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-brand shrink-0" />
+                Akun Login PIC Mitra / Klien ({(data.mitraAccounts || []).length})
+              </h2>
+              <p className="text-[13px] text-slate-500 mt-0.5 leading-relaxed">
+                Akun khusus klien untuk memantau kehadiran penempatannya, mengajukan sanggahan, dan menyetujui Berita Acara UCC tanpa melihat data gaji/koperasi internal.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Daftar Akun PIC Mitra */}
+            <div className="lg:col-span-7 space-y-2.5">
+              {(data.mitraAccounts || []).length === 0 ? (
+                <div className="p-4 rounded-md border border-dashed border-slate-300 text-xs text-slate-500 text-center">
+                  Belum ada akun PIC Mitra. Tambahkan akun di formulir samping agar klien bisa login.
+                </div>
+              ) : (
+                (data.mitraAccounts || []).map((acc) => {
+                  const loc = data.locations.find((l) => l.id === acc.lokasiId);
+                  return (
+                    <div
+                      key={acc.id}
+                      className="p-3.5 rounded-md border border-slate-200 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-slate-900 truncate">
+                          {acc.namaPic}{" "}
+                          <span className="font-normal text-xs text-slate-500">&middot; {acc.jabatan}</span>
+                        </div>
+                        <div className="text-xs text-slate-600 mt-0.5 tabular">
+                          Mitra: <strong className="text-brand">{loc?.nama || "-"}</strong> &middot; ID:{" "}
+                          <strong className="text-slate-900">{acc.username}</strong> &middot; PW:{" "}
+                          <strong className="text-slate-900">{acc.password}</strong> &middot;{" "}
+                          <span className={acc.active ? "text-teal-700 font-semibold" : "text-slate-400"}>
+                            {acc.active ? "Aktif" : "Nonaktif"}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleMitraAccount(acc.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:border-brand hover:text-brand cursor-pointer whitespace-nowrap"
+                        >
+                          {acc.active ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                          {acc.active ? "Nonaktifkan" : "Aktifkan"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteMitraAccount(acc.id)}
+                          title="Hapus akun PIC Mitra"
+                          className="p-1.5 rounded border border-slate-200 text-slate-500 hover:text-red-600 hover:border-red-200 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Form Tambah Akun PIC Mitra */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setMitraErr(null);
+                const res = addMitraAccount({
+                  namaPic: mitraNama,
+                  jabatan: mitraJabatan,
+                  username: mitraUsername,
+                  password: mitraPassword,
+                  lokasiId: mitraLocId || mitraLocations[0]?.id || "",
+                  active: true,
+                });
+                if (!res.ok) {
+                  setMitraErr(res.error || "Gagal menambah akun PIC Mitra.");
+                  return;
+                }
+                setMitraNama("");
+                setMitraJabatan("");
+                setMitraUsername("");
+                setMitraPassword("12345");
+              }}
+              className="lg:col-span-5 p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-3"
+            >
+              <div className="font-semibold text-sm text-slate-900">Buat Akun Login PIC Mitra Baru</div>
+              {mitraErr && (
+                <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">
+                  {mitraErr}
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Perusahaan Mitra*</label>
+                <Select
+                  value={mitraLocId}
+                  onChange={(e) => setMitraLocId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                >
+                  {mitraLocations.map((ml) => (
+                    <option key={ml.id} value={ml.id}>
+                      {ml.nama} ({ml.kode})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Nama PIC Mitra*</label>
+                  <input
+                    required
+                    value={mitraNama}
+                    onChange={(e) => setMitraNama(e.target.value)}
+                    placeholder="Contoh: Bpk. Hendro"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Jabatan</label>
+                  <input
+                    value={mitraJabatan}
+                    onChange={(e) => setMitraJabatan(e.target.value)}
+                    placeholder="HRGA / Operations"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Username Login*</label>
+                  <input
+                    required
+                    value={mitraUsername}
+                    onChange={(e) => setMitraUsername(e.target.value.toLowerCase().replace(/\s+/g, "_"))}
+                    placeholder="mitra_royal"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Password*</label>
+                  <input
+                    required
+                    value={mitraPassword}
+                    onChange={(e) => setMitraPassword(e.target.value)}
+                    placeholder="Min. 5 karakter"
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={mitraLocations.length === 0}
+                className="w-full py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover disabled:opacity-50 cursor-pointer"
+              >
+                + Tambah Akun PIC Mitra
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* SECTION 2: MASTER SHIFT KERJA (MULTI-SHIFT & SHIFT MALAM LINTAS HARI) */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4 text-sm">
@@ -927,6 +1253,37 @@ export function SettingsView() {
                   className="w-full px-3 py-2 rounded-md border border-slate-300"
                 />
               </div>
+
+              {businessMode === "hybrid" && (
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                    Tipe Perusahaan (Mode Hybrid)
+                  </label>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {[
+                      { id: "mitra" as LocationUnitType, label: "Mitra Outsourcing", desc: "Aktifkan UCC, PIC Mitra & Invoice" },
+                      { id: "internal" as LocationUnitType, label: "Unit Internal", desc: "Cabang / kantor internal tanpa billing" },
+                    ].map((t) => {
+                      const active = locModal.unitType === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setLocModal({ ...locModal, unitType: t.id })}
+                          className={`p-2.5 rounded-md border text-left cursor-pointer transition ${
+                            active
+                              ? "border-brand bg-brand/5 ring-1 ring-brand/20"
+                              : "border-slate-200 bg-white hover:border-slate-300"
+                          }`}
+                        >
+                          <div className={`text-xs font-semibold ${active ? "text-brand" : "text-slate-800"}`}>{t.label}</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">{t.desc}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Geofence Coordinates Block */}
               <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-3.5">
@@ -1825,6 +2182,14 @@ export function SettingsView() {
           </form>
         </div>
       )}
+      {/* MODAL BUILDER UCC KUSTOM */}
+      {uccTargetLoc && (
+        <UccBuilderModal
+          location={uccTargetLoc}
+          onClose={() => setUccLocId(null)}
+          onSave={saveLocationUccConfig}
+        />
+      )}
     </div>
   );
 }
@@ -1839,7 +2204,7 @@ export function AuditLogView() {
       <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-2 text-[13px]">
         <Select value={modul} onChange={(e) => setModul(e.target.value)} className="w-full sm:w-56 px-3 py-2 rounded-md border border-slate-300 bg-white">
           <option value="">Semua Modul ({logs.length})</option>
-          {["Karyawan", "Absensi", "Koperasi", "Potongan", "Payroll", "Pengaturan"].map((m) => <option key={m} value={m}>{m}</option>)}
+          {["Karyawan", "Absensi", "Koperasi", "Potongan", "Payroll", "UCC & Billing", "Akses Mitra", "Pengaturan"].map((m) => <option key={m} value={m}>{m}</option>)}
         </Select>
         <span className="text-xs text-slate-500">Log permanen (read-only)</span>
       </div>
