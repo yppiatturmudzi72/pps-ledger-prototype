@@ -4,12 +4,18 @@ import React from "react";
 import { Printer, X, MessageSquare, MapPin, Clock, Camera } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary, terbilang } from "@/lib/seed";
+import { resolveEmployeeWorkRule } from "@/lib/workRules";
 import type { AttendanceRecord, Employee, LoanRequest, LocationItem } from "@/lib/types";
 
 export function StatusBadge({ status }: { status: string }) {
   const map: Record<string, string> = {
     Aktif: "bg-emerald-50 text-emerald-700 border-emerald-200",
     Hadir: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    Penuh: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    "Setengah Hari": "bg-sky-50 text-sky-700 border-sky-200",
+    "Kurang Jam": "bg-orange-50 text-orange-700 border-orange-200",
+    Lembur: "bg-indigo-50 text-indigo-700 border-indigo-200",
+    "Tukar Shift": "bg-purple-50 text-purple-700 border-purple-200",
     Masuk: "bg-teal-50 text-teal-700 border-teal-200",
     Dicairkan: "bg-emerald-50 text-emerald-700 border-emerald-200",
     Disetujui: "bg-emerald-50 text-emerald-700 border-emerald-200",
@@ -25,7 +31,7 @@ export function StatusBadge({ status }: { status: string }) {
     Ditolak: "bg-red-50 text-red-700 border-red-200",
     Alpa: "bg-red-50 text-red-700 border-red-200",
   };
-  const isHour = Number.isInteger(Number(status));
+  const isHour = status.trim() !== "" && Number.isInteger(Number(status));
   const cls = map[status] || (isHour ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200");
   return (
     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap ${cls}`}>
@@ -40,6 +46,7 @@ export function SlipGajiModal() {
   const emp = data.employees.find((e) => e.id === slipEmpId);
   if (!emp) return null;
   const loc = data.locations.find((l) => l.id === emp.lokasiId);
+  const rule = resolveEmployeeWorkRule(data.workRules, data.locations, emp);
   const sum = getPayrollSummary(data, emp.id);
   const statusSlip = data.settings.payrollLocked ? "FINAL / RESMI" : "ESTIMASI BERJALAN";
 
@@ -98,18 +105,36 @@ export function SlipGajiModal() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
-            <div className="flex justify-between"><span className="text-slate-500">Nama</span><strong className="text-slate-900">{emp.nama}</strong></div>
-            <div className="flex justify-between"><span className="text-slate-500">Lokasi</span><strong className="text-slate-900">{loc?.nama || "-"}</strong></div>
-            <div className="flex justify-between"><span className="text-slate-500">NIK</span><span className="tabular text-slate-800">{emp.nik}</span></div>
-            <div className="flex justify-between"><span className="text-slate-500">Rekening</span><span className="tabular text-slate-800">{emp.bank} &bull; {emp.noRek}</span></div>
+            <div className="flex justify-between gap-2"><span className="text-slate-500">Nama</span><strong className="text-slate-900 text-right">{emp.nama}</strong></div>
+            <div className="flex justify-between gap-2"><span className="text-slate-500">Lokasi</span><strong className="text-slate-900 text-right">{loc?.nama || "-"}</strong></div>
+            <div className="flex justify-between gap-2"><span className="text-slate-500">NIK</span><span className="tabular text-slate-800">{emp.nik}</span></div>
+            <div className="flex justify-between gap-2"><span className="text-slate-500">Rekening</span><span className="tabular text-slate-800">{emp.bank} &bull; {emp.noRek}</span></div>
+            <div className="flex justify-between gap-2 sm:col-span-2 pt-1 border-t border-slate-100">
+              <span className="text-slate-500">Skema Kerja</span>
+              <span className="font-medium text-slate-800 text-right">
+                {rule.nama} ({rule.wageMode === "block" ? "Gaji Blok" : "Proporsional Per Jam"} &bull; {rule.standardHours}j)
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="border border-slate-200 rounded-md p-3.5 space-y-2">
               <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 pb-1.5 border-b border-slate-200">Penerimaan</div>
               <div className="flex justify-between"><span>Hari Hadir</span><span className="tabular">{sum.hadir} hari</span></div>
-              <div className="flex justify-between"><span>Total Jam Kerja</span><span className="tabular">{sum.totalJam} jam</span></div>
-              <div className="flex justify-between"><span>Tarif 12 Jam</span><span className="tabular">{fmtRp(loc?.rate12h || 100000)}</span></div>
+              <div className="flex justify-between">
+                <span>Total Jam Kerja</span>
+                <span className="tabular">
+                  {sum.totalJam} jam{sum.totalJamLembur > 0 ? ` (+${sum.totalJamLembur}j lembur)` : ""}
+                </span>
+              </div>
+              <div className="flex justify-between"><span>Tarif Harian ({rule.standardHours}j)</span><span className="tabular">{fmtRp(rule.dailyRate)}</span></div>
+              <div className="flex justify-between"><span>Upah Pokok</span><span className="tabular font-medium text-slate-900">{fmtRp(sum.upahPokok)}</span></div>
+              {sum.upahLembur > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>Upah Lembur ({sum.totalJamLembur}j)</span>
+                  <span className="tabular font-medium">+ {fmtRp(sum.upahLembur)}</span>
+                </div>
+              )}
               <div className="flex justify-between font-semibold pt-2 border-t border-slate-200">
                 <span>Total Gaji Kotor</span><span className="tabular">{fmtRp(sum.gajiKotor)}</span>
               </div>
@@ -117,15 +142,23 @@ export function SlipGajiModal() {
 
             <div className="border border-slate-200 rounded-md p-3.5 space-y-2">
               <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 pb-1.5 border-b border-slate-200">Potongan</div>
-              {sum.pots.length === 0 ? (
+              {sum.dendaTelat === 0 && sum.pots.length === 0 ? (
                 <div className="text-slate-500">Tidak ada potongan bulan ini.</div>
               ) : (
-                sum.pots.map((p) => (
-                  <div key={p.id} className="flex justify-between gap-2">
-                    <span className="truncate">{p.jenis}{p.isSystemKasbon ? " (Auto)" : ""}</span>
-                    <span className="tabular shrink-0">- {fmtRp(p.nominal)}</span>
-                  </div>
-                ))
+                <>
+                  {sum.dendaTelat > 0 && (
+                    <div className="flex justify-between gap-2 text-amber-800">
+                      <span className="truncate">Denda Keterlambatan ({sum.totalMenitTelat} mnt)</span>
+                      <span className="tabular shrink-0">- {fmtRp(sum.dendaTelat)}</span>
+                    </div>
+                  )}
+                  {sum.pots.map((p) => (
+                    <div key={p.id} className="flex justify-between gap-2">
+                      <span className="truncate">{p.jenis}{p.isSystemKasbon ? " (Auto)" : ""}</span>
+                      <span className="tabular shrink-0">- {fmtRp(p.nominal)}</span>
+                    </div>
+                  ))}
+                </>
               )}
               <div className="flex justify-between font-semibold pt-2 border-t border-slate-200">
                 <span>Total Potongan</span><span className="tabular">- {fmtRp(sum.totalPotongan)}</span>
@@ -321,14 +354,32 @@ export function AttendancePhotoModal({
             )}
           </div>
 
-          <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[13px]">
-            <span className="inline-flex items-center gap-1.5 text-slate-600">
-              <Clock className="w-4 h-4 text-slate-500" />
-              Shift tercatat: <strong className="tabular text-slate-900">{record.jamMasuk} – {record.jamPulang}</strong>
-            </span>
-            <span className="tabular font-semibold text-slate-900">
-              {record.durasiJam > 0 ? `${record.durasiJam} Jam • ${fmtRp(record.nominalUpah)}` : "Sedang bekerja"}
-            </span>
+          <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 space-y-1.5 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-slate-600">
+                <Clock className="w-4 h-4 text-slate-500" />
+                {record.shiftName ? `${record.shiftName}: ` : "Shift tercatat: "}
+                <strong className="tabular text-slate-900">{record.jamMasuk} – {record.jamPulang}</strong>
+              </span>
+              <span className="tabular font-semibold text-slate-900">
+                {record.durasiJam > 0 ? `${record.durasiJam} Jam • ${fmtRp(record.nominalUpah)}` : "Sedang bekerja"}
+              </span>
+            </div>
+            {((record.overtimeHours || 0) > 0 || (record.lateMinutes || 0) > 0) && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular pt-1 border-t border-slate-200/70">
+                {(record.overtimeHours || 0) > 0 && (
+                  <span className="text-emerald-700 font-medium">
+                    Lembur disetujui: +{record.overtimeHours}j ({fmtRp(record.nominalLembur || 0)})
+                  </span>
+                )}
+                {(record.lateMinutes || 0) > 0 && (
+                  <span className="text-amber-800 font-medium">
+                    Terlambat {record.lateMinutes} mnt
+                    {(record.nominalDendaTelat || 0) > 0 ? ` (Denda -${fmtRp(record.nominalDendaTelat || 0)})` : " (Dalam toleransi)"}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {record.catatan && (
@@ -364,8 +415,12 @@ export function AttendanceHistoryPdfModal({
   companyName: string;
   onClose: () => void;
 }) {
+  const { data } = useApp();
+  const rule = resolveEmployeeWorkRule(data.workRules, data.locations, emp);
   const totalHadir = records.filter((r) => r.durasiJam > 0).length;
   const totalJam = records.reduce((s, r) => s + r.durasiJam, 0);
+  const totalLemburJam = records.reduce((s, r) => s + (r.overtimeHours || 0), 0);
+  const totalDendaTelat = records.reduce((s, r) => s + (r.nominalDendaTelat || 0), 0);
   const totalUpah = records.reduce((s, r) => s + r.nominalUpah, 0);
   const monthLabel = fmtMonthId(monthYm);
 
@@ -433,8 +488,10 @@ export function AttendanceHistoryPdfModal({
               <span className="tabular text-slate-800">{emp.nik}</span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-slate-500">Jam Shift</span>
-              <span className="tabular text-slate-800">{loc.jamMasuk}–{loc.jamPulang} WIB</span>
+              <span className="text-slate-500">Skema Kerja</span>
+              <span className="text-slate-800 text-right truncate">
+                {rule.nama} ({rule.wageMode === "block" ? "Blok" : "Per Jam"})
+              </span>
             </div>
           </div>
 
@@ -445,11 +502,16 @@ export function AttendanceHistoryPdfModal({
             </div>
             <div className="min-w-0 border border-slate-200 rounded-md p-2.5 sm:p-3 bg-slate-50">
               <div className="text-[11px] sm:text-xs text-slate-500 truncate">Total Jam</div>
-              <div className="text-sm sm:text-base font-bold tabular text-slate-900 mt-0.5 truncate">{totalJam} jam</div>
+              <div className="text-sm sm:text-base font-bold tabular text-slate-900 mt-0.5 truncate">
+                {totalJam}j{totalLemburJam > 0 ? ` (+${totalLemburJam}j)` : ""}
+              </div>
             </div>
             <div className="min-w-0 border border-slate-200 rounded-md p-2.5 sm:p-3 bg-slate-50">
-              <div className="text-[11px] sm:text-xs text-slate-500 truncate">Total Upah</div>
+              <div className="text-[11px] sm:text-xs text-slate-500 truncate">Total Upah Net</div>
               <div className="text-sm sm:text-base font-bold tabular text-brand mt-0.5 truncate">{fmtRp(totalUpah)}</div>
+              {totalDendaTelat > 0 && (
+                <div className="text-[10px] text-amber-800 tabular truncate">Denda -{fmtRp(totalDendaTelat)}</div>
+              )}
             </div>
           </div>
 
@@ -465,15 +527,28 @@ export function AttendanceHistoryPdfModal({
                   <div className="flex items-center justify-between gap-2">
                     <span className="tabular font-semibold text-slate-900">{fmtDateId(r.tanggal)}</span>
                     <span className="text-xs font-semibold text-slate-700">
-                      {Number.isInteger(Number(r.status)) ? `${r.status} Jam` : r.status}
+                      {r.status.trim() !== "" && Number.isInteger(Number(r.status)) ? `${r.status} Jam` : r.status}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-600 tabular">
-                    <span>
+                    <span className="truncate">
+                      {r.shiftName ? `${r.shiftName} • ` : ""}
                       {r.durasiJam > 0 ? `${r.jamMasuk}–${r.jamPulang} WIB` : r.status === "Masuk" ? `Masuk ${r.jamMasuk}` : "-"}
                     </span>
-                    <strong className="text-slate-900">{fmtRp(r.nominalUpah)}</strong>
+                    <strong className="text-slate-900 shrink-0">{fmtRp(r.nominalUpah)}</strong>
                   </div>
+                  {((r.overtimeHours || 0) > 0 || (r.lateMinutes || 0) > 0) && (
+                    <div className="flex flex-wrap gap-x-2.5 text-[11px] tabular">
+                      {(r.overtimeHours || 0) > 0 && (
+                        <span className="text-emerald-700">Lembur +{r.overtimeHours}j ({fmtRp(r.nominalLembur || 0)})</span>
+                      )}
+                      {(r.lateMinutes || 0) > 0 && (
+                        <span className="text-amber-800">
+                          Telat {r.lateMinutes}m{(r.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(r.nominalDendaTelat || 0)})` : ""}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {r.catatan && <div className="text-xs text-slate-500 break-words">{r.catatan}</div>}
                 </div>
               ))
@@ -485,9 +560,9 @@ export function AttendanceHistoryPdfModal({
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
                 <th className="py-2.5 px-3">Tanggal</th>
-                <th className="py-2.5 px-3">Jam Kerja</th>
+                <th className="py-2.5 px-3">Shift &amp; Jam</th>
                 <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">Catatan</th>
+                <th className="py-2.5 px-3">Catatan / Lembur / Telat</th>
                 <th className="py-2.5 px-3 text-right">Upah</th>
               </tr>
             </thead>
@@ -505,12 +580,25 @@ export function AttendanceHistoryPdfModal({
                       {fmtDateId(r.tanggal)}
                     </td>
                     <td className="py-2 px-3 tabular text-slate-700 whitespace-nowrap">
-                      {r.durasiJam > 0 ? `${r.jamMasuk}–${r.jamPulang}` : r.status === "Masuk" ? `Masuk ${r.jamMasuk}` : "-"}
+                      <div>
+                        {r.durasiJam > 0 ? `${r.jamMasuk}–${r.jamPulang}` : r.status === "Masuk" ? `Masuk ${r.jamMasuk}` : "-"}
+                      </div>
+                      {r.shiftName && <div className="text-[11px] text-slate-500">{r.shiftName}</div>}
                     </td>
                     <td className="py-2 px-3 whitespace-nowrap">
-                      {Number.isInteger(Number(r.status)) ? `${r.status} Jam` : r.status}
+                      {r.status.trim() !== "" && Number.isInteger(Number(r.status)) ? `${r.status} Jam` : r.status}
                     </td>
-                    <td className="py-2 px-3 text-slate-600">{r.catatan || "-"}</td>
+                    <td className="py-2 px-3 text-slate-600 text-xs">
+                      <div>{r.catatan || "-"}</div>
+                      {(r.overtimeHours || 0) > 0 && (
+                        <div className="text-emerald-700 tabular">Lembur +{r.overtimeHours}j (+{fmtRp(r.nominalLembur || 0)})</div>
+                      )}
+                      {(r.lateMinutes || 0) > 0 && (
+                        <div className="text-amber-800 tabular">
+                          Telat {r.lateMinutes} mnt{(r.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(r.nominalDendaTelat || 0)})` : ""}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-2 px-3 text-right tabular font-medium text-slate-900 whitespace-nowrap">
                       {fmtRp(r.nominalUpah)}
                     </td>

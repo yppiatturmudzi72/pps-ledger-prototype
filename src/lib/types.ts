@@ -11,6 +11,49 @@ export interface SessionUser {
   karyawanId?: string;
 }
 
+export type WageMode = "hourly" | "block";
+export type LatePenaltyMode = "none" | "per_minute" | "per_block";
+
+export interface ShiftDefinition {
+  id: string;
+  kode: string;
+  nama: string;
+  jamMasuk: string;
+  jamPulang: string;
+  standardHours: number;
+  crossDay: boolean;
+  active: boolean;
+}
+
+export interface WorkRule {
+  id: string;
+  nama: string;
+  standardHours: number;
+  dailyRate: number;
+  useCustomDailyRate?: boolean;
+  wageMode: WageMode;
+  halfDayMinHours: number;
+  fullDayMinHours: number;
+  overtimeEnabled: boolean;
+  overtimeHourlyRate: number;
+  overtimeRequiresApproval: boolean;
+  graceMinutes: number;
+  latePenaltyMode: LatePenaltyMode;
+  latePenaltyPerMinute: number;
+  latePenaltyBlockMinutes: number;
+  latePenaltyPerBlock: number;
+  earlyOutPenaltyEnabled: boolean;
+  active: boolean;
+}
+
+export interface ShiftAssignment {
+  id: string;
+  karyawanId: string;
+  tanggal: string; // YYYY-MM-DD
+  shiftId: string; // ShiftDefinition.id or "LIBUR"
+  updatedBy?: string;
+}
+
 export interface LocationItem {
   id: string;
   kode: string;
@@ -22,6 +65,14 @@ export interface LocationItem {
   rate12h: number;
   jamMasuk: string;
   jamPulang: string;
+  shiftIds?: string[];
+  defaultWorkRuleId?: string;
+  graceMinutes?: number;
+  latePenaltyMode?: LatePenaltyMode;
+  latePenaltyPerMinute?: number;
+  latePenaltyBlockMinutes?: number;
+  latePenaltyPerBlock?: number;
+  earlyOutPenaltyEnabled?: boolean;
   active: boolean;
 }
 
@@ -40,6 +91,8 @@ export interface Employee {
   ibuKandung: string;
   tglJoin: string;
   lokasiId: string;
+  workRuleId?: string;
+  defaultShiftId?: string;
   bank: string;
   noRek: string;
   status: EmployeeStatus;
@@ -51,9 +104,21 @@ export interface AttendanceRecord {
   karyawanId: string;
   lokasiId: string;
   tanggal: string;
-  status: string; // '6'..'12' | 'Masuk' | 'Libur' | 'Izin' | 'Sakit' | 'Alpa'
+  status: string; // '6'..'12' | 'Penuh' | 'Setengah Hari' | 'Kurang Jam' | 'Masuk' | 'Libur' | 'Izin' | 'Sakit' | 'Cuti' | 'Alpa'
   durasiJam: number;
-  nominalUpah: number;
+  nominalUpah: number; // Upah bersih hari itu = max(0, nominalPokok + nominalLembur - nominalDendaTelat)
+  nominalPokok?: number;
+  nominalLembur?: number;
+  nominalDendaTelat?: number;
+  overtimeHours?: number;
+  overtimeApproved?: boolean;
+  lateMinutes?: number;
+  earlyOutMinutes?: number;
+  shiftId?: string;
+  shiftName?: string;
+  workRuleId?: string;
+  wageMode?: WageMode;
+  blockFactor?: number; // 1 | 0.5 | 0
   jamMasuk: string;
   jamPulang: string;
   catatan: string;
@@ -82,7 +147,14 @@ export interface AttendanceCorrection {
   createdAt: string;
 }
 
-export type LeaveType = "Izin (Full)" | "Izin Terlambat" | "Sakit" | "Cuti";
+export type LeaveType =
+  | "Izin (Full)"
+  | "Izin Terlambat"
+  | "Sakit"
+  | "Cuti"
+  | "Lembur"
+  | "Tukar Shift";
+
 export type LeaveRequestStatus = "Menunggu" | "Diproses" | "Disetujui" | "Ditolak" | "Dibatalkan";
 
 export interface LeaveRequest {
@@ -95,6 +167,12 @@ export interface LeaveRequest {
   tanggalSelesai: string;
   jumlahHari: number;
   jamDatang?: string;
+  lemburJam?: number;
+  lemburMulai?: string;
+  lemburSelesai?: string;
+  estimasiUpahLembur?: number;
+  shiftDimintaId?: string;
+  shiftSebelumnyaId?: string;
   alasan: string;
   lampiran?: string;
   status: LeaveRequestStatus;
@@ -163,10 +241,18 @@ export interface AuditLog {
 
 export interface PayrollSummary {
   hadir: number;
+  hariPenuh: number;
+  hariSetengah: number;
+  hariKurangJam: number;
   libur: number;
   tidakHadir: number;
   totalHari: number;
   totalJam: number;
+  totalJamLembur: number;
+  totalMenitTelat: number;
+  upahPokok: number;
+  upahLembur: number;
+  dendaTelat: number;
   gajiKotor: number;
   potNonKasbon: number;
   potKasbon: number;
@@ -181,6 +267,9 @@ export interface PayrollSummary {
 export interface AppDataState {
   session: SessionUser | null;
   locations: LocationItem[];
+  shifts: ShiftDefinition[];
+  workRules: WorkRule[];
+  shiftSchedules: ShiftAssignment[];
   banks: string[];
   employees: Employee[];
   attendance: AttendanceRecord[];

@@ -9,6 +9,9 @@ import type {
   LeaveType,
   LocationItem,
   SessionUser,
+  ShiftAssignment,
+  ShiftDefinition,
+  WorkRule,
 } from "./types";
 import {
   CURRENT_PERIOD,
@@ -16,12 +19,23 @@ import {
   TODAY_DATE,
   addDaysIso,
   calcAutoShiftDuration,
-  calcUpah,
   countDaysInclusive,
   createSeedData,
   fmtRp,
   getPayrollSummary,
 } from "./seed";
+import {
+  DEFAULT_SHIFTS,
+  DEFAULT_WORK_RULES,
+  calcDailyWageByRule,
+  calcEarlyOutMinutes,
+  calcLateMinutes,
+  calcLatePenalty,
+  calcManualStatusWage,
+  formatLatePenaltySummary,
+  resolveEmployeeShiftForDate,
+  resolveEmployeeWorkRule,
+} from "./workRules";
 
 const STORAGE_KEY = "pps_ledger_app_v2";
 
@@ -47,13 +61,15 @@ interface AppContextValue {
   logout: () => void;
   resetDemoData: () => void;
   addEmployee: (emp: Omit<Employee, "id" | "status" | "password">) => { ok: boolean; error?: string };
+  updateEmployeeWorkConfig: (empId: string, patch: { workRuleId?: string; defaultShiftId?: string }) => void;
+  bulkUpdateEmployeeWorkRule: (empIds: string[], workRuleId: string) => { ok: boolean; error?: string; count?: number };
   importSampleEmployees: () => number;
   resetEmployeePassword: (empId: string) => string | null;
   changeEmployeePassword: (empId: string, oldPw: string, newPw: string) => { ok: boolean; error?: string };
   saveBatchAttendance: (
     dStr: string,
     lokasiId: string,
-    entries: { karyawanId: string; status: string; catatan: string }[]
+    entries: { karyawanId: string; status: string; catatan: string; shiftId?: string; lateMinutes?: number }[]
   ) => void;
   submitCorrection: (karyawanId: string, lokasiId: string, tanggal: string, statusLama: string, statusDiajukan: string, alasan: string) => void;
   approveCorrection: (corId: string) => void;
@@ -76,8 +92,18 @@ interface AppContextValue {
   updateSettings: (patch: Partial<AppSettings>) => void;
   addBank: (name: string) => { ok: boolean; error?: string };
   updateLocationRate: (locId: string, rate12h: number) => void;
-  updateLocation: (locId: string, patch: Partial<Omit<LocationItem, "id">>) => { ok: boolean; error?: string };
+  updateLocation: (
+    locId: string,
+    patch: Partial<Omit<LocationItem, "id">>,
+    options?: { resetEmployeeOverrides?: boolean }
+  ) => { ok: boolean; error?: string };
   addLocation: (loc: Omit<LocationItem, "id">) => { ok: boolean; error?: string };
+  saveShift: (shift: Omit<ShiftDefinition, "id"> & { id?: string }) => { ok: boolean; error?: string; shiftId?: string };
+  deleteShift: (shiftId: string) => { ok: boolean; error?: string };
+  saveWorkRule: (rule: Omit<WorkRule, "id"> & { id?: string }) => { ok: boolean; error?: string };
+  deleteWorkRule: (ruleId: string) => { ok: boolean; error?: string };
+  setShiftAssignment: (karyawanId: string, tanggal: string, shiftId: string) => void;
+  copyWeekShiftSchedule: (empIds: string[], fromMondayIso: string, toMondayIso: string) => number;
   submitPhotoAttendance: (payload: {
     karyawanId: string;
     type: "in" | "out";
@@ -95,6 +121,10 @@ interface AppContextValue {
     tanggalMulai: string;
     tanggalSelesai: string;
     jamDatang?: string;
+    lemburJam?: number;
+    lemburMulai?: string;
+    lemburSelesai?: string;
+    shiftDimintaId?: string;
     alasan: string;
     lampiran?: string;
   }) => { ok: boolean; error?: string; kode?: string };
@@ -129,7 +159,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (parsed.settings && parsed.settings.companyName === "PT. PUTRA PERDANA SELARAS") {
             parsed.settings.companyName = "PT ADHI GUNA LESTARI PERKASA";
           }
-          // Migrasi otomatis koordinat & radius geofence pabrik untuk data lama di localStorage
+          // Migrasi otomatis koordinat, radius geofence & multi-shift pabrik untuk data lama di localStorage
           if (Array.isArray(parsed.locations)) {
             const seedLocs = createSeedData().locations;
             const seedMap = new Map(seedLocs.map((l) => [l.id, l]));
@@ -141,6 +171,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 lat: typeof loc.lat === "number" && Number.isFinite(loc.lat) ? loc.lat : fallback.lat,
                 lng: typeof loc.lng === "number" && Number.isFinite(loc.lng) ? loc.lng : fallback.lng,
                 radiusMeters: typeof loc.radiusMeters === "number" && loc.radiusMeters > 0 ? loc.radiusMeters : fallback.radiusMeters,
+                shiftIds:
+                  Array.isArray(loc.shiftIds) && loc.shiftIds.length > 0
+                    ? loc.shiftIds
+                    : fallback.shiftIds || DEFAULT_SHIFTS.map((s) => s.id),
+                defaultWorkRuleId:
+                  loc.defaultWorkRuleId || fallback.defaultWorkRuleId || DEFAULT_WORK_RULES[0].id,
+                graceMinutes:
+                  typeof loc.graceMinutes === "number" ? loc.graceMinutes : fallback.graceMinutes ?? 10,
+                latePenaltyMode: loc.latePenaltyMode ?? fallback.latePenaltyMode ?? "per_minute",
+                latePenaltyPerMinute:
+                  typeof loc.latePenaltyPerMinute === "number"
+                    ? loc.latePenaltyPerMinute
+                    : fallback.latePenaltyPerMinute ?? 500,
+                latePenaltyBlockMinutes:
+                  typeof loc.latePenaltyBlockMinutes === "number" && loc.latePenaltyBlockMinutes > 0
+                    ? loc.latePenaltyBlockMinutes
+                    : fallback.latePenaltyBlockMinutes ?? 30,
+                latePenaltyPerBlock:
+                  typeof loc.latePenaltyPerBlock === "number"
+                    ? loc.latePenaltyPerBlock
+                    : fallback.latePenaltyPerBlock ?? 15000,
+                earlyOutPenaltyEnabled:
+                  typeof loc.earlyOutPenaltyEnabled === "boolean"
+                    ? loc.earlyOutPenaltyEnabled
+                    : fallback.earlyOutPenaltyEnabled ?? false,
               };
             });
           }
@@ -148,6 +203,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (!Array.isArray(parsed.leaveRequests)) {
             parsed.leaveRequests = createSeedData().leaveRequests;
           }
+          // Migrasi otomatis multi-shift, skema kerja/upah (workRules), dan roster mingguan
+          const seedFresh = createSeedData();
+          if (!Array.isArray(parsed.shifts) || parsed.shifts.length === 0) {
+            parsed.shifts = seedFresh.shifts;
+          }
+          if (!Array.isArray(parsed.workRules) || parsed.workRules.length === 0) {
+            parsed.workRules = seedFresh.workRules;
+          } else {
+            if (!parsed.workRules.some((r) => r.id === "wr-12h-block")) {
+              const preset12Block = DEFAULT_WORK_RULES.find((r) => r.id === "wr-12h-block");
+              if (preset12Block) {
+                parsed.workRules = [parsed.workRules[0], { ...preset12Block }, ...parsed.workRules.slice(1)];
+              }
+            }
+            parsed.workRules = parsed.workRules.map((r) => {
+              if (r.id === "wr-8h-block" && r.nama === "8 Jam — Gaji Blok (Denda Per 30 Mnt)") {
+                return { ...r, nama: "8 Jam — Gaji Blok (4j = Setengah)" };
+              }
+              if (r.id === "wr-8h-hourly" && r.nama === "8 Jam — Proporsional (Denda Per Menit)") {
+                return { ...r, nama: "8 Jam — Proporsional Per Jam" };
+              }
+              return r;
+            });
+          }
+          if (!Array.isArray(parsed.shiftSchedules)) {
+            parsed.shiftSchedules = seedFresh.shiftSchedules;
+          }
+          const seedEmpMap = new Map(seedFresh.employees.map((e) => [e.id, e]));
+          const locDefaultRuleMap = new Map((parsed.locations || []).map((l) => [l.id, l.defaultWorkRuleId]));
+          parsed.employees = parsed.employees.map((e) => {
+            const se = seedEmpMap.get(e.id);
+            const locDefRuleId = locDefaultRuleMap.get(e.lokasiId);
+            // Jika workRuleId karyawan sama dengan default perusahaan, kosongkan agar otomatis mengikuti default perusahaan
+            const normalizedWorkRuleId =
+              e.workRuleId && e.workRuleId !== locDefRuleId ? e.workRuleId : undefined;
+            return {
+              ...e,
+              workRuleId: normalizedWorkRuleId,
+              defaultShiftId: e.defaultShiftId || se?.defaultShiftId || parsed.shifts[0]?.id || DEFAULT_SHIFTS[0].id,
+            };
+          });
           setData(parsed);
         }
       }
@@ -267,6 +363,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const newEmp: Employee = {
         ...empInput,
         id: "emp-" + Date.now(),
+        // Kosong / undefined berarti otomatis mengikuti Skema Kerja Default Perusahaan
+        workRuleId: empInput.workRuleId ? empInput.workRuleId : undefined,
+        defaultShiftId: empInput.defaultShiftId || data.shifts[0]?.id || DEFAULT_SHIFTS[0].id,
         status: "Aktif",
         password: "12345",
       };
@@ -281,7 +380,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast(`Karyawan ${newEmp.nama} ditambahkan.`);
       return { ok: true };
     },
-    [data.employees, persist, showToast]
+    [data.employees, data.shifts, persist, showToast]
+  );
+
+  const updateEmployeeWorkConfig = useCallback(
+    (empId: string, patch: { workRuleId?: string; defaultShiftId?: string }) => {
+      persist((prev) => {
+        const emp = prev.employees.find((e) => e.id === empId);
+        if (!emp) return prev;
+        const hasRulePatch = "workRuleId" in patch;
+        const nextRuleId = hasRulePatch ? (patch.workRuleId || undefined) : emp.workRuleId;
+        const nextRuleLabel = nextRuleId
+          ? prev.workRules.find((r) => r.id === nextRuleId)?.nama || nextRuleId
+          : "Ikuti Default Perusahaan";
+        const nextShift = prev.shifts.find((s) => s.id === (patch.defaultShiftId ?? emp.defaultShiftId));
+        return {
+          ...prev,
+          employees: prev.employees.map((e) =>
+            e.id === empId
+              ? {
+                  ...e,
+                  workRuleId: nextRuleId,
+                  defaultShiftId: patch.defaultShiftId ?? e.defaultShiftId,
+                }
+              : e
+          ),
+          auditLogs: withAudit(
+            prev,
+            "Karyawan",
+            "Ubah Skema Kerja & Shift",
+            emp.nama,
+            `Skema: ${nextRuleLabel} • Shift Default: ${nextShift?.nama || "-"}`
+          ),
+        };
+      });
+      showToast("Skema kerja & shift default karyawan diperbarui.");
+    },
+    [persist, showToast]
+  );
+
+  const bulkUpdateEmployeeWorkRule = useCallback(
+    (empIds: string[], workRuleId: string): { ok: boolean; error?: string; count?: number } => {
+      const uniqueIds = Array.from(new Set(empIds));
+      if (uniqueIds.length === 0) {
+        return { ok: false, error: "Pilih minimal 1 karyawan terlebih dahulu." };
+      }
+      const nextRuleId = workRuleId ? workRuleId : undefined;
+      const ruleObj = nextRuleId ? data.workRules.find((r) => r.id === nextRuleId) : null;
+      const ruleLabel = ruleObj ? ruleObj.nama : "Ikuti Default Perusahaan";
+
+      persist((prev) => ({
+        ...prev,
+        employees: prev.employees.map((e) =>
+          uniqueIds.includes(e.id) ? { ...e, workRuleId: nextRuleId } : e
+        ),
+        auditLogs: withAudit(
+          prev,
+          "Karyawan",
+          "Ubah Skema Kerja Massal",
+          `${uniqueIds.length} karyawan`,
+          `Ditetapkan ke: ${ruleLabel}`
+        ),
+      }));
+      showToast(`Skema kerja ${uniqueIds.length} karyawan diperbarui ke ${ruleLabel}.`);
+      return { ok: true, count: uniqueIds.length };
+    },
+    [data.workRules, persist, showToast]
   );
 
   const importSampleEmployees = useCallback((): number => {
@@ -337,15 +501,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const saveBatchAttendance = useCallback(
-    (dStr: string, lokasiId: string, entries: { karyawanId: string; status: string; catatan: string }[]) => {
+    (
+      dStr: string,
+      lokasiId: string,
+      entries: { karyawanId: string; status: string; catatan: string; shiftId?: string; lateMinutes?: number }[]
+    ) => {
       persist((prev) => {
         const loc = prev.locations.find((l) => l.id === lokasiId);
         const updated = [...prev.attendance];
         entries.forEach((entry) => {
-          const hours = Number.isInteger(Number(entry.status)) ? Number(entry.status) : 0;
-          const upah = calcUpah(prev.locations, lokasiId, entry.status);
+          const emp = prev.employees.find((e) => e.id === entry.karyawanId);
           const idx = updated.findIndex((a) => a.karyawanId === entry.karyawanId && a.tanggal === dStr);
           const existing = idx >= 0 ? updated[idx] : undefined;
+
+          const rule = emp
+            ? resolveEmployeeWorkRule(prev.workRules, prev.locations, emp)
+            : prev.workRules[0] || DEFAULT_WORK_RULES[0];
+          const resolved = emp
+            ? resolveEmployeeShiftForDate(prev, emp, dStr)
+            : { shift: prev.shifts[0] || DEFAULT_SHIFTS[0], isOff: false, source: "default" as const };
+          const activeShift =
+            (entry.shiftId && prev.shifts.find((s) => s.id === entry.shiftId)) || resolved.shift;
+
+          const approvedOt = existing?.overtimeApproved ? existing.overtimeHours || 0 : 0;
+          const wage = calcManualStatusWage(rule, entry.status, approvedOt);
+          const lateMins = Math.max(0, Math.round(entry.lateMinutes ?? existing?.lateMinutes ?? 0));
+          const penalty = wage.durasiJam > 0 ? calcLatePenalty(rule, lateMins, 0).penalty : 0;
+          const netUpah = Math.max(0, wage.nominalPokok + wage.nominalLembur - penalty);
+
           const nextRec = {
             ...existing,
             id: existing ? existing.id : `att-${entry.karyawanId}-${dStr}`,
@@ -353,10 +536,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             lokasiId,
             tanggal: dStr,
             status: entry.status,
-            durasiJam: hours,
-            nominalUpah: upah,
-            jamMasuk: existing?.photoIn ? existing.jamMasuk : hours > 0 ? (loc?.jamMasuk || "08:00") : "-",
-            jamPulang: existing?.photoOut ? existing.jamPulang : hours > 0 ? (loc?.jamPulang || "20:00") : "-",
+            durasiJam: wage.durasiJam,
+            nominalPokok: wage.nominalPokok,
+            nominalLembur: wage.nominalLembur,
+            nominalDendaTelat: penalty,
+            nominalUpah: netUpah,
+            overtimeHours: approvedOt,
+            overtimeApproved: approvedOt > 0,
+            lateMinutes: wage.durasiJam > 0 ? lateMins : 0,
+            shiftId: activeShift.id,
+            shiftName: activeShift.nama,
+            workRuleId: rule.id,
+            wageMode: rule.wageMode,
+            blockFactor: wage.blockFactor,
+            jamMasuk: existing?.photoIn ? existing.jamMasuk : wage.durasiJam > 0 ? activeShift.jamMasuk : "-",
+            jamPulang: existing?.photoOut ? existing.jamPulang : wage.durasiJam > 0 ? activeShift.jamPulang : "-",
             catatan: entry.catatan.trim(),
           };
           if (idx >= 0) updated[idx] = nextRec;
@@ -404,18 +598,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const c = prev.corrections.find((x) => x.id === corId);
         if (!c) return prev;
         const emp = prev.employees.find((e) => e.id === c.karyawanId);
-        const loc = prev.locations.find((l) => l.id === c.lokasiId);
-        const hours = Number.isInteger(Number(c.statusDiajukan)) ? Number(c.statusDiajukan) : 0;
-        const upah = calcUpah(prev.locations, c.lokasiId, c.statusDiajukan);
+        const rule = emp
+          ? resolveEmployeeWorkRule(prev.workRules, prev.locations, emp)
+          : prev.workRules[0] || DEFAULT_WORK_RULES[0];
+        const shiftInfo = emp
+          ? resolveEmployeeShiftForDate(prev, emp, c.tanggal)
+          : { shift: prev.shifts[0] || DEFAULT_SHIFTS[0] };
+        const wage = calcManualStatusWage(rule, c.statusDiajukan, 0);
         const attendance = prev.attendance.map((a) =>
           a.karyawanId === c.karyawanId && a.tanggal === c.tanggal
             ? {
                 ...a,
                 status: c.statusDiajukan,
-                durasiJam: hours,
-                nominalUpah: upah,
-                jamMasuk: hours > 0 ? (loc?.jamMasuk || "08:00") : "-",
-                jamPulang: hours > 0 ? (loc?.jamPulang || "20:00") : "-",
+                durasiJam: wage.durasiJam,
+                nominalPokok: wage.nominalPokok,
+                nominalUpah: Math.max(0, wage.nominalPokok + (a.nominalLembur || 0) - (a.nominalDendaTelat || 0)),
+                blockFactor: wage.blockFactor,
+                jamMasuk: wage.durasiJam > 0 ? shiftInfo.shift.jamMasuk : "-",
+                jamPulang: wage.durasiJam > 0 ? shiftInfo.shift.jamPulang : "-",
                 catatan: "Diperbarui via koreksi absensi disetujui",
               }
             : a
@@ -424,7 +624,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           corrections: prev.corrections.map((x) => (x.id === corId ? { ...x, status: "Disetujui" } : x)),
           attendance,
-          auditLogs: withAudit(prev, "Absensi", "Setujui Koreksi Absen", `${emp ? emp.nama : c.karyawanId} (${c.tanggal})`, `${c.statusLama} -> ${c.statusDiajukan} Jam (${fmtRp(upah)})`),
+          auditLogs: withAudit(prev, "Absensi", "Setujui Koreksi Absen", `${emp ? emp.nama : c.karyawanId} (${c.tanggal})`, `${c.statusLama} -> ${c.statusDiajukan} (${fmtRp(wage.nominalPokok)})`),
         };
       });
       showToast("Koreksi disetujui. Absensi & estimasi gaji otomatis diperbarui.");
@@ -804,7 +1004,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateLocation = useCallback(
-    (locId: string, patch: Partial<Omit<LocationItem, "id">>): { ok: boolean; error?: string } => {
+    (
+      locId: string,
+      patch: Partial<Omit<LocationItem, "id">>,
+      options?: { resetEmployeeOverrides?: boolean }
+    ): { ok: boolean; error?: string } => {
       const loc = data.locations.find((l) => l.id === locId);
       if (!loc) return { ok: false, error: "Lokasi pabrik tidak ditemukan." };
       if (patch.lat !== undefined && (Number.isNaN(patch.lat) || patch.lat < -90 || patch.lat > 90)) {
@@ -816,28 +1020,55 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (patch.radiusMeters !== undefined && (Number.isNaN(patch.radiusMeters) || patch.radiusMeters < 20 || patch.radiusMeters > 5000)) {
         return { ok: false, error: "Radius geofence harus antara 20 m hingga 5.000 m." };
       }
+      if (patch.shiftIds !== undefined && patch.shiftIds.length === 0) {
+        return { ok: false, error: "Minimal pilih 1 shift aktif untuk perusahaan ini." };
+      }
+      if (patch.rate12h !== undefined && (Number.isNaN(patch.rate12h) || patch.rate12h <= 0)) {
+        return { ok: false, error: "Tarif upah per hari harus lebih dari Rp 0." };
+      }
+      const nextShiftIds =
+        patch.shiftIds && patch.shiftIds.length > 0
+          ? Array.from(new Set(patch.shiftIds))
+          : loc.shiftIds && loc.shiftIds.length > 0
+            ? loc.shiftIds
+            : data.shifts.map((s) => s.id);
+      const primaryShift = data.shifts.find((s) => s.id === nextShiftIds[0]);
+      const nextDefaultRuleId =
+        patch.defaultWorkRuleId || loc.defaultWorkRuleId || data.workRules[0]?.id || DEFAULT_WORK_RULES[0].id;
+      const defRuleObj = data.workRules.find((r) => r.id === nextDefaultRuleId);
       const merged: LocationItem = {
         ...loc,
         ...patch,
         nama: patch.nama !== undefined ? patch.nama.trim() : loc.nama,
         kode: patch.kode !== undefined ? patch.kode.trim().toUpperCase() : loc.kode,
         alamat: patch.alamat !== undefined ? patch.alamat.trim() : loc.alamat,
+        shiftIds: nextShiftIds,
+        defaultWorkRuleId: nextDefaultRuleId,
+        jamMasuk: primaryShift ? primaryShift.jamMasuk : patch.jamMasuk ?? loc.jamMasuk,
+        jamPulang: primaryShift ? primaryShift.jamPulang : patch.jamPulang ?? loc.jamPulang,
       };
       persist((prev) => ({
         ...prev,
         locations: prev.locations.map((l) => (l.id === locId ? merged : l)),
+        employees: options?.resetEmployeeOverrides
+          ? prev.employees.map((e) => (e.lokasiId === locId ? { ...e, workRuleId: undefined } : e))
+          : prev.employees,
         auditLogs: withAudit(
           prev,
           "Pengaturan",
           "Perbarui Lokasi Pabrik",
           merged.nama,
-          `Koordinat ${merged.lat.toFixed(5)}, ${merged.lng.toFixed(5)} • Radius ${merged.radiusMeters}m • Tarif ${fmtRp(merged.rate12h)}`
+          `Tarif ${fmtRp(merged.rate12h)}/hr • Default Skema: ${defRuleObj?.nama || "-"} • ${nextShiftIds.length} Shift • Denda: ${formatLatePenaltySummary(merged)}${options?.resetEmployeeOverrides ? " • Semua karyawan direset ke default perusahaan" : ""}`
         ),
       }));
-      showToast(`Lokasi pabrik ${merged.nama} berhasil diperbarui.`);
+      showToast(
+        options?.resetEmployeeOverrides
+          ? `Perusahaan ${merged.nama} diperbarui & seluruh karyawannya mengikuti skema default.`
+          : `Pengaturan perusahaan ${merged.nama} berhasil diperbarui.`
+      );
       return { ok: true };
     },
-    [data.locations, persist, showToast]
+    [data.locations, data.shifts, data.workRules, persist, showToast]
   );
 
   const addLocation = useCallback(
@@ -853,6 +1084,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (Number.isNaN(locInput.lat) || locInput.lat < -90 || locInput.lat > 90 || Number.isNaN(locInput.lng) || locInput.lng < -180 || locInput.lng > 180) {
         return { ok: false, error: "Koordinat GPS pabrik tidak valid." };
       }
+      const nextShiftIds =
+        locInput.shiftIds && locInput.shiftIds.length > 0
+          ? Array.from(new Set(locInput.shiftIds))
+          : data.shifts.map((s) => s.id);
+      const primaryShift = data.shifts.find((s) => s.id === nextShiftIds[0]);
+      const nextDefaultRuleId =
+        locInput.defaultWorkRuleId || data.workRules[0]?.id || DEFAULT_WORK_RULES[0].id;
+      const defRuleObj = data.workRules.find((r) => r.id === nextDefaultRuleId);
       const newLoc: LocationItem = {
         ...locInput,
         id: "loc-" + Date.now(),
@@ -860,6 +1099,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         kode: cleanKode,
         alamat: locInput.alamat.trim(),
         radiusMeters: Math.max(20, Math.min(5000, Math.round(locInput.radiusMeters) || 150)),
+        shiftIds: nextShiftIds,
+        defaultWorkRuleId: nextDefaultRuleId,
+        jamMasuk: primaryShift ? primaryShift.jamMasuk : locInput.jamMasuk || "08:00",
+        jamPulang: primaryShift ? primaryShift.jamPulang : locInput.jamPulang || "16:00",
+        graceMinutes: Math.max(0, Math.round(locInput.graceMinutes ?? 10)),
+        latePenaltyMode: locInput.latePenaltyMode ?? "per_minute",
+        latePenaltyPerMinute: Math.max(0, Math.round(locInput.latePenaltyPerMinute ?? 500)),
+        latePenaltyBlockMinutes: Math.max(1, Math.round(locInput.latePenaltyBlockMinutes ?? 30)),
+        latePenaltyPerBlock: Math.max(0, Math.round(locInput.latePenaltyPerBlock ?? 15000)),
+        earlyOutPenaltyEnabled: Boolean(locInput.earlyOutPenaltyEnabled),
       };
       persist((prev) => ({
         ...prev,
@@ -869,13 +1118,229 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           "Pengaturan",
           "Tambah Lokasi Pabrik",
           `${newLoc.nama} (${newLoc.kode})`,
-          `GPS ${newLoc.lat.toFixed(5)}, ${newLoc.lng.toFixed(5)} • Radius ${newLoc.radiusMeters}m • Tarif ${fmtRp(newLoc.rate12h)}`
+          `Default Skema: ${defRuleObj?.nama || "-"} • ${nextShiftIds.length} Shift • Denda: ${formatLatePenaltySummary(newLoc)}`
         ),
       }));
       showToast(`Lokasi pabrik ${newLoc.nama} ditambahkan.`);
       return { ok: true };
     },
-    [data.locations, persist, showToast]
+    [data.locations, data.shifts, data.workRules, persist, showToast]
+  );
+
+  const saveShift = useCallback(
+    (input: Omit<ShiftDefinition, "id"> & { id?: string }): { ok: boolean; error?: string; shiftId?: string } => {
+      const cleanName = input.nama.trim();
+      const cleanKode = input.kode.trim().toUpperCase();
+      if (!cleanName || !cleanKode) {
+        return { ok: false, error: "Nama shift dan kode shift wajib diisi." };
+      }
+      const stdHours = Math.max(1, Math.min(24, Math.round(input.standardHours) || 8));
+      const nextShift: ShiftDefinition = {
+        ...input,
+        id: input.id || "shf-" + Date.now(),
+        nama: cleanName,
+        kode: cleanKode,
+        standardHours: stdHours,
+      };
+      persist((prev) => {
+        const exists = prev.shifts.some((s) => s.id === nextShift.id);
+        return {
+          ...prev,
+          shifts: exists
+            ? prev.shifts.map((s) => (s.id === nextShift.id ? nextShift : s))
+            : [...prev.shifts, nextShift],
+          auditLogs: withAudit(
+            prev,
+            "Pengaturan",
+            exists ? "Ubah Master Shift" : "Tambah Master Shift",
+            `${nextShift.nama} (${nextShift.kode})`,
+            `${nextShift.jamMasuk}–${nextShift.jamPulang} (${nextShift.standardHours} jam${nextShift.crossDay ? ", lintas hari" : ""})`
+          ),
+        };
+      });
+      showToast(`Shift ${cleanName} tersimpan.`);
+      return { ok: true, shiftId: nextShift.id };
+    },
+    [persist, showToast]
+  );
+
+  const deleteShift = useCallback(
+    (shiftId: string): { ok: boolean; error?: string } => {
+      if (data.shifts.length <= 1) {
+        return { ok: false, error: "Minimal harus ada 1 shift aktif di sistem." };
+      }
+      const target = data.shifts.find((s) => s.id === shiftId);
+      if (!target) return { ok: false, error: "Shift tidak ditemukan." };
+      persist((prev) => {
+        const remaining = prev.shifts.filter((s) => s.id !== shiftId);
+        const fallbackId = remaining[0]?.id || "";
+        return {
+          ...prev,
+          shifts: remaining,
+          locations: prev.locations.map((l) => {
+            if (!Array.isArray(l.shiftIds)) return l;
+            const filtered = l.shiftIds.filter((id) => id !== shiftId);
+            return { ...l, shiftIds: filtered.length > 0 ? filtered : fallbackId ? [fallbackId] : [] };
+          }),
+          employees: prev.employees.map((e) =>
+            e.defaultShiftId === shiftId ? { ...e, defaultShiftId: fallbackId } : e
+          ),
+          auditLogs: withAudit(prev, "Pengaturan", "Hapus Master Shift", target.nama, `Kode ${target.kode} dihapus`),
+        };
+      });
+      showToast(`Shift ${target.nama} dihapus.`);
+      return { ok: true };
+    },
+    [data.shifts, persist, showToast]
+  );
+
+  const saveWorkRule = useCallback(
+    (input: Omit<WorkRule, "id"> & { id?: string }): { ok: boolean; error?: string } => {
+      const cleanName = input.nama.trim();
+      if (!cleanName) {
+        return { ok: false, error: "Nama skema kerja wajib diisi." };
+      }
+      const useCustom = Boolean(input.useCustomDailyRate);
+      if (useCustom && input.dailyRate <= 0) {
+        return { ok: false, error: "Tarif upah harian khusus harus lebih dari Rp 0." };
+      }
+      const stdHours = Math.max(1, Math.min(24, Math.round(input.standardHours) || 8));
+      const fullMin = Math.max(1, Math.min(stdHours, Math.round(input.fullDayMinHours) || stdHours));
+      const halfMin = Math.max(1, Math.min(fullMin - 1 || 1, Math.round(input.halfDayMinHours) || Math.floor(stdHours / 2)));
+
+      const nextRule: WorkRule = {
+        ...input,
+        id: input.id || "wr-" + Date.now(),
+        nama: cleanName,
+        standardHours: stdHours,
+        useCustomDailyRate: useCustom,
+        dailyRate: useCustom ? Math.round(input.dailyRate) : Math.max(0, Math.round(input.dailyRate || 100000)),
+        halfDayMinHours: halfMin,
+        fullDayMinHours: fullMin,
+        overtimeHourlyRate: Math.max(0, Math.round(input.overtimeHourlyRate || 0)),
+        graceMinutes: Math.max(0, Math.round(input.graceMinutes || 0)),
+        latePenaltyPerMinute: Math.max(0, Math.round(input.latePenaltyPerMinute || 0)),
+        latePenaltyBlockMinutes: Math.max(1, Math.round(input.latePenaltyBlockMinutes || 30)),
+        latePenaltyPerBlock: Math.max(0, Math.round(input.latePenaltyPerBlock || 0)),
+      };
+
+      persist((prev) => {
+        const exists = prev.workRules.some((r) => r.id === nextRule.id);
+        return {
+          ...prev,
+          workRules: exists
+            ? prev.workRules.map((r) => (r.id === nextRule.id ? nextRule : r))
+            : [...prev.workRules, nextRule],
+          auditLogs: withAudit(
+            prev,
+            "Pengaturan",
+            exists ? "Ubah Skema Kerja & Upah" : "Tambah Skema Kerja & Upah",
+            nextRule.nama,
+            `${nextRule.standardHours} jam • ${nextRule.wageMode === "block" ? "Gaji Blok" : "Proporsional"} • ${nextRule.useCustomDailyRate ? `Tarif Khusus ${fmtRp(nextRule.dailyRate)}/hari` : "Ikuti Tarif Perusahaan"}`
+          ),
+        };
+      });
+      showToast(`Skema kerja "${cleanName}" tersimpan.`);
+      return { ok: true };
+    },
+    [persist, showToast]
+  );
+
+  const deleteWorkRule = useCallback(
+    (ruleId: string): { ok: boolean; error?: string } => {
+      if (data.workRules.length <= 1) {
+        return { ok: false, error: "Minimal harus ada 1 skema kerja di sistem." };
+      }
+      const target = data.workRules.find((r) => r.id === ruleId);
+      if (!target) return { ok: false, error: "Skema kerja tidak ditemukan." };
+      persist((prev) => {
+        const remaining = prev.workRules.filter((r) => r.id !== ruleId);
+        const fallbackId = remaining[0]?.id || "";
+        return {
+          ...prev,
+          workRules: remaining,
+          locations: prev.locations.map((l) =>
+            l.defaultWorkRuleId === ruleId ? { ...l, defaultWorkRuleId: fallbackId } : l
+          ),
+          employees: prev.employees.map((e) =>
+            e.workRuleId === ruleId ? { ...e, workRuleId: undefined } : e
+          ),
+          auditLogs: withAudit(prev, "Pengaturan", "Hapus Skema Kerja", target.nama, "Perusahaan & karyawan terkait dipindah ke skema default"),
+        };
+      });
+      showToast(`Skema kerja "${target.nama}" dihapus.`);
+      return { ok: true };
+    },
+    [data.workRules, persist, showToast]
+  );
+
+  const setShiftAssignment = useCallback(
+    (karyawanId: string, tanggal: string, shiftId: string) => {
+      persist((prev) => {
+        const list: ShiftAssignment[] = [...(prev.shiftSchedules || [])];
+        const idx = list.findIndex((s) => s.karyawanId === karyawanId && s.tanggal === tanggal);
+        if (!shiftId) {
+          if (idx >= 0) list.splice(idx, 1);
+        } else {
+          const item: ShiftAssignment = {
+            id: idx >= 0 ? list[idx].id : `sch-${karyawanId}-${tanggal}`,
+            karyawanId,
+            tanggal,
+            shiftId,
+            updatedBy: prev.session?.name || "Admin",
+          };
+          if (idx >= 0) list[idx] = item;
+          else list.push(item);
+        }
+        return {
+          ...prev,
+          shiftSchedules: list,
+        };
+      });
+    },
+    [persist]
+  );
+
+  const copyWeekShiftSchedule = useCallback(
+    (empIds: string[], fromMondayIso: string, toMondayIso: string): number => {
+      let copied = 0;
+      persist((prev) => {
+        const list: ShiftAssignment[] = [...(prev.shiftSchedules || [])];
+        empIds.forEach((empId) => {
+          for (let i = 0; i < 7; i++) {
+            const srcDate = addDaysIso(fromMondayIso, i);
+            const dstDate = addDaysIso(toMondayIso, i);
+            const src = (prev.shiftSchedules || []).find((s) => s.karyawanId === empId && s.tanggal === srcDate);
+            if (!src) continue;
+            const idx = list.findIndex((s) => s.karyawanId === empId && s.tanggal === dstDate);
+            const item: ShiftAssignment = {
+              id: idx >= 0 ? list[idx].id : `sch-${empId}-${dstDate}`,
+              karyawanId: empId,
+              tanggal: dstDate,
+              shiftId: src.shiftId,
+              updatedBy: prev.session?.name || "Admin",
+            };
+            if (idx >= 0) list[idx] = item;
+            else list.push(item);
+            copied++;
+          }
+        });
+        return {
+          ...prev,
+          shiftSchedules: list,
+          auditLogs: withAudit(
+            prev,
+            "Absensi",
+            "Salin Jadwal Shift Mingguan",
+            `Minggu ${toMondayIso}`,
+            `${copied} jadwal shift disalin dari minggu ${fromMondayIso}`
+          ),
+        };
+      });
+      showToast(copied > 0 ? `${copied} jadwal shift berhasil disalin.` : "Belum ada jadwal pada minggu sebelumnya untuk disalin.");
+      return copied;
+    },
+    [persist, showToast]
   );
 
   const submitPhotoAttendance = useCallback(
@@ -912,8 +1377,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const updated = [...prev.attendance];
         const idx = updated.findIndex((a) => a.karyawanId === emp.id && a.tanggal === TODAY_DATE);
         const existing = idx >= 0 ? updated[idx] : null;
+        const rule = resolveEmployeeWorkRule(prev.workRules, prev.locations, emp);
+        const { shift } = resolveEmployeeShiftForDate(prev, emp, TODAY_DATE);
+
+        // Cek apakah ada Izin Terlambat yang sudah disetujui hari ini
+        const approvedLateExcuse = (prev.leaveRequests || []).some(
+          (r) =>
+            r.karyawanId === emp.id &&
+            r.jenis === "Izin Terlambat" &&
+            r.status === "Disetujui" &&
+            r.tanggalMulai <= TODAY_DATE &&
+            r.tanggalSelesai >= TODAY_DATE
+        );
 
         if (payload.type === "in") {
+          const lateMinutes = approvedLateExcuse ? 0 : calcLateMinutes(shift.jamMasuk, timeStr);
+          const lateNote =
+            lateMinutes > rule.graceMinutes
+              ? ` • Telat ${lateMinutes} mnt`
+              : lateMinutes > 0
+                ? ` • Dalam toleransi (${lateMinutes} mnt)`
+                : "";
           const nextRec = {
             id: existing ? existing.id : `att-${emp.id}-${TODAY_DATE}`,
             karyawanId: emp.id,
@@ -921,10 +1405,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             tanggal: TODAY_DATE,
             status: "Masuk",
             durasiJam: 0,
+            nominalPokok: 0,
+            nominalLembur: existing?.nominalLembur || 0,
+            nominalDendaTelat: 0,
             nominalUpah: 0,
+            overtimeHours: existing?.overtimeHours || 0,
+            overtimeApproved: existing?.overtimeApproved || false,
+            lateMinutes,
+            earlyOutMinutes: 0,
+            shiftId: shift.id,
+            shiftName: shift.nama,
+            workRuleId: rule.id,
+            wageMode: rule.wageMode,
+            blockFactor: 0,
             jamMasuk: timeStr,
             jamPulang: "-",
-            catatan: payload.catatan?.trim() || `Absen masuk via foto GPS (${payload.distanceMeters}m dari ${loc.nama})`,
+            catatan:
+              payload.catatan?.trim() ||
+              `${shift.nama} • Foto GPS (${payload.distanceMeters}m)${lateNote}`,
             checkInMethod: "photo_gps" as const,
             photoIn: payload.photoDataUrl,
             latIn: payload.lat,
@@ -943,28 +1441,57 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               "Absensi",
               "Absen Masuk (Foto & GPS)",
               `${emp.nama} — ${loc.nama}`,
-              `Masuk ${timeStr} WIB • Jarak ${payload.distanceMeters}m (radius ${loc.radiusMeters}m)`
+              `${shift.nama} • Masuk ${timeStr} WIB${lateNote} • Jarak ${payload.distanceMeters}m`
             ),
           };
         }
 
-        // Check-out: hitung otomatis durasi shift dari jam pertama masuk sampai sekarang
-        const firstInTime = existing?.jamMasuk && existing.jamMasuk !== "-" ? existing.jamMasuk : loc.jamMasuk;
+        // Check-out: hitung otomatis durasi shift dari jam pertama masuk sampai sekarang berdasarkan WorkRule
+        const firstInTime = existing?.jamMasuk && existing.jamMasuk !== "-" ? existing.jamMasuk : shift.jamMasuk;
         const autoDur = calcAutoShiftDuration(firstInTime, now);
-        const hours = autoDur.payableHours;
-        const statusStr = String(hours);
-        const upah = calcUpah(prev.locations, loc.id, statusStr);
+        const lateMinutes = existing?.lateMinutes ?? (approvedLateExcuse ? 0 : calcLateMinutes(shift.jamMasuk, firstInTime));
+        const earlyOutMinutes = calcEarlyOutMinutes(shift.jamMasuk, shift.jamPulang, timeStr, shift.crossDay);
+        const approvedOt = existing?.overtimeApproved ? existing.overtimeHours || 0 : 0;
+
+        const wageCalc = calcDailyWageByRule({
+          rule,
+          workedMinutes: autoDur.elapsedMinutes,
+          lateMinutes,
+          earlyOutMinutes,
+          approvedOvertimeHours: approvedOt,
+        });
+
+        const dendaTxt = wageCalc.nominalDendaTelat > 0 ? ` • Pot. telat ${fmtRp(wageCalc.nominalDendaTelat)}` : "";
+        const otHint =
+          wageCalc.potentialOvertimeHours > 0 && approvedOt === 0
+            ? ` • Kelebihan ${wageCalc.potentialOvertimeHours}j (ajukan lembur untuk disetujui)`
+            : "";
+
         const nextRec = {
           id: existing ? existing.id : `att-${emp.id}-${TODAY_DATE}`,
           karyawanId: emp.id,
           lokasiId: loc.id,
           tanggal: TODAY_DATE,
-          status: statusStr,
-          durasiJam: hours,
-          nominalUpah: upah,
+          status: wageCalc.status,
+          durasiJam: wageCalc.payableHours,
+          nominalPokok: wageCalc.nominalPokok,
+          nominalLembur: wageCalc.nominalLembur,
+          nominalDendaTelat: wageCalc.nominalDendaTelat,
+          nominalUpah: wageCalc.nominalUpah,
+          overtimeHours: approvedOt,
+          overtimeApproved: approvedOt > 0,
+          lateMinutes,
+          earlyOutMinutes,
+          shiftId: shift.id,
+          shiftName: shift.nama,
+          workRuleId: rule.id,
+          wageMode: rule.wageMode,
+          blockFactor: wageCalc.blockFactor,
           jamMasuk: firstInTime,
           jamPulang: timeStr,
-          catatan: payload.catatan?.trim() || `Durasi otomatis ${autoDur.elapsedLabel} (${hours} Jam • ${payload.distanceMeters}m)`,
+          catatan:
+            payload.catatan?.trim() ||
+            `${shift.nama} • ${autoDur.elapsedLabel} (${wageCalc.status})${dendaTxt}${otHint}`,
           checkInMethod: "photo_gps" as const,
           photoIn: existing?.photoIn,
           latIn: existing?.latIn,
@@ -987,7 +1514,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             "Absensi",
             "Absen Pulang (Selfie & GPS)",
             `${emp.nama} — ${loc.nama}`,
-            `Pulang ${timeStr} WIB • Otomatis ${autoDur.elapsedLabel} (${hours} Jam / ${fmtRp(upah)}) • Jarak ${payload.distanceMeters}m`
+            `${shift.nama} • Pulang ${timeStr} WIB • ${autoDur.elapsedLabel} (${wageCalc.status} / ${fmtRp(wageCalc.nominalUpah)})`
           ),
         };
       });
@@ -1009,6 +1536,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       tanggalMulai: string;
       tanggalSelesai: string;
       jamDatang?: string;
+      lemburJam?: number;
+      lemburMulai?: string;
+      lemburSelesai?: string;
+      shiftDimintaId?: string;
       alasan: string;
       lampiran?: string;
     }): { ok: boolean; error?: string; kode?: string } => {
@@ -1023,9 +1554,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!payload.alasan.trim()) {
         return { ok: false, error: "Alasan pengajuan wajib diisi." };
       }
-      const jumlahHari = countDaysInclusive(payload.tanggalMulai, payload.tanggalSelesai);
+      if (payload.jenis === "Lembur" && (!payload.lemburJam || payload.lemburJam <= 0)) {
+        return { ok: false, error: "Durasi lembur minimal 1 jam." };
+      }
+      if (payload.jenis === "Tukar Shift" && !payload.shiftDimintaId) {
+        return { ok: false, error: "Pilih shift tujuan terlebih dahulu." };
+      }
+
+      const rule = resolveEmployeeWorkRule(data.workRules, data.locations, emp);
+      const currentShift = resolveEmployeeShiftForDate(data, emp, payload.tanggalMulai);
+      const jumlahHari = payload.jenis === "Lembur" ? 1 : countDaysInclusive(payload.tanggalMulai, payload.tanggalSelesai);
       const seq = String((data.leaveRequests?.length || 0) + 1).padStart(3, "0");
-      const kode = `IZN-2612-${seq}`;
+      const prefix = payload.jenis === "Lembur" ? "LMB" : payload.jenis === "Tukar Shift" ? "SHF" : "IZN";
+      const kode = `${prefix}-2612-${seq}`;
+      const lemburJam = payload.jenis === "Lembur" ? Math.max(1, Math.min(12, Math.round(payload.lemburJam || 1))) : undefined;
+      const estimasiUpahLembur =
+        payload.jenis === "Lembur" && lemburJam
+          ? Math.round(lemburJam * (rule.overtimeHourlyRate || 15000))
+          : undefined;
+
       const newReq: LeaveRequest = {
         id: "lv-" + Date.now(),
         kode,
@@ -1033,9 +1580,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         lokasiId: emp.lokasiId,
         jenis: payload.jenis,
         tanggalMulai: payload.tanggalMulai,
-        tanggalSelesai: payload.tanggalSelesai,
+        tanggalSelesai: payload.jenis === "Lembur" ? payload.tanggalMulai : payload.tanggalSelesai,
         jumlahHari,
         jamDatang: payload.jenis === "Izin Terlambat" ? payload.jamDatang || "09:30" : undefined,
+        lemburJam,
+        lemburMulai: payload.jenis === "Lembur" ? payload.lemburMulai || currentShift.shift.jamPulang : undefined,
+        lemburSelesai: payload.jenis === "Lembur" ? payload.lemburSelesai : undefined,
+        estimasiUpahLembur,
+        shiftSebelumnyaId: payload.jenis === "Tukar Shift" ? currentShift.shift.id : undefined,
+        shiftDimintaId: payload.jenis === "Tukar Shift" ? payload.shiftDimintaId : undefined,
         alasan: payload.alasan.trim(),
         lampiran: payload.lampiran?.trim() || undefined,
         status: "Menunggu",
@@ -1049,13 +1602,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           "Pengajuan",
           `Ajukan ${payload.jenis}`,
           `${kode} — ${emp.nama}`,
-          `${payload.tanggalMulai} s/d ${payload.tanggalSelesai} (${jumlahHari} hari)`
+          payload.jenis === "Lembur"
+            ? `${payload.tanggalMulai} • ${lemburJam} jam (estimasi ${fmtRp(estimasiUpahLembur || 0)})`
+            : payload.jenis === "Tukar Shift"
+              ? `${payload.tanggalMulai} s/d ${payload.tanggalSelesai} • Ke shift ${prev.shifts.find((s) => s.id === payload.shiftDimintaId)?.nama || payload.shiftDimintaId}`
+              : `${payload.tanggalMulai} s/d ${payload.tanggalSelesai} (${jumlahHari} hari)`
         ),
       }));
       showToast(`Pengajuan ${payload.jenis} (${kode}) berhasil dikirim.`);
       return { ok: true, kode };
     },
-    [data.employees, data.leaveRequests, persist, showToast]
+    [data, persist, showToast]
   );
 
   const processLeaveRequest = useCallback(
@@ -1090,41 +1647,117 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!target || target.status === "Disetujui" || target.status === "Dibatalkan") return prev;
         const emp = prev.employees.find((e) => e.id === target.karyawanId);
         const updatedAtt = [...prev.attendance];
+        let nextSchedules = [...(prev.shiftSchedules || [])];
 
-        // Sinkronkan status kehadiran untuk setiap hari pada rentang pengajuan
-        const mappedStatus =
-          target.jenis === "Sakit"
-            ? "Sakit"
-            : target.jenis === "Cuti"
-              ? "Cuti"
-              : target.jenis === "Izin (Full)"
-                ? "Izin"
-                : null;
-
-        if (mappedStatus) {
-          for (let i = 0; i < target.jumlahHari; i++) {
-            const dStr = addDaysIso(target.tanggalMulai, i);
-            const idx = updatedAtt.findIndex((a) => a.karyawanId === target.karyawanId && a.tanggal === dStr);
-            const rec = {
-              id: idx >= 0 ? updatedAtt[idx].id : `att-${target.karyawanId}-${dStr}`,
+        if (target.jenis === "Lembur") {
+          const rule = emp
+            ? resolveEmployeeWorkRule(prev.workRules, prev.locations, emp)
+            : prev.workRules[0] || DEFAULT_WORK_RULES[0];
+          const otHours = Math.max(1, target.lemburJam || 1);
+          const otPay = Math.round(otHours * (rule.overtimeHourlyRate || 15000));
+          const idx = updatedAtt.findIndex(
+            (a) => a.karyawanId === target.karyawanId && a.tanggal === target.tanggalMulai
+          );
+          if (idx >= 0) {
+            const cur = updatedAtt[idx];
+            const pokok = cur.nominalPokok !== undefined ? cur.nominalPokok : cur.nominalUpah;
+            const denda = cur.nominalDendaTelat || 0;
+            const nextOtHours = (cur.overtimeApproved ? cur.overtimeHours || 0 : 0) + otHours;
+            const nextOtPay = (cur.overtimeApproved ? cur.nominalLembur || 0 : 0) + otPay;
+            updatedAtt[idx] = {
+              ...cur,
+              overtimeHours: nextOtHours,
+              overtimeApproved: true,
+              nominalPokok: pokok,
+              nominalLembur: nextOtPay,
+              nominalUpah: Math.max(0, pokok + nextOtPay - denda),
+              catatan: cur.catatan
+                ? `${cur.catatan} • Lembur ${otHours}j disetujui (${target.kode})`
+                : `Lembur ${otHours}j disetujui (${target.kode})`,
+            };
+          } else {
+            const shiftInfo = emp
+              ? resolveEmployeeShiftForDate(prev, emp, target.tanggalMulai)
+              : { shift: prev.shifts[0] || DEFAULT_SHIFTS[0] };
+            updatedAtt.push({
+              id: `att-${target.karyawanId}-${target.tanggalMulai}`,
               karyawanId: target.karyawanId,
               lokasiId: target.lokasiId,
+              tanggal: target.tanggalMulai,
+              status: rule.wageMode === "block" ? "Penuh" : String(rule.standardHours),
+              durasiJam: rule.standardHours,
+              nominalPokok: rule.dailyRate,
+              nominalLembur: otPay,
+              nominalDendaTelat: 0,
+              nominalUpah: rule.dailyRate + otPay,
+              overtimeHours: otHours,
+              overtimeApproved: true,
+              lateMinutes: 0,
+              earlyOutMinutes: 0,
+              shiftId: shiftInfo.shift.id,
+              shiftName: shiftInfo.shift.nama,
+              workRuleId: rule.id,
+              wageMode: rule.wageMode,
+              blockFactor: 1,
+              jamMasuk: shiftInfo.shift.jamMasuk,
+              jamPulang: target.lemburSelesai || shiftInfo.shift.jamPulang,
+              catatan: `Lembur ${otHours}j disetujui (${target.kode}): ${target.alasan}`,
+            });
+          }
+        } else if (target.jenis === "Tukar Shift" && target.shiftDimintaId) {
+          for (let i = 0; i < target.jumlahHari; i++) {
+            const dStr = addDaysIso(target.tanggalMulai, i);
+            const idx = nextSchedules.findIndex((s) => s.karyawanId === target.karyawanId && s.tanggal === dStr);
+            const item: ShiftAssignment = {
+              id: idx >= 0 ? nextSchedules[idx].id : `sch-${target.karyawanId}-${dStr}`,
+              karyawanId: target.karyawanId,
               tanggal: dStr,
-              status: mappedStatus,
-              durasiJam: 0,
-              nominalUpah: 0,
-              jamMasuk: "-",
-              jamPulang: "-",
-              catatan: `${target.jenis} (${target.kode}): ${target.alasan}`,
+              shiftId: target.shiftDimintaId,
+              updatedBy: prev.session?.name || "Admin",
             };
-            if (idx >= 0) updatedAtt[idx] = { ...updatedAtt[idx], ...rec };
-            else updatedAtt.push(rec);
+            if (idx >= 0) nextSchedules[idx] = item;
+            else nextSchedules.push(item);
+          }
+        } else {
+          // Sinkronkan status kehadiran untuk Izin (Full), Sakit, Cuti
+          const mappedStatus =
+            target.jenis === "Sakit"
+              ? "Sakit"
+              : target.jenis === "Cuti"
+                ? "Cuti"
+                : target.jenis === "Izin (Full)"
+                  ? "Izin"
+                  : null;
+
+          if (mappedStatus) {
+            for (let i = 0; i < target.jumlahHari; i++) {
+              const dStr = addDaysIso(target.tanggalMulai, i);
+              const idx = updatedAtt.findIndex((a) => a.karyawanId === target.karyawanId && a.tanggal === dStr);
+              const rec = {
+                id: idx >= 0 ? updatedAtt[idx].id : `att-${target.karyawanId}-${dStr}`,
+                karyawanId: target.karyawanId,
+                lokasiId: target.lokasiId,
+                tanggal: dStr,
+                status: mappedStatus,
+                durasiJam: 0,
+                nominalPokok: 0,
+                nominalLembur: 0,
+                nominalDendaTelat: 0,
+                nominalUpah: 0,
+                jamMasuk: "-",
+                jamPulang: "-",
+                catatan: `${target.jenis} (${target.kode}): ${target.alasan}`,
+              };
+              if (idx >= 0) updatedAtt[idx] = { ...updatedAtt[idx], ...rec };
+              else updatedAtt.push(rec);
+            }
           }
         }
 
         return {
           ...prev,
           attendance: updatedAtt,
+          shiftSchedules: nextSchedules,
           leaveRequests: (prev.leaveRequests || []).map((r) =>
             r.id === id ? { ...r, status: "Disetujui", updatedAt: makeTimestamp() } : r
           ),
@@ -1133,11 +1766,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             "Pengajuan",
             "Setujui Pengajuan",
             `${target.kode} (${emp?.nama || target.karyawanId})`,
-            `${target.jenis} • ${target.tanggalMulai} s/d ${target.tanggalSelesai} (${target.jumlahHari} hari)`
+            target.jenis === "Lembur"
+              ? `Lembur ${target.lemburJam || 1} jam disetujui & masuk perhitungan upah`
+              : target.jenis === "Tukar Shift"
+                ? `Jadwal shift diperbarui (${target.tanggalMulai} s/d ${target.tanggalSelesai})`
+                : `${target.jenis} • ${target.tanggalMulai} s/d ${target.tanggalSelesai} (${target.jumlahHari} hari)`
           ),
         };
       });
-      showToast("Pengajuan disetujui & disinkronkan ke riwayat absensi.");
+      showToast("Pengajuan disetujui & otomatis disinkronkan.");
     },
     [persist, showToast]
   );
@@ -1203,6 +1840,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         logout,
         resetDemoData,
         addEmployee,
+        updateEmployeeWorkConfig,
+        bulkUpdateEmployeeWorkRule,
         importSampleEmployees,
         resetEmployeePassword,
         changeEmployeePassword,
@@ -1224,6 +1863,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateLocationRate,
         updateLocation,
         addLocation,
+        saveShift,
+        deleteShift,
+        saveWorkRule,
+        deleteWorkRule,
+        setShiftAssignment,
+        copyWeekShiftSchedule,
         submitPhotoAttendance,
         submitLeaveRequest,
         processLeaveRequest,

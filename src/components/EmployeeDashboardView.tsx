@@ -17,6 +17,7 @@ import {
 import { useApp } from "@/lib/store";
 import CountUp from "./CountUp";
 import { TODAY_DATE, fmtDateId, fmtRp, getKoperasiSchedule, getPayrollSummary } from "@/lib/seed";
+import { resolveEmployeeShiftForDate, resolveEmployeeWorkRule } from "@/lib/workRules";
 import type { AttendanceRecord, Employee, LocationItem } from "@/lib/types";
 import { StatusBadge } from "./ui";
 
@@ -38,6 +39,8 @@ export function EmployeeDashboardView({
   const { data, setSlipEmpId } = useApp();
   const sum = getPayrollSummary(data, emp.id);
   const sched = getKoperasiSchedule(data.settings);
+  const workRule = resolveEmployeeWorkRule(data.workRules, data.locations, emp);
+  const todayShift = resolveEmployeeShiftForDate(data, emp, TODAY_DATE);
 
   const [range, setRange] = useState<"7d" | "16d">("16d");
   const [metric, setMetric] = useState<"jam" | "upah">("jam");
@@ -75,7 +78,7 @@ export function EmployeeDashboardView({
 
   // SVG Bar Chart geometry
   const isUpah = metric === "upah";
-  const maxVal = Math.max(1, ...dailySeries.map((d) => (isUpah ? d.upah : d.jam)), isUpah ? loc.rate12h : 12);
+  const maxVal = Math.max(1, ...dailySeries.map((d) => (isUpah ? d.upah : d.jam)), isUpah ? workRule.dailyRate : workRule.standardHours);
   const svgW = 580;
   const svgH = 185;
   const padL = 46;
@@ -92,7 +95,7 @@ export function EmployeeDashboardView({
   const segs = [
     { label: "Gaji Bersih", val: sum.gajiBersih, color: "#0F2D52" },
     { label: "Kasbon Cair", val: sum.potKasbon, color: "#D97706" },
-    { label: "Pot. Non-Kasbon", val: sum.potNonKasbon, color: "#0D9488" },
+    { label: "Potongan & Denda", val: sum.potNonKasbon + sum.dendaTelat, color: "#0D9488" },
   ];
   const radius = 42;
   const circ = 2 * Math.PI * radius;
@@ -119,7 +122,10 @@ export function EmployeeDashboardView({
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
         <div className="space-y-1.5 min-w-0">
           <div className="text-xs text-slate-500 tabular">
-            {fmtDateId(TODAY_DATE)} &middot; {loc.nama} ({loc.kode}) &middot; Shift {loc.jamMasuk}–{loc.jamPulang}
+            {fmtDateId(TODAY_DATE)} &middot; {loc.nama} ({loc.kode}) &middot;{" "}
+            {todayShift.isOff
+              ? "Hari Libur (Roster)"
+              : `${todayShift.shift.nama} ${todayShift.shift.jamMasuk}–${todayShift.shift.jamPulang}`}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-lg font-bold tracking-tight text-slate-900">Halo, {emp.nama}</h2>
@@ -583,8 +589,12 @@ export function EmployeeDashboardView({
                 <span className="tabular font-medium text-slate-800">{loc.radiusMeters} meter</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500">Tarif 12 Jam</span>
-                <span className="tabular font-medium text-slate-800">{fmtRp(loc.rate12h)}</span>
+                <span className="text-slate-500">Skema Kerja</span>
+                <span className="font-medium text-slate-800 text-right">{workRule.nama}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Tarif ({workRule.standardHours} Jam)</span>
+                <span className="tabular font-medium text-slate-800">{fmtRp(workRule.dailyRate)}</span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-slate-500">Rekening</span>
@@ -606,7 +616,7 @@ export function EmployeeDashboardView({
                       Koreksi {fmtDateId(myCors[0].tanggal)}
                     </div>
                     <div className="text-xs text-slate-500 tabular mt-0.5">
-                      {myCors[0].statusLama} &rarr; {myCors[0].statusDiajukan} Jam
+                      {myCors[0].statusLama} &rarr; {Number.isInteger(Number(myCors[0].statusDiajukan)) ? `${myCors[0].statusDiajukan} Jam` : myCors[0].statusDiajukan}
                     </div>
                   </div>
                   <StatusBadge status={myCors[0].status} />

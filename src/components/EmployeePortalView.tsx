@@ -13,15 +13,19 @@ import {
   Image as ImageIcon,
   ChevronRight,
   Clock,
+  CalendarClock,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { CURRENT_PERIOD, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getKoperasiSchedule, getPayrollSummary } from "@/lib/seed";
+import { CURRENT_PERIOD, TODAY_DATE, addDaysIso, fmtDateId, fmtMonthId, fmtRp, getKoperasiSchedule, getPayrollSummary } from "@/lib/seed";
 import type { AttendanceCorrection, AttendanceRecord, LoanRequest } from "@/lib/types";
+import { resolveEmployeeShiftForDate, resolveEmployeeWorkRule } from "@/lib/workRules";
 import { AttendanceHistoryPdfModal, AttendancePhotoModal, ProofModal, StatusBadge } from "./ui";
 import { NumericInput } from "./NumericInput";
 import { EmployeePhotoAttendance } from "./EmployeePhotoAttendance";
 import { EmployeeDashboardView } from "./EmployeeDashboardView";
 import { EmployeeLeaveStatusSection, LeaveRequestModal } from "./EmployeeLeavePanel";
+
+const WEEK_DAYS_SHORT = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
 function getAccessMonthIso(): string {
   const d = new Date();
@@ -40,8 +44,11 @@ export function EmployeePortalView({
   const { data, submitCorrection, createLoan, cancelLoan, changeEmployeePassword, setSlipEmpId, logout } = useApp();
   const emp = data.employees.find((e) => e.id === data.session?.karyawanId) || data.employees[0];
   const loc = data.locations.find((l) => l.id === emp.lokasiId) || data.locations[0];
+  const empRule = resolveEmployeeWorkRule(data.workRules, data.locations, emp);
+  const empDefaultShift = data.shifts.find((s) => s.id === emp.defaultShiftId) || data.shifts[0];
   const sum = getPayrollSummary(data, emp.id);
   const sched = getKoperasiSchedule(data.settings);
+  const thisWeekDates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDaysIso("2026-12-14", i)), []);
 
   const [absenSubTab, setAbsenSubTab] = useState<"foto" | "riwayat">("foto");
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
@@ -58,7 +65,7 @@ export function EmployeePortalView({
 
   const [corTarget, setCorTarget] = useState<AttendanceRecord | null>(null);
   const [corDetail, setCorDetail] = useState<AttendanceCorrection | null>(null);
-  const [corStatus, setCorStatus] = useState("12");
+  const [corStatus, setCorStatus] = useState(empRule.wageMode === "block" ? "Penuh" : String(empRule.standardHours));
   const [corReason, setCorReason] = useState("");
   const [photoViewRec, setPhotoViewRec] = useState<AttendanceRecord | null>(null);
 
@@ -83,7 +90,7 @@ export function EmployeePortalView({
   const filteredAtt = useMemo(() => {
     return myAtt.filter((a) => {
       if (histMonth && !a.tanggal.startsWith(histMonth)) return false;
-      if (histStatus === "hadir" && !(a.durasiJam > 0)) return false;
+      if (histStatus === "hadir" && !(a.durasiJam > 0 || ["Penuh", "Setengah Hari", "Kurang Jam"].includes(a.status))) return false;
       if (histStatus === "masuk" && a.status !== "Masuk") return false;
       if (["Izin", "Sakit", "Cuti", "Libur", "Alpa"].includes(histStatus) && a.status !== histStatus) return false;
       if (histMethod === "selfie" && a.checkInMethod !== "photo_gps") return false;
@@ -103,7 +110,7 @@ export function EmployeePortalView({
 
   const openCorrection = (a: AttendanceRecord) => {
     setCorTarget(a);
-    setCorStatus("12");
+    setCorStatus(empRule.wageMode === "block" ? "Penuh" : String(empRule.standardHours));
     setCorReason("");
   };
 
@@ -168,7 +175,49 @@ export function EmployeePortalView({
                 mobileCameraTrigger={absenCameraTick}
               />
 
-              {/* Status Pengajuan Izin (Full), Terlambat, Sakit & Cuti + Progress Bar */}
+              {/* Jadwal Shift Mingguan Karyawan (Rotasi Shift dalam 1 Minggu) */}
+              <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-semibold text-[15px] text-slate-900 inline-flex items-center gap-2">
+                    <CalendarClock className="w-4 h-4 text-brand shrink-0" />
+                    <span>Jadwal Shift Minggu Ini</span>
+                  </div>
+                  <span className="text-xs text-slate-500 tabular">14 &ndash; 20 Des 2026</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
+                  {thisWeekDates.map((iso, idx) => {
+                    const sInfo = resolveEmployeeShiftForDate(data, emp, iso);
+                    const isToday = iso === TODAY_DATE;
+                    return (
+                      <div
+                        key={iso}
+                        className={`p-2.5 rounded-md border text-xs space-y-0.5 ${
+                          isToday
+                            ? "border-brand bg-brand/5"
+                            : sInfo.isOff
+                            ? "border-slate-200 bg-slate-50/70"
+                            : "border-slate-200 bg-white"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className={`font-semibold ${isToday ? "text-brand" : "text-slate-700"}`}>
+                            {WEEK_DAYS_SHORT[idx]} {iso.slice(8)}
+                          </span>
+                          {isToday && <span className="text-[10px] font-bold text-brand uppercase">Hari Ini</span>}
+                        </div>
+                        <div className={`font-bold tabular ${sInfo.isOff ? "text-slate-400" : "text-slate-900"}`}>
+                          {sInfo.isOff ? "LIBUR" : sInfo.shift.kode}
+                        </div>
+                        <div className="text-[11px] text-slate-500 tabular truncate">
+                          {sInfo.isOff ? "Off" : `${sInfo.shift.jamMasuk}–${sInfo.shift.jamPulang}`}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Status Pengajuan Izin, Lembur & Tukar Shift + Progress Bar */}
               <EmployeeLeaveStatusSection
                 empId={emp.id}
                 locName={loc.nama}
@@ -319,10 +368,26 @@ export function EmployeePortalView({
                                 : a.status === "Masuk"
                                   ? `Masuk ${a.jamMasuk} WIB`
                                   : "Tidak ada jam kerja"}
+                              {a.shiftName ? ` · ${a.shiftName}` : ""}
                             </div>
                           </div>
                           <StatusBadge status={a.status} />
                         </div>
+
+                        {((a.overtimeHours || 0) > 0 || (a.lateMinutes || 0) > 0) && (
+                          <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs tabular">
+                            {(a.overtimeHours || 0) > 0 && (
+                              <span className="text-teal-700 font-medium">
+                                Lembur +{a.overtimeHours}j (+{fmtRp(a.nominalLembur || 0)})
+                              </span>
+                            )}
+                            {(a.lateMinutes || 0) > 0 && (
+                              <span className="text-red-700 font-medium">
+                                Telat {a.lateMinutes} mnt{(a.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(a.nominalDendaTelat || 0)})` : ""}
+                              </span>
+                            )}
+                          </div>
+                        )}
 
                         {a.catatan && (
                           <div className="text-xs text-slate-600 bg-slate-50 border border-slate-100 rounded px-2.5 py-2 leading-relaxed">
@@ -459,9 +524,21 @@ export function EmployeePortalView({
           </div>
           <div className="space-y-2 pt-2.5 border-t border-slate-100">
             <div className="flex justify-between gap-2">
-              <span className="text-slate-500">Gaji Kotor ({sum.hadir} hr / {sum.totalJam} j)</span>
-              <span className="tabular font-medium text-slate-900">{fmtRp(sum.gajiKotor)}</span>
+              <span className="text-slate-500">Upah Pokok ({sum.hadir} hr / {sum.totalJam} j)</span>
+              <span className="tabular font-medium text-slate-900">{fmtRp(sum.upahPokok)}</span>
             </div>
+            {sum.upahLembur > 0 && (
+              <div className="flex justify-between gap-2 text-teal-700">
+                <span>Upah Lembur ({sum.totalJamLembur} jam disetujui)</span>
+                <span className="tabular font-medium">+ {fmtRp(sum.upahLembur)}</span>
+              </div>
+            )}
+            {sum.dendaTelat > 0 && (
+              <div className="flex justify-between gap-2 text-red-700">
+                <span>Denda Keterlambatan ({sum.totalMenitTelat} mnt)</span>
+                <span className="tabular font-medium">- {fmtRp(sum.dendaTelat)}</span>
+              </div>
+            )}
             {sum.pots.map((p) => (
               <div key={p.id} className="flex justify-between gap-2">
                 <span className="text-slate-500">{p.jenis}</span>
@@ -559,6 +636,8 @@ export function EmployeePortalView({
             <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">Nama</span><strong className="text-slate-900 text-right">{emp.nama}</strong></div>
             <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">NIK</span><span className="tabular text-slate-800">{emp.nik}</span></div>
             <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">Lokasi Pabrik</span><span className="font-medium text-slate-800 text-right">{loc?.nama}</span></div>
+            <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">Skema Kerja</span><span className="font-medium text-slate-800 text-right">{empRule.nama}</span></div>
+            <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">Shift Default</span><span className="tabular text-slate-800 text-right">{empDefaultShift ? `${empDefaultShift.nama} (${empDefaultShift.jamMasuk}–${empDefaultShift.jamPulang})` : "-"}</span></div>
             <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">Radius Geofence</span><span className="tabular text-slate-800">{loc?.radiusMeters} meter</span></div>
             <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">No HP</span><span className="tabular text-slate-800">{emp.noHp}</span></div>
             <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">Rekening</span><span className="tabular font-medium text-slate-800 text-right">{emp.bank} &bull; {emp.noRek}</span></div>
@@ -608,7 +687,18 @@ export function EmployeePortalView({
             <div>
               <label className="block text-[13px] font-medium text-slate-700 mb-1.5">Status Seharusnya</label>
               <Select value={corStatus} onChange={(e) => setCorStatus(e.target.value)} className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
-                {["12", "11", "10", "9", "8", "7", "6", "Izin", "Sakit"].map((o) => <option key={o} value={o}>{Number.isInteger(Number(o)) ? `${o} Jam` : o}</option>)}
+                {(empRule.wageMode === "block"
+                  ? ["Penuh", "Setengah Hari", "Kurang Jam", "Izin", "Sakit"]
+                  : [
+                      ...Array.from({ length: empRule.standardHours }, (_, i) => String(empRule.standardHours - i)),
+                      "Izin",
+                      "Sakit",
+                    ]
+                ).map((o) => (
+                  <option key={o} value={o}>
+                    {Number.isInteger(Number(o)) ? `${o} Jam` : o}
+                  </option>
+                ))}
               </Select>
             </div>
             <div>

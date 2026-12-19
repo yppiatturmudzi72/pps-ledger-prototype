@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Calendar,
@@ -15,12 +15,22 @@ import {
   User,
   Wallet,
   XCircle,
+  Layers,
+  Check,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
 import type { AttendanceRecord, Employee } from "@/lib/types";
+import {
+  formatLatePenaltySummary,
+  getShiftsForLocation,
+  resolveEmployeeWorkRule,
+  resolveLocationDefaultWorkRule,
+  resolveWorkRuleForLocation,
+} from "@/lib/workRules";
 import { AttendanceHistoryPdfModal, AttendancePhotoModal, StatusBadge } from "./ui";
 import Pager, { usePaged } from "./Pager";
+import Select from "./Select";
 
 const DAYS_ID = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
@@ -38,8 +48,14 @@ export function AdminEmployeeDetailView({
   canEdit: boolean;
   onBack: () => void;
 }) {
-  const { data, resetEmployeePassword, setSlipEmpId } = useApp();
+  const { data, resetEmployeePassword, setSlipEmpId, updateEmployeeWorkConfig } = useApp();
   const loc = data.locations.find((l) => l.id === emp.lokasiId) || data.locations[0];
+  const locShifts = getShiftsForLocation(data.shifts, loc);
+  const companyDefaultRule = resolveLocationDefaultWorkRule(data.workRules, loc);
+  const rule = resolveEmployeeWorkRule(data.workRules, data.locations, emp);
+  const isCustomRule = Boolean(emp.workRuleId);
+  const defaultShift = data.shifts.find((s) => s.id === emp.defaultShiftId) || locShifts[0] || data.shifts[0];
+  const shiftChoices = defaultShift && !locShifts.some((s) => s.id === defaultShift.id) ? [defaultShift, ...locShifts] : locShifts;
   const paySum = getPayrollSummary(data, emp.id);
 
   // Periode bulan yang dipilih (default aktif periode berjalan agar langsung tampil data)
@@ -48,6 +64,17 @@ export function AdminEmployeeDetailView({
   const [infoTab, setInfoTab] = useState<"upah" | "profil">("upah");
   const [photoRec, setPhotoRec] = useState<AttendanceRecord | null>(null);
   const [pdfOpen, setPdfOpen] = useState(false);
+
+  // Editable work rule ("" = Ikuti Default Perusahaan) & default shift
+  const [editRuleId, setEditRuleId] = useState<string>(emp.workRuleId || "");
+  const [editShiftId, setEditShiftId] = useState<string>(emp.defaultShiftId || defaultShift?.id || "");
+  useEffect(() => {
+    setEditRuleId(emp.workRuleId || "");
+    setEditShiftId(emp.defaultShiftId || defaultShift?.id || "");
+  }, [emp.id, emp.workRuleId, emp.defaultShiftId, defaultShift?.id]);
+  const workConfigDirty =
+    editRuleId !== (emp.workRuleId || "") ||
+    editShiftId !== (emp.defaultShiftId || defaultShift?.id || "");
 
   // Semua catatan absensi karyawan ini pada bulan terpilih (terbaru di atas)
   const monthRecords = useMemo(() => {
@@ -59,7 +86,8 @@ export function AdminEmployeeDetailView({
   // Filter status cepat pada daftar kartu
   const filteredRecords = useMemo(() => {
     return monthRecords.filter((a) => {
-      if (statusFilter === "hadir") return a.durasiJam > 0 || a.status === "Masuk";
+      if (statusFilter === "hadir")
+        return a.durasiJam > 0 || ["Masuk", "Penuh", "Setengah Hari", "Kurang Jam"].includes(a.status);
       if (statusFilter === "izin_sakit") return ["Izin", "Sakit", "Cuti"].includes(a.status);
       if (statusFilter === "libur") return a.status === "Libur";
       if (statusFilter === "alpa") return a.status === "Alpa";
@@ -73,6 +101,8 @@ export function AdminEmployeeDetailView({
   const stats = useMemo(() => {
     let totalJam = 0;
     let totalUpah = 0;
+    let totalLemburJam = 0;
+    let totalDenda = 0;
     let hariHadir = 0;
     let izin = 0;
     let sakit = 0;
@@ -81,16 +111,17 @@ export function AdminEmployeeDetailView({
     monthRecords.forEach((r) => {
       totalJam += r.durasiJam;
       totalUpah += r.nominalUpah;
-      if (r.durasiJam > 0 || r.status === "Masuk") hariHadir += 1;
+      totalLemburJam += r.overtimeHours || 0;
+      totalDenda += r.nominalDendaTelat || 0;
+      if (r.durasiJam > 0 || ["Masuk", "Penuh", "Setengah Hari", "Kurang Jam"].includes(r.status)) hariHadir += 1;
       if (r.status === "Izin") izin += 1;
       if (r.status === "Sakit") sakit += 1;
       if (r.status === "Cuti") cuti += 1;
       if (r.status === "Alpa") alpa += 1;
     });
-    return { totalJam, totalUpah, hariHadir, izin, sakit, cuti, alpa };
+    return { totalJam, totalUpah, totalLemburJam, totalDenda, hariHadir, izin, sakit, cuti, alpa };
   }, [monthRecords]);
 
-  const hourlyRate = Math.round((loc?.rate12h || 100000) / 12);
   const initialLetter = (emp.nama.trim()[0] || "K").toUpperCase();
 
   return (
@@ -232,14 +263,111 @@ export function AdminEmployeeDetailView({
                   <strong className="text-slate-900">{fmtMonthId(selectedMonth)}</strong>
                 </div>
                 <div className="flex items-center justify-between gap-2 tabular">
-                  <span className="text-slate-500">Tarif per Jam</span>
-                  <span className="text-slate-800 font-medium">{fmtRp(hourlyRate)} / jam</span>
+                  <span className="text-slate-500">Skema Upah</span>
+                  <span className="text-slate-800 font-medium">
+                    {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"} &middot; {fmtRp(rule.dailyRate)}
+                  </span>
                 </div>
+                {stats.totalLemburJam > 0 && (
+                  <div className="flex items-center justify-between gap-2 tabular text-teal-700">
+                    <span>Lembur Disetujui</span>
+                    <span className="font-semibold">+{stats.totalLemburJam} jam</span>
+                  </div>
+                )}
+                {stats.totalDenda > 0 && (
+                  <div className="flex items-center justify-between gap-2 tabular text-red-700">
+                    <span>Denda Keterlambatan</span>
+                    <span className="font-semibold">- {fmtRp(stats.totalDenda)}</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2 tabular pt-1 border-t border-slate-200/70">
                   <span className="text-slate-600 font-medium">Estimasi Upah Bulan Ini</span>
                   <strong className="text-brand text-[13px]">{fmtRp(stats.totalUpah)}</strong>
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Kartu Skema Kerja & Shift Default Karyawan (Default Perusahaan + Pengecualian) */}
+          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 text-[13px]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-semibold text-slate-900 inline-flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-brand shrink-0" />
+                <span>Skema Kerja &amp; Shift</span>
+              </div>
+              <span
+                className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
+                  isCustomRule
+                    ? "bg-amber-50 text-amber-800 border-amber-200"
+                    : "bg-sky-50 text-sky-800 border-sky-200"
+                }`}
+              >
+                {isCustomRule ? "Pengecualian" : "Default Perusahaan"}
+              </span>
+            </div>
+
+            {canEdit ? (
+              <div className="space-y-2.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Skema Kerja &amp; Upah</label>
+                  <Select
+                    value={editRuleId}
+                    onChange={(e) => setEditRuleId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs"
+                  >
+                    <option value="">
+                      Ikuti Default Perusahaan — {companyDefaultRule.nama} ({fmtRp(companyDefaultRule.dailyRate)})
+                    </option>
+                    {data.workRules.map((wr) => {
+                      const eff = resolveWorkRuleForLocation(wr, loc);
+                      return (
+                        <option key={wr.id} value={wr.id}>
+                          Pengecualian: {wr.nama} ({fmtRp(eff.dailyRate)})
+                        </option>
+                      );
+                    })}
+                  </Select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Shift Default (jika tidak ada di Roster)</label>
+                  <Select
+                    value={editShiftId}
+                    onChange={(e) => setEditShiftId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs"
+                  >
+                    {shiftChoices.map((sh) => (
+                      <option key={sh.id} value={sh.id}>
+                        {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                {workConfigDirty && (
+                  <button
+                    type="button"
+                    onClick={() => updateEmployeeWorkConfig(emp.id, { workRuleId: editRuleId, defaultShiftId: editShiftId })}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5" /> Simpan Skema Karyawan
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1 text-xs">
+                <div className="font-medium text-slate-900">
+                  {rule.nama} ({isCustomRule ? "Pengecualian" : "Default Perusahaan"})
+                </div>
+                <div className="text-slate-600">
+                  Shift Default: {defaultShift ? `${defaultShift.nama} (${defaultShift.jamMasuk}–${defaultShift.jamPulang})` : "-"}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 space-y-0.5 leading-relaxed">
+              <div>Denda telat: <span className="text-slate-700 font-medium">{formatLatePenaltySummary(rule)}</span></div>
+              {rule.overtimeEnabled && (
+                <div>Lembur: <span className="text-slate-700 font-medium tabular">{fmtRp(rule.overtimeHourlyRate)}/jam (wajib approval)</span></div>
+              )}
             </div>
           </div>
 
@@ -280,9 +408,21 @@ export function AdminEmployeeDetailView({
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Gaji Kotor</span>
-                  <span className="tabular text-slate-800">{fmtRp(paySum.gajiKotor)}</span>
+                  <span className="text-slate-500">Upah Pokok</span>
+                  <span className="tabular text-slate-800">{fmtRp(paySum.upahPokok)}</span>
                 </div>
+                {paySum.upahLembur > 0 && (
+                  <div className="flex justify-between gap-2 text-teal-700">
+                    <span>Upah Lembur ({paySum.totalJamLembur}j)</span>
+                    <span className="tabular font-medium">+ {fmtRp(paySum.upahLembur)}</span>
+                  </div>
+                )}
+                {paySum.dendaTelat > 0 && (
+                  <div className="flex justify-between gap-2 text-red-700">
+                    <span>Denda Telat ({paySum.totalMenitTelat} mnt)</span>
+                    <span className="tabular font-medium">- {fmtRp(paySum.dendaTelat)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-500">Potongan Non-Kasbon</span>
                   <span className="tabular text-slate-800">- {fmtRp(paySum.potNonKasbon)}</span>
@@ -416,7 +556,8 @@ export function AdminEmployeeDetailView({
             <>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {pg.rows.map((rec) => {
-                  const isWorking = rec.durasiJam > 0 || rec.status === "Masuk";
+                  const isWorking =
+                    rec.durasiJam > 0 || ["Masuk", "Penuh", "Setengah Hari", "Kurang Jam"].includes(rec.status);
                   const hasInPhoto = Boolean(rec.photoIn);
                   const hasOutPhoto = Boolean(rec.photoOut);
 
@@ -431,7 +572,10 @@ export function AdminEmployeeDetailView({
                           <div className="font-bold text-[15px] text-slate-900 tabular leading-tight">
                             {fmtDateId(rec.tanggal)}
                           </div>
-                          <div className="text-xs text-slate-500 mt-0.5">{fmtDayNameId(rec.tanggal)}</div>
+                          <div className="text-xs text-slate-500 mt-0.5 truncate">
+                            {fmtDayNameId(rec.tanggal)}
+                            {rec.shiftName ? ` · ${rec.shiftName}` : ""}
+                          </div>
                         </div>
 
                         <div className="shrink-0">
@@ -442,9 +586,27 @@ export function AdminEmployeeDetailView({
                           <div className="font-bold text-[15px] tabular text-slate-900 leading-tight">
                             {fmtRp(rec.nominalUpah)}
                           </div>
-                          <div className="text-[11px] text-slate-400 mt-0.5">Upah</div>
+                          <div className="text-[11px] text-slate-400 mt-0.5 tabular">
+                            {rec.durasiJam > 0 ? `${rec.durasiJam} jam` : "Upah"}
+                          </div>
                         </div>
                       </div>
+
+                      {((rec.overtimeHours || 0) > 0 || (rec.lateMinutes || 0) > 0) && (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular">
+                          {(rec.overtimeHours || 0) > 0 && (
+                            <span className="text-teal-700 font-medium">
+                              Lembur +{rec.overtimeHours}j (+{fmtRp(rec.nominalLembur || 0)})
+                            </span>
+                          )}
+                          {(rec.lateMinutes || 0) > 0 && (
+                            <span className="text-red-700 font-medium">
+                              Telat {rec.lateMinutes} mnt
+                              {(rec.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(rec.nominalDendaTelat || 0)})` : " (Toleransi)"}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       {isWorking ? (
                         <div className="space-y-2.5">

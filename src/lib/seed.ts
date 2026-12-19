@@ -11,7 +11,15 @@ import type {
   LocationItem,
   PayrollSummary,
   SessionUser,
+  ShiftAssignment,
 } from "./types";
+import {
+  DEFAULT_SHIFTS,
+  DEFAULT_WORK_RULES,
+  calcDailyWageByRule,
+  resolveEmployeeShiftForDate,
+  resolveEmployeeWorkRule,
+} from "./workRules";
 
 export const CURRENT_PERIOD = "2026-12";
 export const TODAY_DATE = "2026-12-16"; // Rabu, 16 Desember 2026
@@ -76,35 +84,66 @@ export const DEMO_EMPLOYEE_LOGIN = {
 
 export function createSeedData(): AppDataState {
   const locations: LocationItem[] = [
-    { id: "loc-1", kode: "JNT-KTP", nama: "DC JNT KATAPANG", alamat: "Jl. Terusan Kopo Km 11, Katapang, Kab. Bandung", lat: -6.99325, lng: 107.56214, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
-    { id: "loc-2", kode: "SBT-BDG", nama: "SETIA BUSANA TEX", alamat: "Jl. Raya Banjaran Km 12, Baleendah, Kab. Bandung", lat: -7.01248, lng: 107.61942, radiusMeters: 200, rate12h: 100000, jamMasuk: "07:30", jamPulang: "19:30", active: true },
-    { id: "loc-3", kode: "LKJ-CMH", nama: "LKJ", alamat: "Jl. Industri Cimahi Selatan No. 18, Cimahi", lat: -6.90612, lng: 107.53588, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
-    { id: "loc-4", kode: "CAM-SEC", nama: "CAM SECURITY", alamat: "Jl. Raya Padalarang No. 88, Bandung Barat", lat: -6.84291, lng: 107.47935, radiusMeters: 200, rate12h: 105000, jamMasuk: "07:00", jamPulang: "19:00", active: true },
-    { id: "loc-5", kode: "CMB-PDL", nama: "COMBIPHAR", alamat: "Jl. Raya Simpang No. 383, Padalarang, Bandung Barat", lat: -6.85114, lng: 107.49261, radiusMeters: 250, rate12h: 110000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
-    { id: "loc-6", kode: "RYL-SRG", nama: "ROYAL", alamat: "Jl. Raya Soreang-Banjaran Km 3, Soreang", lat: -7.02684, lng: 107.53192, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
-    { id: "loc-7", kode: "AMD-BDG", nama: "AMIDIS", alamat: "Jl. Soekarno-Hatta No. 720, Gedebage, Bandung", lat: -6.94218, lng: 107.68452, radiusMeters: 200, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
-    { id: "loc-8", kode: "MSK-KTP", nama: "MASKINDO", alamat: "Kawasan Industri Katapang Blok C2, Kab. Bandung", lat: -6.99874, lng: 107.55409, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", active: true },
+    { id: "loc-1", kode: "JNT-KTP", nama: "DC JNT KATAPANG", alamat: "Jl. Terusan Kopo Km 11, Katapang, Kab. Bandung", lat: -6.99325, lng: 107.56214, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8", "shf-panjang-12"], defaultWorkRuleId: "wr-12h-hourly", graceMinutes: 10, latePenaltyMode: "per_minute", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, active: true },
+    { id: "loc-2", kode: "SBT-BDG", nama: "SETIA BUSANA TEX", alamat: "Jl. Raya Banjaran Km 12, Baleendah, Kab. Bandung", lat: -7.01248, lng: 107.61942, radiusMeters: 200, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 15, latePenaltyMode: "per_block", latePenaltyPerMinute: 1000, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: true, active: true },
+    { id: "loc-3", kode: "LKJ-CMH", nama: "LKJ", alamat: "Jl. Industri Cimahi Selatan No. 18, Cimahi", lat: -6.90612, lng: 107.53588, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 15, latePenaltyMode: "per_block", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 10000, earlyOutPenaltyEnabled: false, active: true },
+    { id: "loc-4", kode: "CAM-SEC", nama: "CAM SECURITY", alamat: "Jl. Raya Padalarang No. 88, Bandung Barat", lat: -6.84291, lng: 107.47935, radiusMeters: 200, rate12h: 105000, jamMasuk: "08:00", jamPulang: "20:00", shiftIds: ["shf-pagi-8", "shf-malam-8", "shf-panjang-12"], defaultWorkRuleId: "wr-12h-block", graceMinutes: 5, latePenaltyMode: "per_minute", latePenaltyPerMinute: 1000, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 25000, earlyOutPenaltyEnabled: true, active: true },
+    { id: "loc-5", kode: "CMB-PDL", nama: "COMBIPHAR", alamat: "Jl. Raya Simpang No. 383, Padalarang, Bandung Barat", lat: -6.85114, lng: 107.49261, radiusMeters: 250, rate12h: 110000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8", "shf-panjang-12"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 10, latePenaltyMode: "per_block", latePenaltyPerMinute: 1000, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 20000, earlyOutPenaltyEnabled: true, active: true },
+    { id: "loc-6", kode: "RYL-SRG", nama: "ROYAL", alamat: "Jl. Raya Soreang-Banjaran Km 3, Soreang", lat: -7.02684, lng: 107.53192, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-panjang-12"], defaultWorkRuleId: "wr-12h-hourly", graceMinutes: 10, latePenaltyMode: "per_minute", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, active: true },
+    { id: "loc-7", kode: "AMD-BDG", nama: "AMIDIS", alamat: "Jl. Soekarno-Hatta No. 720, Gedebage, Bandung", lat: -6.94218, lng: 107.68452, radiusMeters: 200, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 15, latePenaltyMode: "per_block", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, active: true },
+    { id: "loc-8", kode: "MSK-KTP", nama: "MASKINDO", alamat: "Kawasan Industri Katapang Blok C2, Kab. Bandung", lat: -6.99874, lng: 107.55409, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 10, latePenaltyMode: "per_minute", latePenaltyPerMinute: 750, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, active: true },
   ];
 
   const banks = ["BCA", "BRI", "BNI", "Mandiri", "BTN", "SeaBank", "Bank Jago", "NeoBank"];
 
+  const shifts = DEFAULT_SHIFTS.map((s) => ({ ...s }));
+  const workRules = DEFAULT_WORK_RULES.map((w) => ({ ...w }));
+
   const employees: Employee[] = [
-    { id: "emp-1", nik: "3204011205960001", noKk: "3204011205960091", nama: "Budi Santoso", tempatLahir: "Bandung", tglLahir: "1996-05-12", alamat: "Jl. Terusan Kopo No. 14, Katapang, Kab. Bandung", noHp: "081220110001", pendidikan: "SMA/SMK", ibuKandung: "Siti Aminah", tglJoin: "2024-02-01", lokasiId: "loc-1", bank: "SeaBank", noRek: "901204558101", status: "Aktif", password: "12345" },
-    { id: "emp-2", nik: "3204012308980002", noKk: "3204012308980092", nama: "Rendra Pratama", tempatLahir: "Cimahi", tglLahir: "1998-08-23", alamat: "Kp. Sukamaju RT 02/05, Pangauban, Katapang", noHp: "081220110002", pendidikan: "SMA/SMK", ibuKandung: "Yuyun Yuningsih", tglJoin: "2024-05-10", lokasiId: "loc-1", bank: "BTN", noRek: "0014201500821", status: "Aktif", password: "12345" },
-    { id: "emp-3", nik: "3204021411950003", noKk: "3204021411950093", nama: "Nadia Kusuma", tempatLahir: "Bandung", tglLahir: "1995-11-14", alamat: "Perum Soreang Indah Blok C4, Soreang", noHp: "081220110003", pendidikan: "D3", ibuKandung: "Lilis Suryani", tglJoin: "2023-11-01", lokasiId: "loc-1", bank: "BCA", noRek: "2820419920", status: "Aktif", password: "12345" },
-    { id: "emp-4", nik: "3204030903990004", noKk: "3204030903990094", nama: "Fajar Nugroho", tempatLahir: "Garut", tglLahir: "1999-03-09", alamat: "Kp. Cibodas RT 01/03, Kutawaringin", noHp: "081220110004", pendidikan: "SMA/SMK", ibuKandung: "Eni Rohaeni", tglJoin: "2025-01-15", lokasiId: "loc-1", bank: "BRI", noRek: "040701028819501", status: "Aktif", password: "12345" },
-    { id: "emp-5", nik: "3204041707940005", noKk: "3204041707940095", nama: "Hendra Wijaya", tempatLahir: "Bandung", tglLahir: "1994-07-17", alamat: "Jl. Raya Banjaran No. 88, Banjaran", noHp: "081220110005", pendidikan: "SMA/SMK", ibuKandung: "Tati Kartini", tglJoin: "2023-08-20", lokasiId: "loc-2", bank: "Mandiri", noRek: "1300018829410", status: "Aktif", password: "12345" },
-    { id: "emp-6", nik: "3204052901970006", noKk: "3204052901970096", nama: "Dina Marlina", tempatLahir: "Sumedang", tglLahir: "1997-01-29", alamat: "Kp. Bojong Citepus RT 04/02, Dayeuhkolot", noHp: "081220110006", pendidikan: "SMA/SMK", ibuKandung: "Nining Kurniasih", tglJoin: "2024-06-03", lokasiId: "loc-2", bank: "SeaBank", noRek: "901204558106", status: "Aktif", password: "12345" },
-    { id: "emp-7", nik: "3204060509930007", noKk: "3204060509930097", nama: "Agus Setiawan", tempatLahir: "Cianjur", tglLahir: "1993-09-05", alamat: "Jl. Raya Padalarang No. 41, Padalarang", noHp: "081220110007", pendidikan: "SMA/SMK", ibuKandung: "Imas Masitoh", tglJoin: "2023-04-12", lokasiId: "loc-4", bank: "BRI", noRek: "040701028819507", status: "Aktif", password: "12345" },
-    { id: "emp-8", nik: "3204071812960008", noKk: "3204071812960098", nama: "Siti Rahmawati", tempatLahir: "Bandung", tglLahir: "1996-12-18", alamat: "Kp. Ciburuy RT 03/07, Padalarang", noHp: "081220110008", pendidikan: "S1", ibuKandung: "Dedeh Rosidah", tglJoin: "2024-01-08", lokasiId: "loc-5", bank: "BCA", noRek: "2820419988", status: "Aktif", password: "12345" },
-    { id: "emp-9", nik: "3204082104980009", noKk: "3204082104980099", nama: "Rizky Ramadhan", tempatLahir: "Tasikmalaya", tglLahir: "1998-04-21", alamat: "Jl. Industri Cimareme No. 9, Ngamprah", noHp: "081220110009", pendidikan: "SMA/SMK", ibuKandung: "Ai Nurjanah", tglJoin: "2024-09-01", lokasiId: "loc-5", bank: "Bank Jago", noRek: "104488291009", status: "Aktif", password: "12345" },
-    { id: "emp-10", nik: "3204091106950010", noKk: "3204091106950100", nama: "Taufik Hidayat", tempatLahir: "Bandung", tglLahir: "1995-06-11", alamat: "Kp. Cingcin RT 02/04, Soreang", noHp: "081220110010", pendidikan: "SMA/SMK", ibuKandung: "Euis Komalasari", tglJoin: "2024-03-18", lokasiId: "loc-6", bank: "BTN", noRek: "0014201500890", status: "Aktif", password: "12345" },
-    { id: "emp-11", nik: "3204100402970011", noKk: "3204100402970101", nama: "Wulan Sari", tempatLahir: "Bandung", tglLahir: "1997-02-04", alamat: "Jl. Moch. Toha Km 5, Baleendah", noHp: "081220110011", pendidikan: "D3", ibuKandung: "Yeti Rohayati", tglJoin: "2023-10-05", lokasiId: "loc-3", bank: "NeoBank", noRek: "880019283711", status: "Cuti", password: "12345" },
-    { id: "emp-12", nik: "3204111510920012", noKk: "3204111510920102", nama: "Dedi Kurniawan", tempatLahir: "Bandung", tglLahir: "1992-10-15", alamat: "Kp. Cangkuang RT 01/02, Cangkuang", noHp: "081220110012", pendidikan: "SMA/SMK", ibuKandung: "Cicih Sukaesih", tglJoin: "2022-07-01", lokasiId: "loc-1", bank: "BRI", noRek: "040701028819512", status: "Resign", password: "12345" },
+    { id: "emp-1", nik: "3204011205960001", noKk: "3204011205960091", nama: "Budi Santoso", tempatLahir: "Bandung", tglLahir: "1996-05-12", alamat: "Jl. Terusan Kopo No. 14, Katapang, Kab. Bandung", noHp: "081220110001", pendidikan: "SMA/SMK", ibuKandung: "Siti Aminah", tglJoin: "2024-02-01", lokasiId: "loc-1", defaultShiftId: "shf-panjang-12", bank: "SeaBank", noRek: "901204558101", status: "Aktif", password: "12345" },
+    { id: "emp-2", nik: "3204012308980002", noKk: "3204012308980092", nama: "Rendra Pratama", tempatLahir: "Cimahi", tglLahir: "1998-08-23", alamat: "Kp. Sukamaju RT 02/05, Pangauban, Katapang", noHp: "081220110002", pendidikan: "SMA/SMK", ibuKandung: "Yuyun Yuningsih", tglJoin: "2024-05-10", lokasiId: "loc-1", defaultShiftId: "shf-panjang-12", bank: "BTN", noRek: "0014201500821", status: "Aktif", password: "12345" },
+    { id: "emp-3", nik: "3204021411950003", noKk: "3204021411950093", nama: "Nadia Kusuma", tempatLahir: "Bandung", tglLahir: "1995-11-14", alamat: "Perum Soreang Indah Blok C4, Soreang", noHp: "081220110003", pendidikan: "D3", ibuKandung: "Lilis Suryani", tglJoin: "2023-11-01", lokasiId: "loc-1", workRuleId: "wr-8h-block", defaultShiftId: "shf-pagi-8", bank: "BCA", noRek: "2820419920", status: "Aktif", password: "12345" },
+    { id: "emp-4", nik: "3204030903990004", noKk: "3204030903990094", nama: "Fajar Nugroho", tempatLahir: "Garut", tglLahir: "1999-03-09", alamat: "Kp. Cibodas RT 01/03, Kutawaringin", noHp: "081220110004", pendidikan: "SMA/SMK", ibuKandung: "Eni Rohaeni", tglJoin: "2025-01-15", lokasiId: "loc-1", workRuleId: "wr-8h-block", defaultShiftId: "shf-siang-8", bank: "BRI", noRek: "040701028819501", status: "Aktif", password: "12345" },
+    { id: "emp-5", nik: "3204041707940005", noKk: "3204041707940095", nama: "Hendra Wijaya", tempatLahir: "Bandung", tglLahir: "1994-07-17", alamat: "Jl. Raya Banjaran No. 88, Banjaran", noHp: "081220110005", pendidikan: "SMA/SMK", ibuKandung: "Tati Kartini", tglJoin: "2023-08-20", lokasiId: "loc-2", defaultShiftId: "shf-pagi-8", bank: "Mandiri", noRek: "1300018829410", status: "Aktif", password: "12345" },
+    { id: "emp-6", nik: "3204052901970006", noKk: "3204052901970096", nama: "Dina Marlina", tempatLahir: "Sumedang", tglLahir: "1997-01-29", alamat: "Kp. Bojong Citepus RT 04/02, Dayeuhkolot", noHp: "081220110006", pendidikan: "SMA/SMK", ibuKandung: "Nining Kurniasih", tglJoin: "2024-06-03", lokasiId: "loc-2", workRuleId: "wr-8h-hourly", defaultShiftId: "shf-siang-8", bank: "SeaBank", noRek: "901204558106", status: "Aktif", password: "12345" },
+    { id: "emp-7", nik: "3204060509930007", noKk: "3204060509930097", nama: "Agus Setiawan", tempatLahir: "Cianjur", tglLahir: "1993-09-05", alamat: "Jl. Raya Padalarang No. 41, Padalarang", noHp: "081220110007", pendidikan: "SMA/SMK", ibuKandung: "Imas Masitoh", tglJoin: "2023-04-12", lokasiId: "loc-4", defaultShiftId: "shf-panjang-12", bank: "BRI", noRek: "040701028819507", status: "Aktif", password: "12345" },
+    { id: "emp-8", nik: "3204071812960008", noKk: "3204071812960098", nama: "Siti Rahmawati", tempatLahir: "Bandung", tglLahir: "1996-12-18", alamat: "Kp. Ciburuy RT 03/07, Padalarang", noHp: "081220110008", pendidikan: "S1", ibuKandung: "Dedeh Rosidah", tglJoin: "2024-01-08", lokasiId: "loc-5", defaultShiftId: "shf-pagi-8", bank: "BCA", noRek: "2820419988", status: "Aktif", password: "12345" },
+    { id: "emp-9", nik: "3204082104980009", noKk: "3204082104980099", nama: "Rizky Ramadhan", tempatLahir: "Tasikmalaya", tglLahir: "1998-04-21", alamat: "Jl. Industri Cimareme No. 9, Ngamprah", noHp: "081220110009", pendidikan: "SMA/SMK", ibuKandung: "Ai Nurjanah", tglJoin: "2024-09-01", lokasiId: "loc-5", workRuleId: "wr-8h-hourly", defaultShiftId: "shf-malam-8", bank: "Bank Jago", noRek: "104488291009", status: "Aktif", password: "12345" },
+    { id: "emp-10", nik: "3204091106950010", noKk: "3204091106950100", nama: "Taufik Hidayat", tempatLahir: "Bandung", tglLahir: "1995-06-11", alamat: "Kp. Cingcin RT 02/04, Soreang", noHp: "081220110010", pendidikan: "SMA/SMK", ibuKandung: "Euis Komalasari", tglJoin: "2024-03-18", lokasiId: "loc-6", defaultShiftId: "shf-panjang-12", bank: "BTN", noRek: "0014201500890", status: "Aktif", password: "12345" },
+    { id: "emp-11", nik: "3204100402970011", noKk: "3204100402970101", nama: "Wulan Sari", tempatLahir: "Bandung", tglLahir: "1997-02-04", alamat: "Jl. Moch. Toha Km 5, Baleendah", noHp: "081220110011", pendidikan: "D3", ibuKandung: "Yeti Rohayati", tglJoin: "2023-10-05", lokasiId: "loc-3", defaultShiftId: "shf-pagi-8", bank: "NeoBank", noRek: "880019283711", status: "Cuti", password: "12345" },
+    { id: "emp-12", nik: "3204111510920012", noKk: "3204111510920102", nama: "Dedi Kurniawan", tempatLahir: "Bandung", tglLahir: "1992-10-15", alamat: "Kp. Cangkuang RT 01/02, Cangkuang", noHp: "081220110012", pendidikan: "SMA/SMK", ibuKandung: "Cicih Sukaesih", tglJoin: "2022-07-01", lokasiId: "loc-1", defaultShiftId: "shf-panjang-12", bank: "BRI", noRek: "040701028819512", status: "Resign", password: "12345" },
+  ];
+
+  // Roster mingguan (Senin 14 Des – Minggu 20 Des 2026) yang menampilkan rotasi beda shift dalam 1 minggu
+  const shiftSchedules: ShiftAssignment[] = [
+    // Budi Santoso (DC JNT): Sen–Rab Shift Panjang 12j, Kam–Jum Shift Pagi 8j, Sab Shift Siang 8j, Min Libur
+    { id: "sch-emp1-14", karyawanId: "emp-1", tanggal: "2026-12-14", shiftId: "shf-panjang-12", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-15", karyawanId: "emp-1", tanggal: "2026-12-15", shiftId: "shf-panjang-12", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-16", karyawanId: "emp-1", tanggal: "2026-12-16", shiftId: "shf-panjang-12", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-17", karyawanId: "emp-1", tanggal: "2026-12-17", shiftId: "shf-pagi-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-18", karyawanId: "emp-1", tanggal: "2026-12-18", shiftId: "shf-pagi-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-19", karyawanId: "emp-1", tanggal: "2026-12-19", shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-20", karyawanId: "emp-1", tanggal: "2026-12-20", shiftId: "LIBUR", updatedBy: "Asep Supriatna" },
+    // Nadia Kusuma (DC JNT, Gaji Blok 8j): Sen–Sel Pagi, Rab–Kam Siang, Jum–Sab Malam, Min Libur
+    { id: "sch-emp3-14", karyawanId: "emp-3", tanggal: "2026-12-14", shiftId: "shf-pagi-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-15", karyawanId: "emp-3", tanggal: "2026-12-15", shiftId: "shf-pagi-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-16", karyawanId: "emp-3", tanggal: "2026-12-16", shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-17", karyawanId: "emp-3", tanggal: "2026-12-17", shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-18", karyawanId: "emp-3", tanggal: "2026-12-18", shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-19", karyawanId: "emp-3", tanggal: "2026-12-19", shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-20", karyawanId: "emp-3", tanggal: "2026-12-20", shiftId: "LIBUR", updatedBy: "Asep Supriatna" },
+    // Fajar Nugroho (DC JNT, Gaji Blok 8j): Sen–Rab Siang, Kam–Sab Malam, Min Libur
+    { id: "sch-emp4-14", karyawanId: "emp-4", tanggal: "2026-12-14", shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-15", karyawanId: "emp-4", tanggal: "2026-12-15", shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-16", karyawanId: "emp-4", tanggal: "2026-12-16", shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-17", karyawanId: "emp-4", tanggal: "2026-12-17", shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-18", karyawanId: "emp-4", tanggal: "2026-12-18", shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-19", karyawanId: "emp-4", tanggal: "2026-12-19", shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-20", karyawanId: "emp-4", tanggal: "2026-12-20", shiftId: "LIBUR", updatedBy: "Asep Supriatna" },
   ];
 
   const attendance: AttendanceRecord[] = [];
-  const locMap = Object.fromEntries(locations.map((l) => [l.id, l]));
+  const shiftCtx = { shifts, shiftSchedules, locations };
 
   for (let day = 1; day <= 16; day++) {
     const dStr = `2026-12-${String(day).padStart(2, "0")}`;
@@ -113,51 +152,127 @@ export function createSeedData(): AppDataState {
       if (emp.status === "Resign") return;
       // Biarkan akun demo Budi Santoso belum absen pada hari ini agar langsung bisa uji Absen Foto + GPS
       if (emp.id === "emp-1" && day === 16) return;
-      const loc = locMap[emp.lokasiId];
-      let status = "12";
-      let jamMasuk = loc.jamMasuk;
-      let jamPulang = loc.jamPulang;
+      const rule = resolveEmployeeWorkRule(workRules, locations, emp);
+      const { shift, isOff } = resolveEmployeeShiftForDate(shiftCtx, emp, dStr);
+
+      let isSpecial = false;
+      let status = String(rule.standardHours);
+      let jamMasuk = shift.jamMasuk;
+      let jamPulang = shift.jamPulang;
+      let workedMinutes = rule.standardHours * 60;
+      let lateMinutes = 0;
+      let earlyOutMinutes = 0;
+      let approvedOt = 0;
       let catatan = "";
 
       if (emp.status === "Cuti") {
-        status = "Izin";
+        isSpecial = true;
+        status = "Cuti";
         jamMasuk = "-";
         jamPulang = "-";
         catatan = "Cuti tahunan disetujui";
-      } else if (dow === 0 || (dow === 6 && idx % 2 === 1)) {
+      } else if (isOff || dow === 0 || (dow === 6 && idx % 2 === 1)) {
+        isSpecial = true;
         status = "Libur";
         jamMasuk = "-";
         jamPulang = "-";
       } else if (emp.id === "emp-1" && day === 14) {
+        isSpecial = true;
         status = "Alpa";
         jamMasuk = "-";
         jamPulang = "-";
         catatan = "Belum terdata korlap";
       } else if (emp.id === "emp-2" && day === 12) {
-        status = "8";
+        workedMinutes = 8 * 60;
         jamPulang = "16:00";
         catatan = "Pulang lebih awal (izin keluarga)";
+      } else if (emp.id === "emp-3" && day === 12) {
+        // Contoh Gaji Blok 8 jam kerja 6 jam -> tetap terhitung Setengah Hari (0,5)
+        workedMinutes = 6 * 60;
+        jamPulang = "14:00";
+        catatan = "Kerja 6 jam — Gaji Blok terhitung Setengah Hari (50%)";
+      } else if (emp.id === "emp-3" && day === 15) {
+        // Contoh Lembur disetujui 2 jam
+        workedMinutes = 10 * 60;
+        jamPulang = "18:00";
+        approvedOt = 2;
+        catatan = "Lembur 2 jam disetujui Korlap (rekap pengiriman)";
+      } else if (emp.id === "emp-4" && day === 11) {
+        // Contoh Gaji Blok 8 jam kerja 3 jam (<4 jam) -> Kurang Jam (tidak terhitung setengah)
+        workedMinutes = 3 * 60;
+        jamPulang = "17:00";
+        catatan = "Kerja 3 jam (<4 jam minimal) — tidak terhitung setengah hari";
       } else if (emp.id === "emp-4" && day === 15) {
-        status = "10";
-        jamMasuk = "08:25";
-        catatan = "Terlambat 25 menit";
+        // Contoh terlambat 25 menit pada aturan denda per 30 menit (toleransi 15 menit -> 1 blok)
+        workedMinutes = 8 * 60;
+        jamMasuk = "14:25";
+        jamPulang = "22:25";
+        lateMinutes = 25;
+        catatan = "Terlambat 25 menit (melewati toleransi 15 menit)";
       } else if (emp.id === "emp-6" && day === 10) {
+        isSpecial = true;
         status = "Sakit";
         jamMasuk = "-";
         jamPulang = "-";
         catatan = "Surat dokter klinik";
       }
 
-      const hours = Number.isInteger(Number(status)) ? Number(status) : 0;
-      const upah = hours > 0 ? Math.round((loc.rate12h / 12) * hours) : 0;
+      if (isSpecial) {
+        attendance.push({
+          id: `att-${emp.id}-${dStr}`,
+          karyawanId: emp.id,
+          lokasiId: emp.lokasiId,
+          tanggal: dStr,
+          status,
+          durasiJam: 0,
+          nominalUpah: 0,
+          nominalPokok: 0,
+          nominalLembur: 0,
+          nominalDendaTelat: 0,
+          overtimeHours: 0,
+          overtimeApproved: false,
+          lateMinutes: 0,
+          earlyOutMinutes: 0,
+          shiftId: shift.id,
+          shiftName: shift.nama,
+          workRuleId: rule.id,
+          wageMode: rule.wageMode,
+          blockFactor: 0,
+          jamMasuk,
+          jamPulang,
+          catatan,
+        });
+        return;
+      }
+
+      const calc = calcDailyWageByRule({
+        rule,
+        workedMinutes,
+        lateMinutes,
+        earlyOutMinutes,
+        approvedOvertimeHours: approvedOt,
+      });
+
       attendance.push({
         id: `att-${emp.id}-${dStr}`,
         karyawanId: emp.id,
         lokasiId: emp.lokasiId,
         tanggal: dStr,
-        status,
-        durasiJam: hours,
-        nominalUpah: upah,
+        status: calc.status,
+        durasiJam: calc.payableHours,
+        nominalUpah: calc.nominalUpah,
+        nominalPokok: calc.nominalPokok,
+        nominalLembur: calc.nominalLembur,
+        nominalDendaTelat: calc.nominalDendaTelat,
+        overtimeHours: approvedOt,
+        overtimeApproved: approvedOt > 0,
+        lateMinutes,
+        earlyOutMinutes,
+        shiftId: shift.id,
+        shiftName: shift.nama,
+        workRuleId: rule.id,
+        wageMode: rule.wageMode,
+        blockFactor: calc.blockFactor,
         jamMasuk,
         jamPulang,
         catatan,
@@ -388,11 +503,46 @@ export function createSeedData(): AppDataState {
       status: "Menunggu",
       createdAt: "2026-12-16 07:10 WIB",
     },
+    {
+      id: "lv-4",
+      kode: "LMB-2612-001",
+      karyawanId: "emp-1",
+      lokasiId: "loc-1",
+      jenis: "Lembur",
+      tanggalMulai: "2026-12-15",
+      tanggalSelesai: "2026-12-15",
+      jumlahHari: 1,
+      lemburJam: 2,
+      lemburMulai: "20:00",
+      lemburSelesai: "22:00",
+      estimasiUpahLembur: 30000,
+      alasan: "Bantu bongkar muat paket tambahan akhir bulan di jalur sortir B.",
+      status: "Menunggu",
+      createdAt: "2026-12-15 22:05 WIB",
+    },
+    {
+      id: "lv-5",
+      kode: "SHF-2612-001",
+      karyawanId: "emp-3",
+      lokasiId: "loc-1",
+      jenis: "Tukar Shift",
+      tanggalMulai: "2026-12-17",
+      tanggalSelesai: "2026-12-17",
+      jumlahHari: 1,
+      shiftSebelumnyaId: "shf-siang-8",
+      shiftDimintaId: "shf-pagi-8",
+      alasan: "Mohon pindah dari Shift Siang ke Shift Pagi karena ada keperluan keluarga sore hari.",
+      status: "Menunggu",
+      createdAt: "2026-12-16 08:15 WIB",
+    },
   ];
 
   return {
     session: null, // ALWAYS starts at Login screen!
     locations,
+    shifts,
+    workRules,
+    shiftSchedules,
     banks,
     employees,
     attendance,
@@ -427,15 +577,42 @@ export function calcUpah(locations: LocationItem[], lokasiId: string, status: st
 export function getPayrollSummary(data: AppDataState, empId: string, periode = CURRENT_PERIOD): PayrollSummary {
   const att = data.attendance.filter((a) => a.karyawanId === empId && a.tanggal.startsWith(periode));
   let hadir = 0;
+  let hariPenuh = 0;
+  let hariSetengah = 0;
+  let hariKurangJam = 0;
   let libur = 0;
   let tidakHadir = 0;
   let totalJam = 0;
-  let gajiKotor = 0;
+  let totalJamLembur = 0;
+  let totalMenitTelat = 0;
+  let upahPokok = 0;
+  let upahLembur = 0;
+  let dendaTelat = 0;
+
   att.forEach((a) => {
-    if (a.durasiJam > 0) {
+    const pokok = a.nominalPokok !== undefined ? a.nominalPokok : a.nominalUpah;
+    const lembur = a.nominalLembur || 0;
+    const denda = a.nominalDendaTelat || 0;
+    const otHrs = a.overtimeApproved ? (a.overtimeHours || 0) : 0;
+
+    totalJamLembur += otHrs;
+    totalMenitTelat += (a.lateMinutes || 0) + (a.earlyOutMinutes || 0);
+    upahLembur += lembur;
+    dendaTelat += denda;
+
+    if (a.status === "Kurang Jam") {
+      hariKurangJam++;
+      totalJam += a.durasiJam;
+      upahPokok += pokok;
+    } else if (a.durasiJam > 0) {
       hadir++;
       totalJam += a.durasiJam;
-      gajiKotor += a.nominalUpah;
+      upahPokok += pokok;
+      if (a.status === "Setengah Hari" || a.blockFactor === 0.5) {
+        hariSetengah++;
+      } else {
+        hariPenuh++;
+      }
     } else if (a.status === "Libur" || a.status === "Masuk") {
       if (a.status === "Libur") libur++;
     } else {
@@ -443,10 +620,11 @@ export function getPayrollSummary(data: AppDataState, empId: string, periode = C
     }
   });
 
+  const gajiKotor = upahPokok + upahLembur;
   const pots = data.deductions.filter((d) => d.karyawanId === empId && d.periode === periode);
   const potNonKasbon = pots.filter((p) => !p.isSystemKasbon).reduce((s, p) => s + p.nominal, 0);
   const potKasbon = pots.filter((p) => p.isSystemKasbon).reduce((s, p) => s + p.nominal, 0);
-  const totalPotongan = potNonKasbon + potKasbon;
+  const totalPotongan = dendaTelat + potNonKasbon + potKasbon;
   const gajiBersih = Math.max(0, gajiKotor - totalPotongan);
 
   const activeLoans = data.loans.filter(
@@ -459,10 +637,18 @@ export function getPayrollSummary(data: AppDataState, empId: string, periode = C
 
   return {
     hadir,
+    hariPenuh,
+    hariSetengah,
+    hariKurangJam,
     libur,
     tidakHadir,
     totalHari: att.length,
     totalJam,
+    totalJamLembur,
+    totalMenitTelat,
+    upahPokok,
+    upahLembur,
+    dendaTelat,
     gajiKotor,
     potNonKasbon,
     potKasbon,

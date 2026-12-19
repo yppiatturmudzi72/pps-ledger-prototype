@@ -16,8 +16,15 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { TODAY_DATE, calcAutoShiftDuration, calcUpah, fmtDateId, fmtRp, haversineMeters } from "@/lib/seed";
+import { TODAY_DATE, calcAutoShiftDuration, fmtDateId, fmtRp, haversineMeters } from "@/lib/seed";
 import type { AttendanceRecord, Employee, LocationItem } from "@/lib/types";
+import {
+  calcDailyWageByRule,
+  calcLateMinutes,
+  formatLatePenaltySummary,
+  resolveEmployeeShiftForDate,
+  resolveEmployeeWorkRule,
+} from "@/lib/workRules";
 import { StatusBadge } from "./ui";
 
 interface GpsFix {
@@ -120,11 +127,24 @@ export function EmployeePhotoAttendance({
   const baseStage: "in" | "out" | "done" = !hasPhotoIn ? "in" : !hasPhotoOut ? "out" : "done";
   const attendanceStage: "in" | "out" | "done" = reopenMode ?? baseStage;
 
-  // Hitung durasi shift otomatis dari jam pertama masuk sampai waktu saat ini (tanpa dropdown manual)
+  // Resolusi Shift aktif hari ini (dari Roster Mingguan atau default) & Skema Kerja karyawan
+  const shiftInfo = resolveEmployeeShiftForDate(data, emp, TODAY_DATE);
+  const activeShift = shiftInfo.shift;
+  const workRule = resolveEmployeeWorkRule(data.workRules, data.locations, emp);
+
+  // Hitung durasi shift otomatis + aturan gaji blok / proporsional + estimasi denda keterlambatan
   const firstInTime =
-    todayRec?.jamMasuk && todayRec.jamMasuk !== "-" ? todayRec.jamMasuk : loc.jamMasuk;
+    todayRec?.jamMasuk && todayRec.jamMasuk !== "-" ? todayRec.jamMasuk : activeShift.jamMasuk;
   const autoShift = calcAutoShiftDuration(firstInTime, now);
-  const autoUpahEstimasi = calcUpah(data.locations, loc.id, String(autoShift.payableHours));
+  const lateMinEstimate =
+    todayRec?.lateMinutes ?? calcLateMinutes(activeShift.jamMasuk, firstInTime);
+  const liveRuleCalc = calcDailyWageByRule({
+    rule: workRule,
+    workedMinutes: autoShift.elapsedMinutes,
+    lateMinutes: lateMinEstimate,
+    approvedOvertimeHours: todayRec?.overtimeHours || 0,
+  });
+  const autoUpahEstimasi = liveRuleCalc.nominalUpah;
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -434,10 +454,18 @@ export function EmployeePhotoAttendance({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3.5 border-b border-slate-100">
           <div className="min-w-0">
             <div className="text-xs text-slate-500 tabular">
-              {fmtDateId(TODAY_DATE)} &middot; Shift {loc.jamMasuk}–{loc.jamPulang} WIB
+              {fmtDateId(TODAY_DATE)} &middot;{" "}
+              {shiftInfo.isOff
+                ? "Jadwal Roster: LIBUR"
+                : `${activeShift.nama} (${activeShift.jamMasuk}–${activeShift.jamPulang} WIB${activeShift.crossDay ? " · Lintas Hari" : ""})`}
             </div>
             <h2 className="text-lg font-bold tracking-tight text-slate-900 truncate mt-0.5">{loc.nama}</h2>
-            <p className="text-[13px] text-slate-500 truncate">{loc.alamat}</p>
+            <p className="text-xs text-slate-500 truncate mt-0.5">
+              {workRule.wageMode === "block"
+                ? `Gaji Blok ${workRule.standardHours}j (<${workRule.halfDayMinHours}j=0 · ${workRule.halfDayMinHours}–${workRule.fullDayMinHours - 1}j=50% · ≥${workRule.fullDayMinHours}j=100%)`
+                : `Proporsional ${workRule.standardHours}j (${fmtRp(workRule.dailyRate)}/hari)`}{" "}
+              &middot; {formatLatePenaltySummary(workRule)}
+            </p>
           </div>
           <div className="flex items-center justify-between sm:flex-col sm:items-end gap-1.5 shrink-0">
             <div className="text-xl sm:text-2xl font-bold tabular text-brand tracking-tight">{formatLiveClock(now)} WIB</div>
@@ -606,7 +634,7 @@ export function EmployeePhotoAttendance({
               className="w-full min-h-[44px] py-2.5 px-4 rounded-lg border border-slate-300 bg-white text-brand text-sm font-semibold hover:bg-slate-50 active:bg-slate-100 inline-flex items-center justify-center gap-2 cursor-pointer transition"
             >
               <CalendarPlus className="w-4 h-4" />
-              Pengajuan Izin, Sakit &amp; Cuti
+              Pengajuan Izin, Lembur &amp; Shift
             </button>
           )}
         </div>
@@ -654,7 +682,7 @@ export function EmployeePhotoAttendance({
                 onClick={onOpenLeaveModal}
                 className="px-4 py-2 rounded-md border border-slate-300 bg-white text-brand text-[13px] font-semibold hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <CalendarPlus className="w-4 h-4" /> Pengajuan Izin / Cuti
+                <CalendarPlus className="w-4 h-4" /> Pengajuan Izin, Lembur &amp; Shift
               </button>
             )}
             <button
@@ -844,7 +872,7 @@ export function EmployeePhotoAttendance({
                     onClick={onOpenLeaveModal}
                     className="mt-2.5 w-full py-2.5 px-4 rounded-md border border-slate-300 bg-white text-brand text-sm font-semibold hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
                   >
-                    <CalendarPlus className="w-4 h-4" /> Pengajuan Izin, Sakit &amp; Cuti
+                    <CalendarPlus className="w-4 h-4" /> Pengajuan Izin, Lembur &amp; Shift
                   </button>
                 )}
               </div>
@@ -857,7 +885,7 @@ export function EmployeePhotoAttendance({
                   <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-[13px]">
                       <span className="font-semibold text-slate-700 inline-flex items-center gap-1.5">
-                        <Clock className="w-4 h-4 text-brand" /> Durasi Shift Otomatis
+                        <Clock className="w-4 h-4 text-brand" /> Estimasi Upah ({liveRuleCalc.blockLabel || `${liveRuleCalc.payableHours} Jam`})
                       </span>
                       <span className="font-bold tabular text-brand">{fmtRp(autoUpahEstimasi)}</span>
                     </div>
@@ -865,10 +893,18 @@ export function EmployeePhotoAttendance({
                       <span>
                         Masuk {firstInTime} WIB &rarr; {formatLiveClock(now).slice(0, 5)} WIB
                       </span>
-                      <strong className="text-slate-900">
-                        {autoShift.elapsedLabel} ({autoShift.payableHours} Jam)
-                      </strong>
+                      <strong className="text-slate-900">{autoShift.elapsedLabel}</strong>
                     </div>
+                    {liveRuleCalc.nominalDendaTelat > 0 && (
+                      <div className="text-xs text-red-700 tabular">
+                        Estimasi denda telat ({lateMinEstimate} mnt): -{fmtRp(liveRuleCalc.nominalDendaTelat)}
+                      </div>
+                    )}
+                    {liveRuleCalc.potentialOvertimeHours > 0 && (
+                      <div className="text-xs text-teal-800 bg-teal-50 border border-teal-200 rounded px-2 py-1">
+                        Durasi melewati jam standar (+{liveRuleCalc.potentialOvertimeHours}j). Gunakan menu <strong>Pengajuan Lembur</strong> agar disetujui Korlap.
+                      </div>
+                    )}
                   </div>
                 )}
 

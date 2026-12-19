@@ -3,15 +3,27 @@
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
 import React, { useState } from "react";
-import { Plus, Search, Upload, X, Download } from "lucide-react";
+import { Plus, Search, Upload, X, Download, Layers, Check } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { TODAY_DATE, downloadCsv, fmtDateId, fmtRp } from "@/lib/seed";
+import {
+  getShiftsForLocation,
+  resolveEmployeeWorkRule,
+  resolveLocationDefaultWorkRule,
+  resolveWorkRuleForLocation,
+} from "@/lib/workRules";
 import { StatusBadge } from "./ui";
 import { NumericInput } from "./NumericInput";
 import { AdminEmployeeDetailView } from "./AdminEmployeeDetailView";
 
 export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
-  const { data, addEmployee, importSampleEmployees, resetEmployeePassword } = useApp();
+  const {
+    data,
+    addEmployee,
+    bulkUpdateEmployeeWorkRule,
+    importSampleEmployees,
+    resetEmployeePassword,
+  } = useApp();
   const session = data.session!;
   const isKorlap = session.role === "korlap";
   const canEdit = session.role === "super_admin" || isKorlap;
@@ -24,7 +36,12 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const [showImport, setShowImport] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
-  // Strict numeric form fields
+  // Bulk work rule assignment selection
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [bulkRuleId, setBulkRuleId] = useState<string>("");
+
+  // Strict numeric form fields + dynamic add-modal location
+  const [addLokasiId, setAddLokasiId] = useState(isKorlap ? session.lokasiId || "loc-1" : data.locations[0]?.id || "loc-1");
   const [nikVal, setNikVal] = useState("");
   const [noKkVal, setNoKkVal] = useState("");
   const [noHpVal, setNoHpVal] = useState("");
@@ -48,11 +65,34 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
 
   const openAddModal = () => {
     setAddError(null);
+    setAddLokasiId(lokasi || scopedLocs[0]?.id || "loc-1");
     setNikVal("");
     setNoKkVal("");
     setNoHpVal("");
     setNoRekVal("");
     setShowAdd(true);
+  };
+
+  const toggleCheck = (id: string) => {
+    setCheckedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleCheckAllVisible = (visibleIds: string[]) => {
+    const allChecked = visibleIds.length > 0 && visibleIds.every((id) => checkedIds.includes(id));
+    if (allChecked) {
+      setCheckedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setCheckedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleApplyBulkRule = () => {
+    if (checkedIds.length === 0) return;
+    const res = bulkUpdateEmployeeWorkRule(checkedIds, bulkRuleId);
+    if (res.ok) {
+      setCheckedIds([]);
+      setBulkRuleId("");
+    }
   };
 
   const handleAdd = (e: React.FormEvent<HTMLFormElement>) => {
@@ -87,6 +127,8 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       ibuKandung: String(fd.get("ibuKandung")),
       tglJoin: String(fd.get("tglJoin")),
       lokasiId: String(fd.get("lokasiId")),
+      workRuleId: String(fd.get("workRuleId") || "") || undefined,
+      defaultShiftId: String(fd.get("defaultShiftId") || "") || undefined,
       bank: String(fd.get("bank")),
       noRek: noRekVal,
     });
@@ -160,6 +202,47 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
         )}
       </div>
 
+      {/* Bar Ubah Skema Kerja Massal (muncul saat ada karyawan diceklis) */}
+      {canEdit && checkedIds.length > 0 && (
+        <div className="bg-sky-50 border border-sky-200 rounded-lg p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-[13px]">
+          <div className="flex items-center gap-2 text-slate-800">
+            <Layers className="w-4 h-4 text-brand shrink-0" />
+            <span>
+              <strong className="tabular text-brand">{checkedIds.length} karyawan</strong> dipilih untuk ubah skema kerja massal:
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={bulkRuleId}
+              onChange={(e) => setBulkRuleId(e.target.value)}
+              className="w-full sm:w-64 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs"
+            >
+              <option value="">Ikuti Default Perusahaan Masing-Masing</option>
+              {data.workRules.map((wr) => (
+                <option key={wr.id} value={wr.id}>
+                  Pengecualian: {wr.nama}
+                  {wr.useCustomDailyRate ? ` (Tarif Khusus ${fmtRp(wr.dailyRate)})` : " (Ikuti Tarif Perusahaan)"}
+                </option>
+              ))}
+            </Select>
+            <button
+              type="button"
+              onClick={handleApplyBulkRule}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+            >
+              <Check className="w-3.5 h-3.5" /> Terapkan Skema
+            </button>
+            <button
+              type="button"
+              onClick={() => setCheckedIds([])}
+              className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs text-slate-700 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+            >
+              Batal
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Cards (< xl so 7-column table never overflows horizontally) */}
       <div className="xl:hidden space-y-2.5 text-sm">
         {filtered.length === 0 ? (
@@ -167,17 +250,41 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
         ) : (
           pg.rows.map((e) => {
             const loc = data.locations.find((l) => l.id === e.lokasiId);
+            const rule = resolveEmployeeWorkRule(data.workRules, data.locations, e);
+            const isCustom = Boolean(e.workRuleId);
+            const isChecked = checkedIds.includes(e.id);
             return (
-              <div key={e.id} onClick={() => setSelectedEmpId(e.id)} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5 cursor-pointer hover:border-slate-300 transition">
+              <div key={e.id} onClick={() => setSelectedEmpId(e.id)} className={`bg-white border rounded-lg p-4 space-y-2.5 cursor-pointer transition ${isChecked ? "border-brand ring-1 ring-brand/20" : "border-slate-200 hover:border-slate-300"}`}>
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-[15px] text-slate-900 truncate">{e.nama}</div>
-                    <div className="text-xs text-slate-500 tabular mt-0.5">NIK: {e.nik}</div>
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {canEdit && (
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onClick={(ev) => ev.stopPropagation()}
+                        onChange={() => toggleCheck(e.id)}
+                        aria-label={`Pilih ${e.nama}`}
+                        className="mt-1 accent-[#0F2D52] cursor-pointer shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[15px] text-slate-900 truncate">{e.nama}</div>
+                      <div className="text-xs text-slate-500 tabular mt-0.5">NIK: {e.nik}</div>
+                    </div>
                   </div>
                   <StatusBadge status={e.status} />
                 </div>
                 <div className="grid grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-100 text-[13px]">
-                  <div className="min-w-0"><div className="text-xs text-slate-500">Lokasi</div><div className="font-medium text-slate-900 truncate">{loc?.nama}</div></div>
+                  <div className="min-w-0">
+                    <div className="text-xs text-slate-500">Lokasi &amp; Skema</div>
+                    <div className="font-medium text-slate-900 truncate">{loc?.nama}</div>
+                    <div className="text-xs text-slate-500 tabular truncate">
+                      {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"} &middot;{" "}
+                      <span className={isCustom ? "text-amber-700 font-semibold" : "text-slate-500"}>
+                        {isCustom ? "Khusus" : "Default"}
+                      </span>
+                    </div>
+                  </div>
                   <div className="min-w-0"><div className="text-xs text-slate-500">Rekening</div><div className="tabular text-slate-800 truncate">{e.bank} &bull; {e.noRek}</div></div>
                 </div>
                 <div className="flex gap-2 pt-1 text-[13px]" onClick={(ev) => ev.stopPropagation()}>
@@ -197,8 +304,19 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
         <table className="w-full text-[13px] border-collapse">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500 text-left">
+              {canEdit && (
+                <th scope="col" className="py-3 pl-3 pr-1 w-8">
+                  <input
+                    type="checkbox"
+                    checked={pg.rows.length > 0 && pg.rows.every((e) => checkedIds.includes(e.id))}
+                    onChange={() => toggleCheckAllVisible(pg.rows.map((e) => e.id))}
+                    aria-label="Pilih semua karyawan di halaman ini"
+                    className="accent-[#0F2D52] cursor-pointer"
+                  />
+                </th>
+              )}
               <th scope="col" className="py-3 px-2.5 2xl:px-3.5 font-semibold">Karyawan &amp; NIK</th>
-              <th scope="col" className="py-3 px-2.5 2xl:px-3.5 font-semibold">Lokasi</th>
+              <th scope="col" className="py-3 px-2.5 2xl:px-3.5 font-semibold">Lokasi &amp; Skema</th>
               <th scope="col" className="py-3 px-2.5 2xl:px-3.5 font-semibold">Kontak &amp; Bank</th>
               <th scope="col" className="py-3 px-2.5 2xl:px-3.5 font-semibold">Pend.</th>
               <th scope="col" className="py-3 px-2.5 2xl:px-3.5 font-semibold">Join</th>
@@ -209,15 +327,34 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
           <tbody className="divide-y divide-slate-200">
             {pg.rows.map((e) => {
               const loc = data.locations.find((l) => l.id === e.lokasiId);
+              const rule = resolveEmployeeWorkRule(data.workRules, data.locations, e);
+              const isCustom = Boolean(e.workRuleId);
+              const isChecked = checkedIds.includes(e.id);
               return (
-                <tr key={e.id} onClick={() => setSelectedEmpId(e.id)} className="hover:bg-slate-50 cursor-pointer">
+                <tr key={e.id} onClick={() => setSelectedEmpId(e.id)} className={`hover:bg-slate-50 cursor-pointer ${isChecked ? "bg-sky-50/40" : ""}`}>
+                  {canEdit && (
+                    <td className="py-3 pl-3 pr-1" onClick={(ev) => ev.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleCheck(e.id)}
+                        aria-label={`Pilih ${e.nama}`}
+                        className="accent-[#0F2D52] cursor-pointer"
+                      />
+                    </td>
+                  )}
                   <td className="py-3 px-2.5 2xl:px-3.5">
                     <div className="font-semibold text-slate-900">{e.nama}</div>
                     <div className="text-xs text-slate-500 tabular">{e.nik}</div>
                   </td>
                   <td className="py-3 px-2.5 2xl:px-3.5">
                     <div className="text-slate-900">{loc?.nama}</div>
-                    <div className="text-xs text-slate-500 tabular">{fmtRp(loc?.rate12h || 100000)}/12j</div>
+                    <div className="text-xs text-slate-500 tabular">
+                      {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"} &middot; {fmtRp(rule.dailyRate)}/hr &middot;{" "}
+                      <span className={isCustom ? "text-amber-700 font-semibold" : "text-slate-500"}>
+                        {isCustom ? "Khusus" : "Default"}
+                      </span>
+                    </div>
                   </td>
                   <td className="py-3 px-2.5 2xl:px-3.5">
                     <div className="tabular text-slate-900">{e.noHp}</div>
@@ -295,7 +432,12 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                 <div className="min-w-0 overflow-hidden"><label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Lahir*</label><input name="tglLahir" type="date" defaultValue="1998-05-10" required className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white" /></div>
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1">Lokasi*</label>
-                  <Select name="lokasiId" className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
+                  <Select
+                    name="lokasiId"
+                    value={addLokasiId}
+                    onChange={(e) => setAddLokasiId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                  >
                     {scopedLocs.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
                   </Select>
                 </div>
@@ -305,6 +447,39 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                     {["SD", "SMP", "SMA/SMK", "D3", "S1", "S2"].map((p) => <option key={p} value={p}>{p}</option>)}
                   </Select>
                 </div>
+                {(() => {
+                  const chosenLoc = data.locations.find((l) => l.id === addLokasiId);
+                  const defRule = resolveLocationDefaultWorkRule(data.workRules, chosenLoc);
+                  const locShifts = getShiftsForLocation(data.shifts, chosenLoc);
+                  return (
+                    <>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Skema Kerja &amp; Upah</label>
+                        <Select name="workRuleId" defaultValue="" className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
+                          <option value="">Ikuti Default Perusahaan ({defRule.nama} · {fmtRp(defRule.dailyRate)})</option>
+                          {data.workRules.map((wr) => {
+                            const eff = resolveWorkRuleForLocation(wr, chosenLoc);
+                            return (
+                              <option key={wr.id} value={wr.id}>
+                                Pengecualian: {wr.nama} ({fmtRp(eff.dailyRate)})
+                              </option>
+                            );
+                          })}
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Shift Default*</label>
+                        <Select name="defaultShiftId" defaultValue={locShifts[0]?.id || data.shifts[0]?.id} className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
+                          {locShifts.map((sh) => (
+                            <option key={sh.id} value={sh.id}>
+                              {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    </>
+                  );
+                })()}
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1">Bank*</label>
                   <Select name="bank" className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">

@@ -49,13 +49,17 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   // --- Data Rekap Payroll ---
   const emps = activeEmployees.filter((e) => !locFilter || e.lokasiId === locFilter);
   let totKotor = 0;
+  let totLembur = 0;
   let totPotNon = 0;
+  let totDenda = 0;
   let totKasbon = 0;
   let totBersih = 0;
   const rows = emps.map((emp) => {
     const sum = getPayrollSummary(data, emp.id);
     totKotor += sum.gajiKotor;
-    totPotNon += sum.potNonKasbon;
+    totLembur += sum.upahLembur;
+    totPotNon += sum.potNonKasbon + sum.dendaTelat;
+    totDenda += sum.dendaTelat;
     totKasbon += sum.potKasbon;
     totBersih += sum.gajiBersih;
     return { emp, sum };
@@ -224,7 +228,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                   const sorted = [...rows].sort((a, b) => a.emp.bank.localeCompare(b.emp.bank));
                   downloadCsv(
                     `payroll_siap_transfer_${CURRENT_PERIOD}.csv`,
-                    ["Bank", "No Rekening", "Nama", "NIK", "Lokasi", "Hadir", "Jam", "Gaji Kotor", "Pot. Non-Kasbon", "Kasbon", "Gaji Bersih"],
+                    ["Bank", "No Rekening", "Nama", "NIK", "Lokasi", "Hadir", "Jam", "Jam Lembur", "Upah Pokok", "Upah Lembur", "Gaji Kotor", "Denda Telat", "Pot. Lain", "Kasbon", "Gaji Bersih"],
                     sorted.map(({ emp, sum }) => [
                       emp.bank,
                       emp.noRek,
@@ -233,7 +237,11 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                       data.locations.find((l) => l.id === emp.lokasiId)?.nama || "",
                       sum.hadir,
                       sum.totalJam,
+                      sum.totalJamLembur,
+                      sum.upahPokok,
+                      sum.upahLembur,
                       sum.gajiKotor,
+                      sum.dendaTelat,
                       sum.potNonKasbon,
                       sum.potKasbon,
                       sum.gajiBersih,
@@ -276,36 +284,58 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               </div>
               <div className="text-right text-xs text-slate-300 tabular shrink-0 space-y-0.5">
                 <div>Kotor {fmtRp(totKotor)}</div>
-                <div>Kasbon -{fmtRp(totKasbon)}</div>
+                {totLembur > 0 && <div className="text-emerald-300">Lembur +{fmtRp(totLembur)}</div>}
+                <div>Potongan -{fmtRp(totPotNon + totKasbon)}</div>
               </div>
             </div>
-            {pg.rows.map(({ emp, sum }) => (
-              <div key={emp.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-[15px] text-slate-900 truncate">{emp.nama}</div>
-                    <div className="text-xs text-slate-500 truncate mt-0.5">
-                      {data.locations.find((l) => l.id === emp.lokasiId)?.nama} &bull; {sum.hadir} hr ({sum.totalJam} j)
+            {pg.rows.map(({ emp, sum }) => {
+              const potNonDanDenda = sum.potNonKasbon + sum.dendaTelat;
+              return (
+                <div key={emp.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[15px] text-slate-900 truncate">{emp.nama}</div>
+                      <div className="text-xs text-slate-500 truncate mt-0.5">
+                        {data.locations.find((l) => l.id === emp.lokasiId)?.nama} &bull; {sum.hadir} hr ({sum.totalJam} j
+                        {sum.totalJamLembur > 0 ? ` +${sum.totalJamLembur}j lembur` : ""})
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-xs text-slate-500">Gaji Bersih</div>
+                      <div className="text-[15px] font-bold tabular text-slate-900">{fmtRp(sum.gajiBersih)}</div>
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-xs text-slate-500">Gaji Bersih</div>
-                    <div className="text-[15px] font-bold tabular text-slate-900">{fmtRp(sum.gajiBersih)}</div>
+                  <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-slate-100 tabular text-[13px]">
+                    <div>
+                      <div className="text-xs text-slate-500">Kotor</div>
+                      <div className="text-slate-800">{fmtRp(sum.gajiKotor)}</div>
+                      {sum.upahLembur > 0 && (
+                        <div className="text-[11px] text-emerald-700">+{fmtRp(sum.upahLembur)} lembur</div>
+                      )}
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Potongan</div>
+                      <div className="text-slate-700">-{fmtRp(potNonDanDenda)}</div>
+                      {sum.dendaTelat > 0 && (
+                        <div className="text-[11px] text-amber-800">Denda -{fmtRp(sum.dendaTelat)}</div>
+                      )}
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Kasbon</div>
+                      <div className={sum.potKasbon > 0 ? "font-semibold text-slate-900" : "text-slate-500"}>
+                        {sum.potKasbon > 0 ? `-${fmtRp(sum.potKasbon)}` : "Rp 0"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-1.5">
+                    <span className="text-xs text-slate-500 tabular">{emp.bank} &bull; {emp.noRek}</span>
+                    <button onClick={() => setSlipEmpId(emp.id)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">
+                      <Printer className="w-3.5 h-3.5" /> Slip PDF
+                    </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-slate-100 tabular text-[13px]">
-                  <div><div className="text-xs text-slate-500">Kotor</div><div className="text-slate-800">{fmtRp(sum.gajiKotor)}</div></div>
-                  <div><div className="text-xs text-slate-500">Potongan</div><div className="text-slate-700">-{fmtRp(sum.potNonKasbon)}</div></div>
-                  <div><div className="text-xs text-slate-500">Kasbon</div><div className={sum.potKasbon > 0 ? "font-semibold text-slate-900" : "text-slate-500"}>{sum.potKasbon > 0 ? `-${fmtRp(sum.potKasbon)}` : "Rp 0"}</div></div>
-                </div>
-                <div className="flex items-center justify-between pt-1.5">
-                  <span className="text-xs text-slate-500 tabular">{emp.bank} &bull; {emp.noRek}</span>
-                  <button onClick={() => setSlipEmpId(emp.id)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">
-                    <Printer className="w-3.5 h-3.5" /> Slip PDF
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Desktop Table (>= xl, 8 columns, zero horizontal scroll) */}
@@ -324,31 +354,55 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {pg.rows.map(({ emp, sum }) => (
-                  <tr key={emp.id} className="hover:bg-slate-50">
-                    <td className="py-3 px-2.5 2xl:px-3.5">
-                      <div className="font-semibold text-slate-900">{emp.nama}</div>
-                      <div className="text-xs text-slate-500 tabular">{emp.bank} &bull; {emp.noRek}</div>
-                    </td>
-                    <td className="py-3 px-2.5 2xl:px-3.5 text-slate-700">{data.locations.find((l) => l.id === emp.lokasiId)?.nama}</td>
-                    <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap text-slate-700">{sum.hadir} hr / {sum.totalJam} j</td>
-                    <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap text-slate-800">{fmtRp(sum.gajiKotor)}</td>
-                    <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap text-slate-500">- {fmtRp(sum.potNonKasbon)}</td>
-                    <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap font-medium text-slate-800">{sum.potKasbon > 0 ? `- ${fmtRp(sum.potKasbon)}` : "Rp 0"}</td>
-                    <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap font-bold text-slate-900">{fmtRp(sum.gajiBersih)}</td>
-                    <td className="py-3 px-2.5 2xl:px-3.5 text-right whitespace-nowrap">
-                      <button onClick={() => setSlipEmpId(emp.id)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium hover:bg-slate-100 cursor-pointer">
-                        <Printer className="w-3.5 h-3.5" /> PDF
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {pg.rows.map(({ emp, sum }) => {
+                  const potNonDanDenda = sum.potNonKasbon + sum.dendaTelat;
+                  return (
+                    <tr key={emp.id} className="hover:bg-slate-50">
+                      <td className="py-3 px-2.5 2xl:px-3.5">
+                        <div className="font-semibold text-slate-900">{emp.nama}</div>
+                        <div className="text-xs text-slate-500 tabular">{emp.bank} &bull; {emp.noRek}</div>
+                      </td>
+                      <td className="py-3 px-2.5 2xl:px-3.5 text-slate-700">{data.locations.find((l) => l.id === emp.lokasiId)?.nama}</td>
+                      <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap text-slate-700">
+                        <div>{sum.hadir} hr / {sum.totalJam} j</div>
+                        {sum.totalJamLembur > 0 && (
+                          <div className="text-[11px] text-emerald-700">+{sum.totalJamLembur}j lembur</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap text-slate-800">
+                        <div>{fmtRp(sum.gajiKotor)}</div>
+                        {sum.upahLembur > 0 && (
+                          <div className="text-[11px] text-emerald-700">+{fmtRp(sum.upahLembur)}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap text-slate-500">
+                        <div>- {fmtRp(potNonDanDenda)}</div>
+                        {sum.dendaTelat > 0 && (
+                          <div className="text-[11px] text-amber-800">Telat -{fmtRp(sum.dendaTelat)}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap font-medium text-slate-800">{sum.potKasbon > 0 ? `- ${fmtRp(sum.potKasbon)}` : "Rp 0"}</td>
+                      <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap font-bold text-slate-900">{fmtRp(sum.gajiBersih)}</td>
+                      <td className="py-3 px-2.5 2xl:px-3.5 text-right whitespace-nowrap">
+                        <button onClick={() => setSlipEmpId(emp.id)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium hover:bg-slate-100 cursor-pointer">
+                          <Printer className="w-3.5 h-3.5" /> PDF
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
               <tfoot>
                 <tr className="bg-slate-50 border-t border-slate-300 font-bold text-slate-900">
                   <td colSpan={3} className="py-3 px-2.5 2xl:px-3.5">TOTAL ({rows.length} Karyawan)</td>
-                  <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap">{fmtRp(totKotor)}</td>
-                  <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap">- {fmtRp(totPotNon)}</td>
+                  <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap">
+                    <div>{fmtRp(totKotor)}</div>
+                    {totLembur > 0 && <div className="text-[11px] font-medium text-emerald-700">+{fmtRp(totLembur)} lembur</div>}
+                  </td>
+                  <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap">
+                    <div>- {fmtRp(totPotNon)}</div>
+                    {totDenda > 0 && <div className="text-[11px] font-medium text-amber-800">Denda -{fmtRp(totDenda)}</div>}
+                  </td>
                   <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap">- {fmtRp(totKasbon)}</td>
                   <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap">{fmtRp(totBersih)}</td>
                   <td />

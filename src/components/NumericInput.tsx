@@ -105,7 +105,13 @@ export function NumericInput({
           name={name}
           type="text"
           inputMode="numeric"
-          pattern={exactLength ? `[0-9]{${exactLength}}` : "[0-9]*"}
+          pattern={
+            exactLength
+              ? `[0-9]{${exactLength}}`
+              : formatThousands
+              ? "[0-9.]*"
+              : "[0-9]*"
+          }
           autoComplete="off"
           required={required}
           disabled={disabled}
@@ -114,7 +120,7 @@ export function NumericInput({
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           onBlur={onBlur}
-          minLength={minLength ?? exactLength}
+          minLength={formatThousands ? undefined : (minLength ?? exactLength)}
           maxLength={formatThousands ? undefined : limit}
           style={prefix ? { paddingLeft: "2.25rem" } : undefined}
           className={`tabular ${className} ${

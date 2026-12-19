@@ -2,15 +2,68 @@
 
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
-import React, { useEffect, useState } from "react";
-import { Check, Download, Lock, X, Camera, CalendarPlus, Clock } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  Download,
+  Lock,
+  X,
+  Camera,
+  CalendarPlus,
+  Clock,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  CalendarClock,
+  ArrowRight,
+  Sparkles,
+} from "lucide-react";
 import { useApp } from "@/lib/store";
-import { TODAY_DATE, calcUpah, downloadCsv, fmtDateId, fmtRp } from "@/lib/seed";
-import type { AttendanceRecord } from "@/lib/types";
+import { TODAY_DATE, addDaysIso, downloadCsv, fmtDateId, fmtRp } from "@/lib/seed";
+import type { AttendanceRecord, WorkRule } from "@/lib/types";
+import {
+  calcLatePenalty,
+  calcManualStatusWage,
+  getShiftsForLocation,
+  resolveEmployeeShiftForDate,
+  resolveEmployeeWorkRule,
+} from "@/lib/workRules";
 import { AttendancePhotoModal, StatusBadge } from "./ui";
+import { NumericInput } from "./NumericInput";
 import { getLeaveProgress } from "./EmployeeLeavePanel";
 
-const DURATION_OPTS = ["12", "11", "10", "9", "8", "7", "6", "Masuk", "Libur", "Izin", "Sakit", "Alpa"];
+const DAY_SHORT_ID = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+
+function getRuleStatusOptions(rule: WorkRule, currentStatus?: string): string[] {
+  const base =
+    rule.wageMode === "block"
+      ? ["Penuh", "Setengah Hari", "Kurang Jam", "Masuk", "Libur", "Izin", "Sakit", "Cuti", "Alpa"]
+      : [
+          ...Array.from({ length: Math.max(1, rule.standardHours) }, (_, i) => String(rule.standardHours - i)),
+          "Masuk",
+          "Libur",
+          "Izin",
+          "Sakit",
+          "Cuti",
+          "Alpa",
+        ];
+  if (currentStatus && !base.includes(currentStatus)) {
+    return [currentStatus, ...base];
+  }
+  return base;
+}
+
+function formatStatusOptionLabel(rule: WorkRule, opt: string): string {
+  if (opt === "Penuh") return `Penuh (≥${rule.fullDayMinHours}j · ${fmtRp(rule.dailyRate)})`;
+  if (opt === "Setengah Hari")
+    return `Setengah Hari (${rule.halfDayMinHours}–${rule.fullDayMinHours - 1}j · ${fmtRp(Math.round(rule.dailyRate * 0.5))})`;
+  if (opt === "Kurang Jam") return `Kurang Jam (<${rule.halfDayMinHours}j · Rp 0)`;
+  if (Number.isInteger(Number(opt))) {
+    const w = calcManualStatusWage(rule, opt).nominalPokok;
+    return `${opt} Jam (${fmtRp(w)})`;
+  }
+  return `${opt} (Rp 0)`;
+}
 
 export function AbsensiView({
   initialTab,
@@ -24,6 +77,8 @@ export function AbsensiView({
   const {
     data,
     saveBatchAttendance,
+    setShiftAssignment,
+    copyWeekShiftSchedule,
     approveCorrection,
     rejectCorrection,
     processLeaveRequest,
@@ -37,14 +92,17 @@ export function AbsensiView({
   const readOnly = locked || session.role === "finance";
 
   const scopedLocs = isKorlap ? data.locations.filter((l) => l.id === session.lokasiId) : data.locations;
-  const [subTab, setSubTab] = useState<"input" | "koreksi" | "laporan">(
-    initialTab === "koreksi" || initialTab === "laporan" ? initialTab : "input"
+  const [subTab, setSubTab] = useState<"input" | "jadwal" | "koreksi" | "laporan">(
+    initialTab === "koreksi" || initialTab === "laporan" || initialTab === "jadwal" ? initialTab : "input"
   );
   const [dStr, setDStr] = useState(initialDate || TODAY_DATE);
   const [locId, setLocId] = useState(isKorlap ? session.lokasiId || "loc-1" : initialLokasi || scopedLocs[0]?.id || "loc-1");
+  const [rosterMonday, setRosterMonday] = useState("2026-12-14");
 
   // Local draft map for batch attendance
-  const [draft, setDraft] = useState<Record<string, { status: string; catatan: string }>>({});
+  const [draft, setDraft] = useState<
+    Record<string, { status: string; catatan: string; shiftId: string; lateMinutes: string }>
+  >({});
   const [rejectCorId, setRejectCorId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [rejectLeaveId, setRejectLeaveId] = useState<string | null>(null);
@@ -59,7 +117,8 @@ export function AbsensiView({
   const [lapSearch, setLapSearch] = useState("");
 
   useEffect(() => {
-    if (initialTab === "input" || initialTab === "koreksi" || initialTab === "laporan") setSubTab(initialTab);
+    if (initialTab === "input" || initialTab === "jadwal" || initialTab === "koreksi" || initialTab === "laporan")
+      setSubTab(initialTab);
   }, [initialTab]);
   useEffect(() => {
     if (initialDate) setDStr(initialDate);
@@ -69,18 +128,34 @@ export function AbsensiView({
   }, [initialLokasi, isKorlap]);
 
   const activeEmps = data.employees.filter((e) => e.lokasiId === locId && e.status === "Aktif");
-  const loc = data.locations.find((l) => l.id === locId) || data.locations[0];
 
-  // Sync draft when date/loc/attendance changes
+  // Sync draft when date/loc/attendance/roster changes
   useEffect(() => {
-    const next: Record<string, { status: string; catatan: string }> = {};
+    const next: Record<string, { status: string; catatan: string; shiftId: string; lateMinutes: string }> = {};
     activeEmps.forEach((e) => {
       const rec = data.attendance.find((a) => a.karyawanId === e.id && a.tanggal === dStr);
-      next[e.id] = { status: rec ? rec.status : "12", catatan: rec ? rec.catatan : "" };
+      const rule = resolveEmployeeWorkRule(data.workRules, data.locations, e);
+      const shiftInfo = resolveEmployeeShiftForDate(data, e, dStr);
+      const defaultStatus = shiftInfo.isOff
+        ? "Libur"
+        : rule.wageMode === "block"
+        ? "Penuh"
+        : String(rule.standardHours);
+      next[e.id] = {
+        status: rec ? rec.status : defaultStatus,
+        catatan: rec ? rec.catatan : "",
+        shiftId: rec?.shiftId || (shiftInfo.isOff ? "LIBUR" : shiftInfo.shift.id),
+        lateMinutes: rec?.lateMinutes ? String(rec.lateMinutes) : "",
+      };
     });
     setDraft(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dStr, locId, data.attendance.length]);
+  }, [dStr, locId, data.attendance.length, data.shiftSchedules.length]);
+
+  const weekDates = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => addDaysIso(rosterMonday, i)),
+    [rosterMonday]
+  );
 
   const pendingCorList = data.corrections.filter((c) => !isKorlap || c.lokasiId === session.lokasiId);
   const pendingCorCount = pendingCorList.filter((c) => c.status === "Menunggu").length;
@@ -88,21 +163,50 @@ export function AbsensiView({
   const pendingLeaveCount = scopedLeaveList.filter((r) => r.status === "Menunggu" || r.status === "Diproses").length;
   const totalReviewBadge = pendingCorCount + pendingLeaveCount;
 
-  const setAllDraft = (val: string) => {
-    const next: Record<string, { status: string; catatan: string }> = {};
+  const setAllFull = () => {
+    const next: Record<string, { status: string; catatan: string; shiftId: string; lateMinutes: string }> = {};
     activeEmps.forEach((e) => {
-      next[e.id] = { status: val, catatan: draft[e.id]?.catatan || "" };
+      const rule = resolveEmployeeWorkRule(data.workRules, data.locations, e);
+      const prev = draft[e.id];
+      const shiftInfo = resolveEmployeeShiftForDate(data, e, dStr);
+      next[e.id] = {
+        status: rule.wageMode === "block" ? "Penuh" : String(rule.standardHours),
+        catatan: prev?.catatan || "",
+        shiftId: prev?.shiftId || shiftInfo.shift.id,
+        lateMinutes: prev?.lateMinutes || "",
+      };
     });
     setDraft(next);
-    showToast(`Semua baris diset ke ${val === "12" ? "12 Jam" : val}. Klik Simpan Absensi.`);
+    showToast("Semua baris diset ke Hadir Penuh sesuai skema kerja masing-masing. Klik Simpan Absensi.");
+  };
+
+  const setAllLibur = () => {
+    const next: Record<string, { status: string; catatan: string; shiftId: string; lateMinutes: string }> = {};
+    activeEmps.forEach((e) => {
+      const prev = draft[e.id];
+      next[e.id] = {
+        status: "Libur",
+        catatan: prev?.catatan || "",
+        shiftId: prev?.shiftId || "LIBUR",
+        lateMinutes: "",
+      };
+    });
+    setDraft(next);
+    showToast("Semua baris diset ke Libur. Klik Simpan Absensi.");
   };
 
   const handleSaveBatch = () => {
-    const entries = activeEmps.map((e) => ({
-      karyawanId: e.id,
-      status: draft[e.id]?.status || "12",
-      catatan: draft[e.id]?.catatan || "",
-    }));
+    const entries = activeEmps.map((e) => {
+      const cur = draft[e.id];
+      const rule = resolveEmployeeWorkRule(data.workRules, data.locations, e);
+      return {
+        karyawanId: e.id,
+        status: cur?.status || (rule.wageMode === "block" ? "Penuh" : String(rule.standardHours)),
+        catatan: cur?.catatan || "",
+        shiftId: cur?.shiftId,
+        lateMinutes: Number(cur?.lateMinutes || 0) || 0,
+      };
+    });
     saveBatchAttendance(dStr, locId, entries);
   };
 
@@ -133,6 +237,7 @@ export function AbsensiView({
   });
 
   const pgInput = usePaged(activeEmps);
+  const pgRoster = usePaged(activeEmps, 10);
   const pgLeave = usePaged(scopedLeaveList, 5);
   const pgCor = usePaged(pendingCorList, 5);
   const pgLap = usePaged(lapRows);
@@ -143,13 +248,14 @@ export function AbsensiView({
       <div className="border-b border-slate-200 flex items-center gap-1 overflow-x-auto text-sm">
         {[
           { id: "input", label: "Input Harian" },
+          { id: "jadwal", label: "Jadwal Shift (Roster)" },
           { id: "koreksi", label: "Koreksi & Pengajuan", badge: totalReviewBadge },
           { id: "laporan", label: "Laporan & Export" },
         ].map((t) => (
           <button
             key={t.id}
-            onClick={() => setSubTab(t.id as "input" | "koreksi" | "laporan")}
-            className={`px-4 py-3 font-medium border-b-2 whitespace-nowrap cursor-pointer transition ${
+            onClick={() => setSubTab(t.id as "input" | "jadwal" | "koreksi" | "laporan")}
+            className={`px-3.5 sm:px-4 py-3 font-medium border-b-2 whitespace-nowrap cursor-pointer transition ${
               subTab === t.id ? "border-brand text-brand font-semibold" : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
@@ -172,21 +278,23 @@ export function AbsensiView({
 
           <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-[13px]">
             <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2">
-              <input type="date" value={dStr} onChange={(e) => setDStr(e.target.value)} className="lg:w-44 px-3 py-2 rounded-md border border-slate-300 tabular bg-white" />
+              <div className="min-w-0 overflow-hidden">
+                <input type="date" value={dStr} onChange={(e) => setDStr(e.target.value)} className="w-full max-w-full min-w-0 lg:w-44 px-3 py-2 rounded-md border border-slate-300 tabular bg-white" />
+              </div>
               <Select disabled={isKorlap} value={locId} onChange={(e) => setLocId(e.target.value)} className="lg:w-52 px-3 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50">
                 {scopedLocs.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
               </Select>
               <span className="col-span-2 text-xs text-slate-500 tabular">
-                {activeEmps.length} karyawan aktif &bull; Tarif 12 Jam: <strong className="text-slate-900">{fmtRp(loc?.rate12h || 100000)}</strong>
+                {activeEmps.length} karyawan aktif &bull; Upah otomatis mengikuti skema kerja (Blok / Per Jam) &amp; denda telat masing-masing karyawan
               </span>
             </div>
 
             {!readOnly && (
-              <div className="grid grid-cols-2 lg:flex items-center gap-2">
-                <button onClick={() => setAllDraft("12")} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap">
-                  <Check className="w-3.5 h-3.5" /> Semua 12 Jam
+              <div className="grid grid-cols-2 lg:flex items-center gap-2 shrink-0">
+                <button onClick={setAllFull} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap">
+                  <Check className="w-3.5 h-3.5" /> Semua Penuh
                 </button>
-                <button onClick={() => setAllDraft("Libur")} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap">
+                <button onClick={setAllLibur} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap">
                   <X className="w-3.5 h-3.5" /> Semua Libur
                 </button>
                 <button onClick={handleSaveBatch} className="col-span-2 px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap">
@@ -199,17 +307,38 @@ export function AbsensiView({
           {/* Mobile Cards */}
           <div className="lg:hidden space-y-2.5 text-sm">
             {pgInput.rows.map((e) => {
-              const cur = draft[e.id] || { status: "12", catatan: "" };
+              const rule = resolveEmployeeWorkRule(data.workRules, data.locations, e);
+              const shiftInfo = resolveEmployeeShiftForDate(data, e, dStr);
+              const cur = draft[e.id] || {
+                status: rule.wageMode === "block" ? "Penuh" : String(rule.standardHours),
+                catatan: "",
+                shiftId: shiftInfo.shift.id,
+                lateMinutes: "",
+              };
               const recToday = data.attendance.find((a) => a.karyawanId === e.id && a.tanggal === dStr);
+              const opts = getRuleStatusOptions(rule, cur.status);
+              const calc = calcManualStatusWage(rule, cur.status, recToday?.overtimeHours || 0);
+              const lateM = Number(cur.lateMinutes || 0) || 0;
+              const isWork = calc.durasiJam > 0 || cur.status === "Masuk";
+              const penalty = isWork && lateM > 0 ? calcLatePenalty(rule, lateM, 0).penalty : 0;
+              const netUpah = Math.max(0, calc.nominalUpah - penalty);
+
               return (
                 <div key={e.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-semibold text-[15px] text-slate-900">{e.nama}</div>
-                      <div className="text-xs text-slate-500 tabular">{e.nik}</div>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[15px] text-slate-900 truncate">{e.nama}</div>
+                      <div className="text-xs text-slate-500 tabular">
+                        {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"} &middot;{" "}
+                        {shiftInfo.isOff ? "Roster: Libur" : `${shiftInfo.shift.kode} (${shiftInfo.shift.jamMasuk}–${shiftInfo.shift.jamPulang})`}
+                      </div>
                     </div>
-                    <div className="text-right space-y-1">
-                      <span className="font-bold text-[15px] tabular text-slate-900 block">{fmtRp(calcUpah(data.locations, locId, cur.status))}</span>
+                    <div className="text-right space-y-1 shrink-0">
+                      <span className="font-bold text-[15px] tabular text-slate-900 block">{fmtRp(netUpah)}</span>
+                      {penalty > 0 && <div className="text-[11px] text-red-700 tabular">Denda -{fmtRp(penalty)}</div>}
+                      {(recToday?.overtimeHours || 0) > 0 && (
+                        <div className="text-[11px] text-teal-700 tabular">Lembur +{recToday?.overtimeHours}j</div>
+                      )}
                       {recToday && (recToday.photoIn || recToday.photoOut) && (
                         <button
                           type="button"
@@ -221,18 +350,32 @@ export function AbsensiView({
                       )}
                     </div>
                   </div>
-                  <Select
-                    disabled={readOnly}
-                    value={cur.status}
-                    onChange={(ev) => setDraft((prev) => ({ ...prev, [e.id]: { ...cur, status: ev.target.value } }))}
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white tabular disabled:bg-slate-50"
-                  >
-                    {DURATION_OPTS.map((o) => (
-                      <option key={o} value={o}>
-                        {Number.isInteger(Number(o)) ? `${o} Jam (${fmtRp(calcUpah(data.locations, locId, o))})` : `${o} (Rp 0)`}
-                      </option>
-                    ))}
-                  </Select>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="col-span-2">
+                      <Select
+                        disabled={readOnly}
+                        value={cur.status}
+                        onChange={(ev) => setDraft((prev) => ({ ...prev, [e.id]: { ...cur, status: ev.target.value } }))}
+                        className="w-full px-2.5 py-2 rounded-md border border-slate-300 bg-white tabular disabled:bg-slate-50 text-[13px]"
+                      >
+                        {opts.map((o) => (
+                          <option key={o} value={o}>
+                            {formatStatusOptionLabel(rule, o)}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div>
+                      <NumericInput
+                        disabled={readOnly || !isWork}
+                        value={cur.lateMinutes}
+                        onValueChange={(v) => setDraft((prev) => ({ ...prev, [e.id]: { ...cur, lateMinutes: v } }))}
+                        maxLength={3}
+                        placeholder="Telat (mnt)"
+                        className="w-full px-2.5 py-2 rounded-md border border-slate-300 text-[13px] tabular disabled:bg-slate-50"
+                      />
+                    </div>
+                  </div>
                   <input
                     disabled={readOnly}
                     type="text"
@@ -246,28 +389,47 @@ export function AbsensiView({
             })}
           </div>
 
-          {/* Desktop Table */}
+          {/* Desktop Table (zero horizontal scroll) */}
           <div className="hidden lg:block bg-white border border-slate-200 rounded-lg overflow-hidden">
             <table className="w-full text-[13px] border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500 text-left">
-                  <th scope="col" className="py-3 px-3.5 font-semibold">Karyawan Aktif</th>
-                  <th scope="col" className="py-3 px-3.5 font-semibold">Durasi / Status</th>
+                  <th scope="col" className="py-3 px-3.5 font-semibold">Karyawan &amp; Shift</th>
+                  <th scope="col" className="py-3 px-3.5 font-semibold">Status &amp; Telat (Mnt)</th>
                   <th scope="col" className="py-3 px-3.5 font-semibold text-right">Upah Harian</th>
                   <th scope="col" className="py-3 px-3.5 font-semibold">Catatan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {pgInput.rows.map((e) => {
-                  const cur = draft[e.id] || { status: "12", catatan: "" };
+                  const rule = resolveEmployeeWorkRule(data.workRules, data.locations, e);
+                  const shiftInfo = resolveEmployeeShiftForDate(data, e, dStr);
+                  const cur = draft[e.id] || {
+                    status: rule.wageMode === "block" ? "Penuh" : String(rule.standardHours),
+                    catatan: "",
+                    shiftId: shiftInfo.shift.id,
+                    lateMinutes: "",
+                  };
                   const recToday = data.attendance.find((a) => a.karyawanId === e.id && a.tanggal === dStr);
+                  const opts = getRuleStatusOptions(rule, cur.status);
+                  const calc = calcManualStatusWage(rule, cur.status, recToday?.overtimeHours || 0);
+                  const lateM = Number(cur.lateMinutes || 0) || 0;
+                  const isWork = calc.durasiJam > 0 || cur.status === "Masuk";
+                  const penalty = isWork && lateM > 0 ? calcLatePenalty(rule, lateM, 0).penalty : 0;
+                  const netUpah = Math.max(0, calc.nominalUpah - penalty);
+
                   return (
                     <tr key={e.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-3.5">
                         <div className="flex items-center gap-2">
                           <div className="min-w-0">
                             <div className="font-semibold text-slate-900">{e.nama}</div>
-                            <div className="text-xs text-slate-500 tabular">{e.nik}</div>
+                            <div className="text-xs text-slate-500 tabular">
+                              {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"} &middot;{" "}
+                              {shiftInfo.isOff
+                                ? "Roster: Libur"
+                                : `${shiftInfo.shift.kode} (${shiftInfo.shift.jamMasuk}–${shiftInfo.shift.jamPulang})`}
+                            </div>
                           </div>
                           {recToday && (recToday.photoIn || recToday.photoOut) && (
                             <button
@@ -275,26 +437,42 @@ export function AbsensiView({
                               onClick={() => setPhotoView({ rec: recToday, empName: e.nama })}
                               className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-teal-200 bg-teal-50 text-xs text-teal-700 font-medium hover:bg-teal-100 cursor-pointer shrink-0"
                             >
-                              <Camera className="w-3.5 h-3.5" /> Foto GPS
+                              <Camera className="w-3.5 h-3.5" /> Foto
                             </button>
                           )}
                         </div>
                       </td>
                       <td className="py-3 px-3.5">
-                        <Select
-                          disabled={readOnly}
-                          value={cur.status}
-                          onChange={(ev) => setDraft((prev) => ({ ...prev, [e.id]: { ...cur, status: ev.target.value } }))}
-                          className="w-44 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white tabular"
-                        >
-                          {DURATION_OPTS.map((o) => (
-                            <option key={o} value={o}>
-                              {Number.isInteger(Number(o)) ? `${o} Jam (${fmtRp(calcUpah(data.locations, locId, o))})` : `${o} (Rp 0)`}
-                            </option>
-                          ))}
-                        </Select>
+                        <div className="flex items-center gap-2">
+                          <Select
+                            disabled={readOnly}
+                            value={cur.status}
+                            onChange={(ev) => setDraft((prev) => ({ ...prev, [e.id]: { ...cur, status: ev.target.value } }))}
+                            className="w-52 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white tabular"
+                          >
+                            {opts.map((o) => (
+                              <option key={o} value={o}>
+                                {formatStatusOptionLabel(rule, o)}
+                              </option>
+                            ))}
+                          </Select>
+                          <NumericInput
+                            disabled={readOnly || !isWork}
+                            value={cur.lateMinutes}
+                            onValueChange={(v) => setDraft((prev) => ({ ...prev, [e.id]: { ...cur, lateMinutes: v } }))}
+                            maxLength={3}
+                            placeholder="Telat"
+                            className="w-20 px-2 py-1.5 rounded-md border border-slate-300 bg-white tabular text-center disabled:bg-slate-50"
+                          />
+                        </div>
                       </td>
-                      <td className="py-3 px-3.5 text-right font-semibold tabular whitespace-nowrap text-slate-900">{fmtRp(calcUpah(data.locations, locId, cur.status))}</td>
+                      <td className="py-3 px-3.5 text-right whitespace-nowrap">
+                        <div className="font-semibold tabular text-slate-900">{fmtRp(netUpah)}</div>
+                        {penalty > 0 && <div className="text-[11px] text-red-700 tabular">Denda -{fmtRp(penalty)}</div>}
+                        {(recToday?.overtimeHours || 0) > 0 && (
+                          <div className="text-[11px] text-teal-700 tabular">+{recToday?.overtimeHours}j lembur</div>
+                        )}
+                      </td>
                       <td className="py-3 px-3.5">
                         <input
                           disabled={readOnly}
@@ -315,15 +493,225 @@ export function AbsensiView({
         </div>
       )}
 
-      {/* TAB 2: KOREKSI ABSENSI & PENGAJUAN IZIN/SAKIT/CUTI */}
+      {/* TAB 2: JADWAL SHIFT MINGGUAN (ROSTER ROTASI) */}
+      {subTab === "jadwal" && (
+        <div className="space-y-3.5 text-sm">
+          <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-[13px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center rounded-md border border-slate-300 bg-white overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setRosterMonday((m) => addDaysIso(m, -7))}
+                  aria-label="Minggu sebelumnya"
+                  className="px-2.5 py-2 hover:bg-slate-50 border-r border-slate-200 cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4 text-slate-700" />
+                </button>
+                <span className="px-3 py-2 font-semibold tabular text-slate-900 inline-flex items-center gap-1.5">
+                  <CalendarClock className="w-4 h-4 text-brand" />
+                  {fmtDateId(weekDates[0])} &ndash; {fmtDateId(weekDates[6])}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRosterMonday((m) => addDaysIso(m, 7))}
+                  aria-label="Minggu berikutnya"
+                  className="px-2.5 py-2 hover:bg-slate-50 border-l border-slate-200 cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4 text-slate-700" />
+                </button>
+              </div>
+
+              <Select
+                disabled={isKorlap}
+                value={locId}
+                onChange={(e) => setLocId(e.target.value)}
+                className="w-full sm:w-52 px-3 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50"
+              >
+                {scopedLocs.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.nama}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() =>
+                  copyWeekShiftSchedule(
+                    activeEmps.map((e) => e.id),
+                    addDaysIso(rosterMonday, -7),
+                    rosterMonday
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 bg-white font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+              >
+                <Copy className="w-3.5 h-3.5 text-brand" /> Salin Jadwal Minggu Lalu
+              </button>
+            )}
+          </div>
+
+          <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="font-semibold text-slate-800">Keterangan Shift:</span>
+            {data.shifts.map((sh) => (
+              <span key={sh.id} className="tabular">
+                <strong className="text-slate-900">{sh.kode}</strong> ({sh.jamMasuk}–{sh.jamPulang}
+                {sh.crossDay ? " +1h" : ""})
+              </span>
+            ))}
+            <span>
+              <strong className="text-slate-900">LIBUR</strong> = Off
+            </span>
+          </div>
+
+          {/* Mobile & Tablet Roster Cards (< xl) */}
+          <div className="xl:hidden space-y-3">
+            {pgRoster.rows.map((e) => {
+              const rule = resolveEmployeeWorkRule(data.workRules, data.locations, e);
+              const empLoc = data.locations.find((l) => l.id === e.lokasiId);
+              const locShifts = getShiftsForLocation(data.shifts, empLoc);
+              return (
+                <div key={e.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[15px] text-slate-900 truncate">{e.nama}</div>
+                      <div className="text-xs text-slate-500 tabular">
+                        {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {weekDates.map((iso, idx) => {
+                      const info = resolveEmployeeShiftForDate(data, e, iso);
+                      const currentVal = info.isOff ? "LIBUR" : info.shift.id;
+                      const shiftOpts =
+                        !info.isOff && !locShifts.some((s) => s.id === info.shift.id)
+                          ? [info.shift, ...locShifts]
+                          : locShifts;
+                      const isToday = iso === TODAY_DATE;
+                      return (
+                        <div
+                          key={iso}
+                          className={`p-2 rounded-md border space-y-1 ${
+                            isToday ? "border-brand/50 bg-brand/5" : "border-slate-200 bg-slate-50/60"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className={`font-semibold ${isToday ? "text-brand" : "text-slate-700"}`}>
+                              {DAY_SHORT_ID[idx]} {iso.slice(8)}
+                            </span>
+                            {info.source === "roster" && (
+                              <span className="text-[10px] text-teal-700 font-semibold">Roster</span>
+                            )}
+                          </div>
+                          <select
+                            disabled={readOnly}
+                            value={currentVal}
+                            onChange={(ev) => setShiftAssignment(e.id, iso, ev.target.value)}
+                            className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs font-medium text-slate-800 disabled:bg-slate-100"
+                          >
+                            {shiftOpts.map((sh) => (
+                              <option key={sh.id} value={sh.id}>
+                                {sh.kode} ({sh.jamMasuk})
+                              </option>
+                            ))}
+                            <option value="LIBUR">LIBUR</option>
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Matrix (>= xl, fits cleanly with zero horizontal scroll) */}
+          <div className="hidden xl:block bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <table className="w-full text-xs border-collapse table-fixed">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-left">
+                  <th scope="col" className="py-2.5 px-3 font-semibold w-[22%]">Karyawan</th>
+                  {weekDates.map((iso, idx) => {
+                    const isToday = iso === TODAY_DATE;
+                    return (
+                      <th
+                        key={iso}
+                        scope="col"
+                        className={`py-2.5 px-1.5 font-semibold text-center ${isToday ? "bg-brand/10 text-brand" : ""}`}
+                      >
+                        <div>{DAY_SHORT_ID[idx]}</div>
+                        <div className="text-[11px] font-normal tabular opacity-80">{iso.slice(8)}/{iso.slice(5, 7)}</div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {pgRoster.rows.map((e) => {
+                  const rule = resolveEmployeeWorkRule(data.workRules, data.locations, e);
+                  const empLoc = data.locations.find((l) => l.id === e.lokasiId);
+                  const locShifts = getShiftsForLocation(data.shifts, empLoc);
+                  return (
+                    <tr key={e.id} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 px-3">
+                        <div className="font-semibold text-slate-900 truncate">{e.nama}</div>
+                        <div className="text-[11px] text-slate-500 tabular truncate">
+                          {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"}
+                        </div>
+                      </td>
+                      {weekDates.map((iso) => {
+                        const info = resolveEmployeeShiftForDate(data, e, iso);
+                        const currentVal = info.isOff ? "LIBUR" : info.shift.id;
+                        const shiftOpts =
+                          !info.isOff && !locShifts.some((s) => s.id === info.shift.id)
+                            ? [info.shift, ...locShifts]
+                            : locShifts;
+                        const isToday = iso === TODAY_DATE;
+                        return (
+                          <td key={iso} className={`py-2 px-1.5 ${isToday ? "bg-brand/[0.03]" : ""}`}>
+                            <select
+                              disabled={readOnly}
+                              value={currentVal}
+                              onChange={(ev) => setShiftAssignment(e.id, iso, ev.target.value)}
+                              className={`w-full px-1.5 py-1.5 rounded border text-xs font-medium tabular cursor-pointer disabled:opacity-60 ${
+                                info.isOff
+                                  ? "bg-slate-100 text-slate-500 border-slate-200"
+                                  : info.source === "roster"
+                                  ? "bg-teal-50/70 text-brand border-teal-200"
+                                  : "bg-white text-slate-700 border-slate-300"
+                              }`}
+                            >
+                              {shiftOpts.map((sh) => (
+                                <option key={sh.id} value={sh.id}>
+                                  {sh.kode}
+                                </option>
+                              ))}
+                              <option value="LIBUR">LIBUR</option>
+                            </select>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <Pager p={pgRoster.pager} />
+        </div>
+      )}
+
+      {/* TAB 3: KOREKSI ABSENSI & PENGAJUAN IZIN/LEMBUR/SHIFT */}
       {subTab === "koreksi" && (
         <div className="space-y-6 text-sm">
-          {/* Pengajuan Izin (Full), Izin Terlambat, Sakit & Cuti */}
+          {/* Pengajuan Izin (Full), Izin Terlambat, Sakit, Cuti, Lembur & Tukar Shift */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold text-base tracking-tight text-slate-900">
                 <CalendarPlus className="w-4 h-4 text-brand" />
-                <span>Pengajuan Izin, Sakit &amp; Cuti ({scopedLeaveList.length})</span>
+                <span>Pengajuan Izin, Lembur &amp; Tukar Shift ({scopedLeaveList.length})</span>
               </div>
               {pendingLeaveCount > 0 && (
                 <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold tabular">
@@ -334,7 +722,7 @@ export function AbsensiView({
 
             {scopedLeaveList.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-lg p-6 text-center text-slate-500">
-                Belum ada pengajuan izin, sakit, atau cuti.
+                Belum ada pengajuan izin, lembur, atau tukar shift.
               </div>
             ) : (
               pgLeave.rows.map((r) => {
@@ -345,6 +733,12 @@ export function AbsensiView({
                   r.jumlahHari > 1
                     ? `${fmtDateId(r.tanggalMulai)} – ${fmtDateId(r.tanggalSelesai)} (${r.jumlahHari} hari)`
                     : `${fmtDateId(r.tanggalMulai)} (1 hari)`;
+                const shiftFrom = r.shiftSebelumnyaId
+                  ? data.shifts.find((s) => s.id === r.shiftSebelumnyaId)
+                  : undefined;
+                const shiftTo = r.shiftDimintaId
+                  ? data.shifts.find((s) => s.id === r.shiftDimintaId)
+                  : undefined;
 
                 return (
                   <div key={r.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
@@ -352,9 +746,7 @@ export function AbsensiView({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold text-[15px] text-slate-900">{emp?.nama || "-"}</span>
-                          <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800">
-                            {r.jenis}
-                          </span>
+                          <StatusBadge status={r.jenis} />
                         </div>
                         <div className="text-xs text-slate-500 tabular mt-0.5">
                           {l?.nama} &bull; {dateLabel}
@@ -363,6 +755,44 @@ export function AbsensiView({
                       </div>
                       <StatusBadge status={r.status} />
                     </div>
+
+                    {/* Rincian khusus Lembur */}
+                    {r.jenis === "Lembur" && (
+                      <div className="p-3 rounded-md bg-teal-50/70 border border-teal-200 text-xs space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-teal-900 inline-flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-teal-700" />
+                            Lembur +{r.lemburJam || 1} Jam
+                            {r.lemburMulai && r.lemburSelesai ? ` (${r.lemburMulai}–${r.lemburSelesai} WIB)` : ""}
+                          </span>
+                          <strong className="tabular text-teal-900">
+                            Estimasi +{fmtRp(r.estimasiUpahLembur || 0)}
+                          </strong>
+                        </div>
+                        <div className="text-teal-800/90">
+                          Jika disetujui, upah lembur otomatis ditambahkan ke catatan absensi &amp; slip gaji karyawan.
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Rincian khusus Tukar Shift */}
+                    {r.jenis === "Tukar Shift" && (
+                      <div className="p-3 rounded-md bg-indigo-50/70 border border-indigo-200 text-xs space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5 font-semibold text-indigo-950 tabular">
+                          <CalendarClock className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+                          <span>
+                            {shiftFrom ? `${shiftFrom.nama} (${shiftFrom.jamMasuk}–${shiftFrom.jamPulang})` : "Shift Sebelumnya"}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                          <span>
+                            {shiftTo ? `${shiftTo.nama} (${shiftTo.jamMasuk}–${shiftTo.jamPulang})` : r.shiftDimintaId || "-"}
+                          </span>
+                        </div>
+                        <div className="text-indigo-900/80">
+                          Jika disetujui, Jadwal Roster Mingguan karyawan pada tanggal tersebut otomatis diperbarui.
+                        </div>
+                      </div>
+                    )}
 
                     {/* Progress bar ringkas */}
                     <div className="space-y-1.5">
@@ -473,14 +903,14 @@ export function AbsensiView({
         </div>
       )}
 
-      {/* TAB 3: LAPORAN */}
+      {/* TAB 4: LAPORAN */}
       {subTab === "laporan" && (
         <div className="space-y-3.5 text-sm">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-            <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500">Hadir</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{lapRows.filter((r) => r.durasiJam > 0).length}</div></div>
-            <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500">Terlambat</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{lapRows.filter((r) => r.catatan.toLowerCase().includes("terlambat")).length}</div></div>
-            <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500">Libur</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{lapRows.filter((r) => r.status === "Libur").length}</div></div>
-            <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500">Izin / Sakit / Alpa</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{lapRows.filter((r) => ["Izin", "Sakit", "Alpa"].includes(r.status)).length}</div></div>
+            <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500">Hadir</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{lapRows.filter((r) => r.durasiJam > 0 || ["Penuh", "Setengah Hari"].includes(r.status)).length}</div></div>
+            <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500">Terlambat</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{lapRows.filter((r) => (r.lateMinutes || 0) > 0 || r.catatan.toLowerCase().includes("terlambat")).length}</div></div>
+            <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500">Lembur Disetujui</div><div className="text-xl sm:text-2xl font-bold tabular text-teal-700 mt-0.5">{lapRows.reduce((s, r) => s + (r.overtimeHours || 0), 0)}j</div></div>
+            <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500">Izin / Sakit / Alpa</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{lapRows.filter((r) => ["Izin", "Sakit", "Cuti", "Alpa"].includes(r.status)).length}</div></div>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 text-[13px]">
@@ -510,9 +940,27 @@ export function AbsensiView({
                   const csvRows = lapRows.map((a) => {
                     const e = data.employees.find((x) => x.id === a.karyawanId);
                     const l = data.locations.find((x) => x.id === a.lokasiId);
-                    return [a.tanggal, e?.nik || "", e?.nama || "", l?.nama || "", a.status, a.durasiJam, a.nominalUpah, a.catatan];
+                    return [
+                      a.tanggal,
+                      e?.nik || "",
+                      e?.nama || "",
+                      l?.nama || "",
+                      a.shiftName || "",
+                      a.status,
+                      a.durasiJam,
+                      a.overtimeHours || 0,
+                      a.nominalLembur || 0,
+                      a.lateMinutes || 0,
+                      a.nominalDendaTelat || 0,
+                      a.nominalUpah,
+                      a.catatan,
+                    ];
                   });
-                  downloadCsv(`laporan_absensi_${lapStart}_sd_${lapEnd}.csv`, ["Tanggal", "NIK", "Nama", "Lokasi", "Status", "Jam", "Upah", "Catatan"], csvRows);
+                  downloadCsv(
+                    `laporan_absensi_${lapStart}_sd_${lapEnd}.csv`,
+                    ["Tanggal", "NIK", "Nama", "Lokasi", "Shift", "Status", "Jam", "Lembur_Jam", "Upah_Lembur", "Telat_Mnt", "Denda_Telat", "Upah_Bersih", "Catatan"],
+                    csvRows
+                  );
                   showToast("File laporan CSV berhasil diunduh.");
                 }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer"
@@ -547,7 +995,22 @@ export function AbsensiView({
                 <div key={r.id} className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 flex items-center justify-between gap-2.5">
                   <div className="min-w-0">
                     <div className="font-semibold text-[15px] text-slate-900 truncate">{emp?.nama || "-"}</div>
-                    <div className="text-xs text-slate-500 tabular mt-0.5">{fmtDateId(r.tanggal)} &bull; {l?.nama}</div>
+                    <div className="text-xs text-slate-500 tabular mt-0.5">
+                      {fmtDateId(r.tanggal)} &bull; {l?.nama}
+                      {r.shiftName ? ` • ${r.shiftName}` : ""}
+                    </div>
+                    {((r.overtimeHours || 0) > 0 || (r.lateMinutes || 0) > 0) && (
+                      <div className="text-xs tabular mt-0.5 flex flex-wrap gap-x-3">
+                        {(r.overtimeHours || 0) > 0 && (
+                          <span className="text-teal-700 font-medium">Lembur +{r.overtimeHours}j</span>
+                        )}
+                        {(r.lateMinutes || 0) > 0 && (
+                          <span className="text-red-700 font-medium">
+                            Telat {r.lateMinutes} mnt{(r.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(r.nominalDendaTelat || 0)})` : ""}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-2.5 shrink-0">
                     {(r.photoIn || r.photoOut) && (
@@ -574,7 +1037,7 @@ export function AbsensiView({
 
       {/* Reject Correction Modal */}
       {rejectCorId && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setRejectCorId(null)}>
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 overflow-hidden overscroll-none" onClick={(e) => e.target === e.currentTarget && setRejectCorId(null)}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -597,7 +1060,7 @@ export function AbsensiView({
 
       {/* Reject Leave Request Modal */}
       {rejectLeaveId && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setRejectLeaveId(null)}>
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 overflow-hidden overscroll-none" onClick={(e) => e.target === e.currentTarget && setRejectLeaveId(null)}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -608,7 +1071,7 @@ export function AbsensiView({
             }}
             className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm"
           >
-            <div className="font-semibold text-base text-slate-900">Tolak Pengajuan Izin / Sakit / Cuti</div>
+            <div className="font-semibold text-base text-slate-900">Tolak Pengajuan</div>
             <textarea required rows={3} value={rejectLeaveReason} onChange={(e) => setRejectLeaveReason(e.target.value)} placeholder="Alasan penolakan pengajuan..." className="w-full p-3 rounded-md border border-slate-300" />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setRejectLeaveId(null)} className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">Batal</button>
