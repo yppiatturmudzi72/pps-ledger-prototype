@@ -127,6 +127,12 @@ export function createPresetUccConfig(
       mitraTitle: `HR / User Representative ${loc.nama}`,
       mitraName: `PIC ${loc.nama}`,
     },
+    contractNumber: "",
+    mitraNpwp: "",
+    topDays: 14,
+    slaTargetHeadcount: 0,
+    slaMinAttendancePercent: 0,
+    customSlaClauses: [],
   };
 }
 
@@ -136,6 +142,9 @@ export function resolveLocationUccConfig(loc: LocationItem): UccConfig {
       ...createPresetUccConfig(loc, "simple_mandays"),
       ...loc.uccConfig,
       components: Array.isArray(loc.uccConfig.components) ? loc.uccConfig.components : [],
+      customSlaClauses: Array.isArray(loc.uccConfig.customSlaClauses)
+        ? loc.uccConfig.customSlaClauses
+        : [],
       signers: {
         vendorTitle: loc.uccConfig.signers?.vendorTitle || "Operasional Vendor",
         vendorName: loc.uccConfig.signers?.vendorName || "Yudi Pratama",
@@ -417,4 +426,9 @@ export function makeDefaultUccNumber(locKode: string, periode: string): string {
 export function makeDefaultInvoiceNumber(locKode: string, periode: string): string {
   const [y, m] = (periode || "2026-12").split("-");
   return `INV/${y}/${m}/${(locKode || "MTR").toUpperCase()}`;
+}
+
+export function makeDefaultHandoverNumber(locKode: string, periode: string): string {
+  const [y, m] = (periode || "2026-12").split("-");
+  return `TTI/${y}/${m}/${(locKode || "MTR").toUpperCase()}`;
 }

@@ -24,6 +24,7 @@ import { NumericInput } from "./NumericInput";
 import { EmployeePhotoAttendance } from "./EmployeePhotoAttendance";
 import { EmployeeDashboardView } from "./EmployeeDashboardView";
 import { EmployeeLeaveStatusSection, LeaveRequestModal } from "./EmployeeLeavePanel";
+import { KasbonDocumentPrintModal, type KasbonDocMode } from "./KasbonDocumentPrintModal";
 
 const WEEK_DAYS_SHORT = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
@@ -75,6 +76,7 @@ export function EmployeePortalView({
   const [loanNote, setLoanNote] = useState("");
   const [loanErr, setLoanErr] = useState<string | null>(null);
   const [viewProof, setViewProof] = useState<LoanRequest | null>(null);
+  const [kasbonDoc, setKasbonDoc] = useState<{ loan: LoanRequest; mode: KasbonDocMode } | null>(null);
 
   // Change password state
   const [pwErr, setPwErr] = useState<string | null>(null);
@@ -123,8 +125,14 @@ export function EmployeePortalView({
         <EmployeeDashboardView
           emp={emp}
           loc={loc}
-          onChangeTab={onChangeTab}
-          onRequestCorrection={openCorrection}
+          onChangeTab={(nextTab) => {
+            if (nextTab === "absen") setAbsenSubTab("foto");
+            onChangeTab(nextTab);
+          }}
+          onOpenHistory={() => {
+            setAbsenSubTab("riwayat");
+            onChangeTab("absen");
+          }}
           onOpenPhoto={setPhotoViewRec}
         />
       )}
@@ -610,14 +618,30 @@ export function EmployeePortalView({
                   </div>
                   <div className="text-xs text-slate-600 tabular">Rekening: {l.bank} &bull; {l.noRek}</div>
                   {l.alasanTolak && <div className="text-xs text-red-700">Alasan: {l.alasanTolak}</div>}
-                  <div className="flex gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setKasbonDoc({ loan: l, mode: "pengajuan" })}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5" /> Surat Pengajuan
+                    </button>
+                    {(l.status === "Diproses" || l.status === "Dicairkan") && (
+                      <button
+                        type="button"
+                        onClick={() => setKasbonDoc({ loan: l, mode: "perjanjian" })}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-brand/40 bg-brand/5 text-xs font-semibold text-brand hover:bg-brand/10 cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" /> Surat Perjanjian
+                      </button>
+                    )}
                     {l.buktiTransfer && (
-                      <button onClick={() => setViewProof(l)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">
+                      <button onClick={() => setViewProof(l)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-medium hover:bg-slate-50 cursor-pointer">
                         <FileText className="w-3.5 h-3.5" /> Bukti Transfer
                       </button>
                     )}
                     {l.status === "Menunggu" && (
-                      <button onClick={() => cancelLoan(l.id)} className="px-3 py-1.5 rounded-md border border-red-200 text-[13px] text-red-700 font-medium hover:bg-red-50 cursor-pointer">
+                      <button onClick={() => cancelLoan(l.id)} className="px-3 py-1.5 rounded-md border border-red-200 text-xs text-red-700 font-medium hover:bg-red-50 cursor-pointer">
                         Batalkan
                       </button>
                     )}
@@ -801,6 +825,16 @@ export function EmployeePortalView({
       )}
 
       {viewProof && <ProofModal loan={viewProof} empName={emp.nama} onClose={() => setViewProof(null)} />}
+      {kasbonDoc && (
+        <KasbonDocumentPrintModal
+          mode={kasbonDoc.mode}
+          loan={kasbonDoc.loan}
+          employee={emp}
+          location={loc}
+          settings={data.settings}
+          onClose={() => setKasbonDoc(null)}
+        />
+      )}
 
       {/* Pop-up Detail Status Koreksi Absensi */}
       {corDetail && (

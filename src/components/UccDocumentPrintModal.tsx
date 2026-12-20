@@ -2,13 +2,26 @@
 
 import React from "react";
 import { Printer, X } from "lucide-react";
-import { TODAY_DATE, fmtMonthId, fmtRp, terbilang } from "@/lib/seed";
-import type { LocationItem, UccCalculationResult, UccConfig, UccDocumentRecord } from "@/lib/types";
-import { UCC_CALC_TYPE_LABELS, makeDefaultInvoiceNumber, makeDefaultUccNumber, maskNikForMitra } from "@/lib/ucc";
+import { TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, terbilang } from "@/lib/seed";
+import type {
+  AppSettings,
+  LocationItem,
+  UccCalculationResult,
+  UccConfig,
+  UccDocumentRecord,
+} from "@/lib/types";
+import {
+  UCC_CALC_TYPE_LABELS,
+  makeDefaultHandoverNumber,
+  makeDefaultInvoiceNumber,
+  makeDefaultUccNumber,
+  maskNikForMitra,
+} from "@/lib/ucc";
+import { FormalLetterhead, FormalMetaRow } from "./FormalLetterhead";
 
 interface UccDocumentPrintModalProps {
-  mode: "ucc" | "invoice";
-  companyName: string;
+  mode: "ucc" | "invoice" | "handover";
+  settings: AppSettings;
   location: LocationItem;
   config: UccConfig;
   calc: UccCalculationResult;
@@ -19,7 +32,7 @@ interface UccDocumentPrintModalProps {
 
 export function UccDocumentPrintModal({
   mode,
-  companyName,
+  settings,
   location,
   config,
   calc,
@@ -27,10 +40,74 @@ export function UccDocumentPrintModal({
   isMitraRole,
   onClose,
 }: UccDocumentPrintModalProps) {
+  const companyName = settings.companyName;
+  const companyCity = settings.companyCity?.trim();
+  const isPkp = settings.isPkp !== false;
   const showPrice = !isMitraRole || config.showPricingToMitra;
+
   const nomorUcc = record?.nomorUcc || makeDefaultUccNumber(location.kode, calc.periode);
   const nomorInv = record?.invoiceNumber || makeDefaultInvoiceNumber(location.kode, calc.periode);
-  const isApproved = record?.status === "Disetujui";
+  const nomorTti = makeDefaultHandoverNumber(location.kode, calc.periode);
+  const dateCityLine = companyCity
+    ? `${companyCity}, ${fmtDateId(TODAY_DATE)}`
+    : fmtDateId(TODAY_DATE);
+
+  // Hitung SLA hanya bila diisi di konfigurasi Mitra (Zero-Clutter SaaS)
+  const activeSlaClauses = (config.customSlaClauses || []).filter(
+    (cl) => cl.active && (cl.label.trim() || cl.target.trim())
+  );
+  const hasTargetHeadcount = Boolean(config.slaTargetHeadcount && config.slaTargetHeadcount > 0);
+  const hasMinAtt = Boolean(
+    config.slaMinAttendancePercent && config.slaMinAttendancePercent > 0
+  );
+  const hasAnySla = hasTargetHeadcount || hasMinAtt || activeSlaClauses.length > 0;
+
+  const totalScheduledDays = calc.lines.reduce(
+    (sum, line) => sum + line.hariHadir + line.hariTidakHadir,
+    0
+  );
+  const actualAttPercent =
+    totalScheduledDays > 0
+      ? Math.round((calc.totalHariHadir / totalScheduledDays) * 1000) / 10
+      : 100;
+  const headcountFulfillmentPercent = hasTargetHeadcount
+    ? Math.round((calc.headcount / (config.slaTargetHeadcount || 1)) * 1000) / 10
+    : 100;
+
+  // Daftar kelengkapan berkas serah terima (otomatis menyesuaikan PKP & Kontrak)
+  const handoverChecklist: { doc: string; ref: string; copies: string }[] = [
+    {
+      doc: "Invoice / Proforma Invoice Asli Bermeterai",
+      ref: `No. ${nomorInv}`,
+      copies: "1 Asli + 1 Copy",
+    },
+    {
+      doc: "Berita Acara Kehadiran & UCC Tervalidasi",
+      ref: `No. ${nomorUcc}${record?.approvedBy ? ` (Disetujui ${record.approvedBy})` : ""}`,
+      copies: "1 Set",
+    },
+    {
+      doc: "Lampiran Rekapitulasi Absensi & Lembur Personel",
+      ref: `${calc.headcount} personel · ${calc.totalHariEfektif} hari efektif · ${calc.totalJamLembur} jam lembur`,
+      copies: "1 Set",
+    },
+  ];
+  if (isPkp && calc.ppnMode !== "none") {
+    handoverChecklist.push({
+      doc: "Faktur Pajak / e-Faktur PPN",
+      ref: `PPN ${calc.ppnPercent}%${showPrice ? ` (${fmtRp(calc.ppnNominal)})` : ""}`,
+      copies: "1 Lembar",
+    });
+  }
+  handoverChecklist.push({
+    doc: "Salinan Kontrak / PKS / PO Pendukung Penagihan",
+    ref: config.contractNumber?.trim()
+      ? `Ref. ${config.contractNumber.trim()}`
+      : "Sesuai ketentuan penagihan mitra",
+    copies: "1 Copy",
+  });
+
+  const hasBankInfo = Boolean(settings.invoiceBankAccount?.trim());
 
   return (
     <div
@@ -41,7 +118,11 @@ export function UccDocumentPrintModal({
         {/* Top Control Bar (hidden on print) */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 no-print shrink-0">
           <div className="font-semibold text-base text-slate-900 truncate">
-            {mode === "ucc" ? `Pratinjau PDF Berita Acara UCC — ${location.nama}` : `Pratinjau PDF Proforma Invoice — ${location.nama}`}
+            {mode === "ucc"
+              ? `Pratinjau PDF Berita Acara UCC — ${location.nama}`
+              : mode === "invoice"
+                ? `Pratinjau PDF Proforma Invoice — ${location.nama}`
+                : `Pratinjau Surat Serah Terima Invoice — ${location.nama}`}
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -65,106 +146,115 @@ export function UccDocumentPrintModal({
         {/* Printable Document Content */}
         <div
           id="print-slip-area"
-          className="p-5 sm:p-7 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-5 text-[13px] text-slate-800"
+          className="p-6 sm:p-8 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-5 text-[13px] text-slate-800"
         >
-          {/* Letterhead */}
-          <div className="flex items-start justify-between gap-4 pb-4 border-b-2 border-slate-900">
-            <div className="flex items-center gap-3.5">
-              <img
-                src="./logo-mark.png"
-                alt="Logo Perusahaan"
-                className="w-12 h-12 object-contain shrink-0 select-none"
-              />
-              <div>
-                <div className="font-bold text-base text-slate-900 tracking-tight">{companyName}</div>
-                <div className="text-xs font-semibold text-brand mt-0.5">
-                  {mode === "ucc" ? config.documentTitle : config.invoiceTitle}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
-                  Periode {fmtMonthId(calc.periode)} &middot; Cut-Off: {config.cutoffLabel}
-                </div>
-              </div>
-            </div>
-            <div className="text-right shrink-0 space-y-1">
-              <div className="font-bold text-sm text-slate-900 tabular">
-                {mode === "ucc" ? nomorUcc : nomorInv}
-              </div>
-              <div className="text-xs text-slate-600">
-                Status:{" "}
-                <strong className={isApproved ? "text-teal-700" : "text-amber-700"}>
-                  {isApproved ? "FINAL / DISETUJUI MITRA" : record?.status || "DRAFT BERJALAN"}
-                </strong>
-              </div>
-              {mode === "invoice" && (
-                <div className="text-[11px] text-slate-500 tabular">Ref. UCC: {nomorUcc}</div>
-              )}
-            </div>
-          </div>
+          {/* KOP SURAT RESMI */}
+          <FormalLetterhead settings={settings} />
 
-          {/* Parties Info */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-3 border-b border-slate-200">
-            <div className="space-y-1">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                {mode === "invoice" ? "Ditagihkan Kepada (Mitra)" : "Pihak Mitra / Lokasi Penempatan"}
-              </div>
-              <div className="font-bold text-sm text-slate-900">{location.nama}</div>
-              <div className="text-xs text-slate-600">{location.alamat}</div>
-              <div className="text-xs text-slate-500 tabular">Kode Unit: {location.kode}</div>
-            </div>
-            <div className="space-y-1 sm:text-right">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Ringkasan Operasional
-              </div>
-              <div className="text-xs text-slate-700 tabular">
-                Personel Aktif: <strong>{calc.headcount} orang</strong> &middot; Hari Efektif:{" "}
-                <strong>{calc.totalHariEfektif} hari</strong>
-              </div>
-              <div className="text-xs text-slate-700 tabular">
-                Jam Kerja: <strong>{calc.totalJamKerja} jam</strong> &middot; Lembur Disetujui:{" "}
-                <strong>{calc.totalJamLembur} jam</strong>
-              </div>
-              {record?.approvedAt && (
-                <div className="text-xs text-teal-700 tabular">
-                  Disetujui oleh {record.approvedBy} ({record.approvedAt})
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* MODE 1: BERITA ACARA UCC — Per-Employee Table + Optional Cost Table */}
+          {/* ================================================================
+              MODE 1: BERITA ACARA KEHADIRAN & UCC (FORMAT SURAT RESMI VERTIKAL)
+          ================================================================ */}
           {mode === "ucc" && (
-            <>
+            <div className="space-y-5">
+              {/* Judul & Nomor Surat di Tengah */}
+              <div className="text-center space-y-1 pt-1">
+                <h1 className="font-bold text-[15px] text-slate-900 uppercase tracking-wide underline underline-offset-4">
+                  {config.documentTitle}
+                </h1>
+                <div className="text-xs text-slate-700 tabular">Nomor: {nomorUcc}</div>
+              </div>
+
+              {/* Metadata Surat Rata Kiri dengan Titik Dua Sejajar */}
+              <div className="text-xs">
+                <table className="w-full border-collapse">
+                  <tbody>
+                    <FormalMetaRow
+                      label="Perusahaan Mitra"
+                      value={
+                        <strong>
+                          {location.nama} ({location.kode})
+                        </strong>
+                      }
+                    />
+                    <FormalMetaRow label="Alamat Penempatan" value={location.alamat || "-"} />
+                    {config.contractNumber?.trim() && (
+                      <FormalMetaRow
+                        label="No. Kontrak / PKS / PO"
+                        value={<span className="tabular font-medium">{config.contractNumber.trim()}</span>}
+                      />
+                    )}
+                    <FormalMetaRow
+                      label="Periode Penilaian"
+                      value={
+                        <>
+                          <strong>{fmtMonthId(calc.periode)}</strong> ({config.cutoffLabel})
+                        </>
+                      }
+                    />
+                    <FormalMetaRow
+                      label="Rekap Operasional"
+                      value={
+                        <span className="tabular">
+                          {calc.headcount} personel &middot; {calc.totalHariEfektif} hari efektif &middot;{" "}
+                          {calc.totalJamKerja} jam kerja &middot; {calc.totalJamLembur} jam lembur disetujui
+                        </span>
+                      }
+                    />
+                    {record?.approvedAt && (
+                      <FormalMetaRow
+                        label="Verifikasi Mitra"
+                        value={
+                          <span className="tabular">
+                            Disetujui oleh <strong>{record.approvedBy}</strong> ({record.approvedAt})
+                          </span>
+                        }
+                      />
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="text-xs text-slate-700 leading-relaxed">
+                Pada periode <strong>{fmtMonthId(calc.periode)}</strong>, bersama ini disampaikan rekapitulasi
+                kehadiran, jam kerja, lembur tervalidasi{showPrice ? ", serta perhitungan biaya jasa tenaga kerja (Unit Cost Calculation)" : ""}{" "}
+                untuk penempatan personel <strong>{companyName}</strong> di <strong>{location.nama}</strong> dengan
+                rincian sebagai berikut:
+              </p>
+
+              {/* A. Tabel Kehadiran Personel */}
               <div className="space-y-2">
-                <div className="font-semibold text-sm text-slate-900">
+                <div className="font-semibold text-xs uppercase tracking-wide text-slate-900">
                   A. Rekapitulasi Kehadiran &amp; Jam Kerja Personel
                 </div>
-                <table className="w-full border-collapse text-xs">
+                <table className="w-full border-collapse text-xs border border-slate-300">
                   <thead>
-                    <tr className="border-y border-slate-300 bg-slate-50 text-slate-700">
-                      <th className="py-2 px-2 text-left font-semibold">No</th>
-                      <th className="py-2 px-2 text-left font-semibold">Nama Personel</th>
-                      <th className="py-2 px-2 text-left font-semibold">NIK</th>
-                      <th className="py-2 px-2 text-right font-semibold">Penuh</th>
-                      <th className="py-2 px-2 text-right font-semibold">1/2 Hr</th>
-                      <th className="py-2 px-2 text-right font-semibold">Efektif</th>
-                      <th className="py-2 px-2 text-right font-semibold">Jam</th>
-                      <th className="py-2 px-2 text-right font-semibold">Lembur</th>
+                    <tr className="border-b border-slate-300 bg-slate-100 text-slate-800">
+                      <th className="py-2 px-2 text-left font-semibold border-r border-slate-200 w-8">No</th>
+                      <th className="py-2 px-2 text-left font-semibold border-r border-slate-200">Nama Personel</th>
+                      <th className="py-2 px-2 text-left font-semibold border-r border-slate-200">NIK</th>
+                      <th className="py-2 px-2 text-right font-semibold border-r border-slate-200">Penuh</th>
+                      <th className="py-2 px-2 text-right font-semibold border-r border-slate-200">1/2 Hr</th>
+                      <th className="py-2 px-2 text-right font-semibold border-r border-slate-200">Efektif</th>
+                      <th className="py-2 px-2 text-right font-semibold border-r border-slate-200">Jam</th>
+                      <th className="py-2 px-2 text-right font-semibold border-r border-slate-200">Lembur</th>
                       {showPrice && <th className="py-2 px-2 text-right font-semibold">Biaya Langsung</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {calc.lines.map((line, i) => (
                       <tr key={line.karyawanId}>
-                        <td className="py-1.5 px-2 tabular text-slate-500">{i + 1}</td>
-                        <td className="py-1.5 px-2 font-medium text-slate-900">{line.nama}</td>
-                        <td className="py-1.5 px-2 tabular text-slate-600">
+                        <td className="py-1.5 px-2 tabular text-slate-600 border-r border-slate-200">{i + 1}</td>
+                        <td className="py-1.5 px-2 font-medium text-slate-900 border-r border-slate-200">{line.nama}</td>
+                        <td className="py-1.5 px-2 tabular text-slate-600 border-r border-slate-200">
                           {isMitraRole ? maskNikForMitra(line.nik) : line.nik}
                         </td>
-                        <td className="py-1.5 px-2 text-right tabular">{line.hariPenuh}</td>
-                        <td className="py-1.5 px-2 text-right tabular">{line.hariSetengah}</td>
-                        <td className="py-1.5 px-2 text-right tabular font-semibold">{line.hariEfektif}</td>
-                        <td className="py-1.5 px-2 text-right tabular">{line.totalJamKerja}j</td>
-                        <td className="py-1.5 px-2 text-right tabular">{line.totalJamLembur}j</td>
+                        <td className="py-1.5 px-2 text-right tabular border-r border-slate-200">{line.hariPenuh}</td>
+                        <td className="py-1.5 px-2 text-right tabular border-r border-slate-200">{line.hariSetengah}</td>
+                        <td className="py-1.5 px-2 text-right tabular font-semibold border-r border-slate-200">
+                          {line.hariEfektif}
+                        </td>
+                        <td className="py-1.5 px-2 text-right tabular border-r border-slate-200">{line.totalJamKerja}j</td>
+                        <td className="py-1.5 px-2 text-right tabular border-r border-slate-200">{line.totalJamLembur}j</td>
                         {showPrice && (
                           <td className="py-1.5 px-2 text-right tabular font-medium">
                             {fmtRp(line.totalPersonelBilling)}
@@ -175,14 +265,14 @@ export function UccDocumentPrintModal({
                   </tbody>
                   <tfoot>
                     <tr className="border-t-2 border-slate-300 bg-slate-50 font-semibold text-slate-900">
-                      <td colSpan={3} className="py-2 px-2">
+                      <td colSpan={3} className="py-2 px-2 border-r border-slate-200">
                         Total ({calc.headcount} Personel)
                       </td>
-                      <td className="py-2 px-2 text-right tabular">{calc.totalHariPenuh}</td>
-                      <td className="py-2 px-2 text-right tabular">{calc.totalHariSetengah}</td>
-                      <td className="py-2 px-2 text-right tabular">{calc.totalHariEfektif}</td>
-                      <td className="py-2 px-2 text-right tabular">{calc.totalJamKerja}j</td>
-                      <td className="py-2 px-2 text-right tabular">{calc.totalJamLembur}j</td>
+                      <td className="py-2 px-2 text-right tabular border-r border-slate-200">{calc.totalHariPenuh}</td>
+                      <td className="py-2 px-2 text-right tabular border-r border-slate-200">{calc.totalHariSetengah}</td>
+                      <td className="py-2 px-2 text-right tabular border-r border-slate-200">{calc.totalHariEfektif}</td>
+                      <td className="py-2 px-2 text-right tabular border-r border-slate-200">{calc.totalJamKerja}j</td>
+                      <td className="py-2 px-2 text-right tabular border-r border-slate-200">{calc.totalJamLembur}j</td>
                       {showPrice && (
                         <td className="py-2 px-2 text-right tabular">{fmtRp(calc.subtotalDirectCost)}</td>
                       )}
@@ -191,118 +281,315 @@ export function UccDocumentPrintModal({
                 </table>
               </div>
 
+              {/* B. Ringkasan Unit Cost Calculation */}
               {showPrice && (
                 <div className="space-y-2">
-                  <div className="font-semibold text-sm text-slate-900">
-                    B. Ringkasan Unit Cost Calculation (UCC)
+                  <div className="font-semibold text-xs uppercase tracking-wide text-slate-900">
+                    B. Ringkasan Perhitungan Unit Cost Calculation (UCC)
                   </div>
-                  <div className="border border-slate-200 rounded-md overflow-hidden">
-                    <table className="w-full border-collapse text-xs">
-                      <tbody className="divide-y divide-slate-200">
-                        <tr>
+                  <table className="w-full border-collapse text-xs border border-slate-300">
+                    <tbody className="divide-y divide-slate-200">
+                      <tr>
+                        <td className="py-2 px-3">
+                          Upah Dasar Billing ({calc.totalHariEfektif} hari efektif &times; {fmtRp(config.billingDailyRate)})
+                        </td>
+                        <td className="py-2 px-3 text-right tabular font-medium w-40">{fmtRp(calc.baseBillingTotal)}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3">
+                          Billing Lembur Disetujui ({calc.totalJamLembur} jam &times; {fmtRp(config.billingOvertimeRate)})
+                        </td>
+                        <td className="py-2 px-3 text-right tabular font-medium">{fmtRp(calc.otBillingTotal)}</td>
+                      </tr>
+                      {calc.componentSummaries.map((c) => (
+                        <tr key={c.id}>
                           <td className="py-2 px-3">
-                            Upah Dasar Billing ({calc.totalHariEfektif} hari efektif &times; {fmtRp(config.billingDailyRate)})
+                            {c.nama}{" "}
+                            <span className="text-slate-500">
+                              ({UCC_CALC_TYPE_LABELS[c.calcType]}:{" "}
+                              {c.calcType === "percent_of_base" ? `${c.value}%` : fmtRp(c.value)})
+                            </span>
                           </td>
-                          <td className="py-2 px-3 text-right tabular font-medium">{fmtRp(calc.baseBillingTotal)}</td>
+                          <td className="py-2 px-3 text-right tabular font-medium">{fmtRp(c.nominal)}</td>
                         </tr>
-                        <tr>
-                          <td className="py-2 px-3">
-                            Billing Lembur Disetujui ({calc.totalJamLembur} jam &times; {fmtRp(config.billingOvertimeRate)})
-                          </td>
-                          <td className="py-2 px-3 text-right tabular font-medium">{fmtRp(calc.otBillingTotal)}</td>
-                        </tr>
-                        {calc.componentSummaries.map((c) => (
-                          <tr key={c.id}>
-                            <td className="py-2 px-3">
-                              {c.nama}{" "}
-                              <span className="text-slate-500">
-                                ({UCC_CALC_TYPE_LABELS[c.calcType]}:{" "}
-                                {c.calcType === "percent_of_base" ? `${c.value}%` : fmtRp(c.value)})
-                              </span>
-                            </td>
-                            <td className="py-2 px-3 text-right tabular font-medium">{fmtRp(c.nominal)}</td>
-                          </tr>
-                        ))}
-                        <tr className="bg-slate-50 font-semibold">
-                          <td className="py-2 px-3">Subtotal Biaya Langsung</td>
-                          <td className="py-2 px-3 text-right tabular">{fmtRp(calc.subtotalDirectCost)}</td>
-                        </tr>
-                        <tr>
-                          <td className="py-2 px-3">
-                            Management Fee{" "}
-                            {calc.managementFeeMode === "percent"
-                              ? `(${calc.managementFeeValue}%)`
-                              : calc.managementFeeMode === "flat_per_head"
-                                ? `(${fmtRp(calc.managementFeeValue)} × ${calc.headcount} org)`
-                                : "(0%)"}
-                          </td>
-                          <td className="py-2 px-3 text-right tabular font-medium">{fmtRp(calc.managementFeeNominal)}</td>
-                        </tr>
+                      ))}
+                      <tr className="bg-slate-50 font-semibold">
+                        <td className="py-2 px-3">Subtotal Biaya Langsung</td>
+                        <td className="py-2 px-3 text-right tabular">{fmtRp(calc.subtotalDirectCost)}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3">
+                          Management Fee{" "}
+                          {calc.managementFeeMode === "percent"
+                            ? `(${calc.managementFeeValue}%)`
+                            : calc.managementFeeMode === "flat_per_head"
+                              ? `(${fmtRp(calc.managementFeeValue)} × ${calc.headcount} org)`
+                              : "(0%)"}
+                        </td>
+                        <td className="py-2 px-3 text-right tabular font-medium">{fmtRp(calc.managementFeeNominal)}</td>
+                      </tr>
+                      {calc.ppnMode !== "none" && (
                         <tr>
                           <td className="py-2 px-3">
                             PPN{" "}
                             {calc.ppnMode === "fee_only"
                               ? `${calc.ppnPercent}% atas Management Fee`
-                              : calc.ppnMode === "total"
-                                ? `${calc.ppnPercent}% atas Total DPP`
-                                : "0%"}
+                              : `${calc.ppnPercent}% atas Total DPP`}
                           </td>
                           <td className="py-2 px-3 text-right tabular font-medium">{fmtRp(calc.ppnNominal)}</td>
                         </tr>
-                        <tr className="bg-slate-100 font-bold text-slate-900 text-[13px]">
-                          <td className="py-2.5 px-3">Total Nilai UCC (Dasar Invoice)</td>
-                          <td className="py-2.5 px-3 text-right tabular">{fmtRp(calc.grandTotal)}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="text-xs italic text-slate-600">
-                    Terbilang: <strong>{terbilang(calc.grandTotal)}</strong>
+                      )}
+                      <tr className="bg-slate-100 font-bold text-slate-900 text-[13px]">
+                        <td className="py-2.5 px-3">Total Nilai UCC (Dasar Penagihan Invoice)</td>
+                        <td className="py-2.5 px-3 text-right tabular">{fmtRp(calc.grandTotal)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div className="text-xs text-slate-700">
+                    Terbilang: <em className="font-semibold">{terbilang(calc.grandTotal)}</em>
                   </div>
                 </div>
               )}
-            </>
+
+              {/* C. Evaluasi & Klausul SLA Mitra (OTOMATIS TAMPIL HANYA JIKA DIISI) */}
+              {hasAnySla && (
+                <div className="space-y-2">
+                  <div className="font-semibold text-xs uppercase tracking-wide text-slate-900">
+                    {showPrice ? "C." : "B."} Ringkasan Pemenuhan Service Level Agreement (SLA) Mitra
+                  </div>
+                  <table className="w-full border-collapse text-xs border border-slate-300">
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-slate-300 text-slate-800">
+                        <th className="py-2 px-2.5 text-left font-semibold border-r border-slate-200 w-9">No</th>
+                        <th className="py-2 px-2.5 text-left font-semibold border-r border-slate-200">
+                          Parameter SLA
+                        </th>
+                        <th className="py-2 px-2.5 text-left font-semibold border-r border-slate-200">
+                          Target / Ketentuan Kontrak
+                        </th>
+                        <th className="py-2 px-2.5 text-left font-semibold">Realisasi / Catatan</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {(() => {
+                        let rowNo = 0;
+                        const rows: React.ReactNode[] = [];
+                        if (hasTargetHeadcount) {
+                          rowNo += 1;
+                          rows.push(
+                            <tr key="sla-hc">
+                              <td className="py-2 px-2.5 tabular text-slate-600 border-r border-slate-200">{rowNo}</td>
+                              <td className="py-2 px-2.5 font-medium text-slate-900 border-r border-slate-200">
+                                Pemenuhan Kuota Personel
+                              </td>
+                              <td className="py-2 px-2.5 tabular border-r border-slate-200">
+                                {config.slaTargetHeadcount} personel aktif
+                              </td>
+                              <td className="py-2 px-2.5 tabular">
+                                Aktual: <strong>{calc.headcount} personel</strong> ({headcountFulfillmentPercent}%{" "}
+                                {calc.headcount >= (config.slaTargetHeadcount || 0) ? "— Tercapai" : "— Di bawah kuota"})
+                              </td>
+                            </tr>
+                          );
+                        }
+                        if (hasMinAtt) {
+                          rowNo += 1;
+                          rows.push(
+                            <tr key="sla-att">
+                              <td className="py-2 px-2.5 tabular text-slate-600 border-r border-slate-200">{rowNo}</td>
+                              <td className="py-2 px-2.5 font-medium text-slate-900 border-r border-slate-200">
+                                Tingkat Kehadiran Personel
+                              </td>
+                              <td className="py-2 px-2.5 tabular border-r border-slate-200">
+                                Minimal {config.slaMinAttendancePercent}%
+                              </td>
+                              <td className="py-2 px-2.5 tabular">
+                                Realisasi: <strong>{actualAttPercent}%</strong> (
+                                {actualAttPercent >= (config.slaMinAttendancePercent || 0)
+                                  ? "Memenuhi SLA"
+                                  : "Perlu Evaluasi"}
+                                )
+                              </td>
+                            </tr>
+                          );
+                        }
+                        activeSlaClauses.forEach((cl) => {
+                          rowNo += 1;
+                          rows.push(
+                            <tr key={cl.id}>
+                              <td className="py-2 px-2.5 tabular text-slate-600 border-r border-slate-200">{rowNo}</td>
+                              <td className="py-2 px-2.5 font-medium text-slate-900 border-r border-slate-200">
+                                {cl.label}
+                              </td>
+                              <td className="py-2 px-2.5 border-r border-slate-200">{cl.target}</td>
+                              <td className="py-2 px-2.5 text-slate-600">Sesuai pemantauan operasional</td>
+                            </tr>
+                          );
+                        });
+                        return rows;
+                      })()}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <p className="text-xs text-slate-700 leading-relaxed">
+                Demikian Berita Acara ini dibuat dengan sebenar-benarnya untuk dipergunakan sebagai dasar verifikasi
+                bersama dan penerbitan tagihan periode <strong>{fmtMonthId(calc.periode)}</strong>.
+              </p>
+
+              {/* Tanda Tangan Berita Acara */}
+              <div className="pt-4 space-y-4">
+                <div className="text-right text-xs text-slate-700">{dateCityLine}</div>
+                <div className="grid grid-cols-2 gap-8">
+                  <div className="text-center space-y-14">
+                    <div>
+                      <div className="text-xs text-slate-600">Dibuat &amp; Diajukan oleh,</div>
+                      <div className="font-semibold text-xs text-slate-900 mt-0.5">{config.signers.vendorTitle}</div>
+                    </div>
+                    <div>
+                      <div className="font-bold text-xs text-slate-900 underline underline-offset-4">
+                        {config.signers.vendorName}
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">{companyName}</div>
+                    </div>
+                  </div>
+                  <div className="text-center space-y-14">
+                    <div>
+                      <div className="text-xs text-slate-600">Diperiksa &amp; Disetujui oleh,</div>
+                      <div className="font-semibold text-xs text-slate-900 mt-0.5">{config.signers.mitraTitle}</div>
+                    </div>
+                    <div>
+                      <div className="font-bold text-xs text-slate-900 underline underline-offset-4">
+                        {record?.approvedBy || config.signers.mitraName}
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">{location.nama}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
 
-          {/* MODE 2: PROFORMA / DASAR INVOICE */}
+          {/* ================================================================
+              MODE 2: PROFORMA INVOICE (FORMAT FAKTUR 2 KOLOM BERSIH)
+          ================================================================ */}
           {mode === "invoice" && (
-            <div className="space-y-4">
-              <table className="w-full border-collapse text-xs border border-slate-200">
+            <div className="space-y-5">
+              {/* Judul Faktur */}
+              <div className="text-center space-y-0.5 pt-1">
+                <h1 className="font-bold text-[15px] text-slate-900 uppercase tracking-wide underline underline-offset-4">
+                  {config.invoiceTitle}
+                </h1>
+              </div>
+
+              {/* 2 Kolom Billing Header — Kiri: Ditagihkan Kepada, Kanan: Detail Faktur Rata Kiri Sejajar */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pb-3.5 border-b border-slate-300 text-xs">
+                <div className="space-y-1">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Ditagihkan Kepada (Mitra):
+                  </div>
+                  <div className="font-bold text-sm text-slate-900">{location.nama}</div>
+                  {location.alamat && <div className="text-slate-700 leading-snug">{location.alamat}</div>}
+                  <div className="text-slate-600 tabular">Kode Unit: {location.kode}</div>
+                  {config.mitraNpwp?.trim() && (
+                    <div className="text-slate-700 tabular">NPWP Mitra: {config.mitraNpwp.trim()}</div>
+                  )}
+                </div>
+
+                <div>
+                  <table className="w-full border-collapse">
+                    <tbody>
+                      <FormalMetaRow
+                        label="Nomor Invoice"
+                        labelWidthClass="w-32"
+                        value={<strong className="tabular">{nomorInv}</strong>}
+                      />
+                      <FormalMetaRow
+                        label="Tanggal Terbit"
+                        labelWidthClass="w-32"
+                        value={<span className="tabular">{fmtDateId(TODAY_DATE)}</span>}
+                      />
+                      <FormalMetaRow
+                        label="Ref. BA UCC"
+                        labelWidthClass="w-32"
+                        value={<span className="tabular">{nomorUcc}</span>}
+                      />
+                      {config.contractNumber?.trim() && (
+                        <FormalMetaRow
+                          label="No. Kontrak / PO"
+                          labelWidthClass="w-32"
+                          value={<span className="tabular">{config.contractNumber.trim()}</span>}
+                        />
+                      )}
+                      <FormalMetaRow
+                        label="Periode Jasa"
+                        labelWidthClass="w-32"
+                        value={
+                          <span>
+                            {fmtMonthId(calc.periode)} ({config.cutoffLabel})
+                          </span>
+                        }
+                      />
+                      {config.topDays && config.topDays > 0 ? (
+                        <FormalMetaRow
+                          label="Jatuh Tempo (TOP)"
+                          labelWidthClass="w-32"
+                          value={<span className="tabular">{config.topDays} hari kalender sejak berkas diterima</span>}
+                        />
+                      ) : null}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Tabel Rincian Tagihan */}
+              <table className="w-full border-collapse text-xs border border-slate-300">
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-300 text-slate-800">
-                    <th className="py-2.5 px-3 text-left font-semibold">No</th>
-                    <th className="py-2.5 px-3 text-left font-semibold">Uraian Tagihan</th>
-                    <th className="py-2.5 px-3 text-right font-semibold">Volume / Dasar</th>
-                    <th className="py-2.5 px-3 text-right font-semibold">Tarif</th>
+                    <th className="py-2.5 px-3 text-left font-semibold border-r border-slate-200 w-10">No</th>
+                    <th className="py-2.5 px-3 text-left font-semibold border-r border-slate-200">Uraian Tagihan</th>
+                    <th className="py-2.5 px-3 text-right font-semibold border-r border-slate-200">Volume / Dasar</th>
+                    <th className="py-2.5 px-3 text-right font-semibold border-r border-slate-200">Tarif</th>
                     <th className="py-2.5 px-3 text-right font-semibold">Jumlah (Rp)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   <tr>
-                    <td className="py-2 px-3 tabular text-slate-500">1</td>
-                    <td className="py-2 px-3 font-medium text-slate-900">
+                    <td className="py-2 px-3 tabular text-slate-600 border-r border-slate-200">1</td>
+                    <td className="py-2 px-3 font-medium text-slate-900 border-r border-slate-200">
                       Jasa Tenaga Kerja — Upah Dasar Harian ({location.nama})
                     </td>
-                    <td className="py-2 px-3 text-right tabular">{calc.totalHariEfektif} hari efektif</td>
-                    <td className="py-2 px-3 text-right tabular">{fmtRp(config.billingDailyRate)}</td>
+                    <td className="py-2 px-3 text-right tabular border-r border-slate-200">
+                      {calc.totalHariEfektif} hari efektif
+                    </td>
+                    <td className="py-2 px-3 text-right tabular border-r border-slate-200">
+                      {fmtRp(config.billingDailyRate)}
+                    </td>
                     <td className="py-2 px-3 text-right tabular font-medium">{fmtRp(calc.baseBillingTotal)}</td>
                   </tr>
                   <tr>
-                    <td className="py-2 px-3 tabular text-slate-500">2</td>
-                    <td className="py-2 px-3 font-medium text-slate-900">Jasa Lembur Disetujui</td>
-                    <td className="py-2 px-3 text-right tabular">{calc.totalJamLembur} jam</td>
-                    <td className="py-2 px-3 text-right tabular">{fmtRp(config.billingOvertimeRate)}</td>
+                    <td className="py-2 px-3 tabular text-slate-600 border-r border-slate-200">2</td>
+                    <td className="py-2 px-3 font-medium text-slate-900 border-r border-slate-200">
+                      Jasa Lembur Disetujui
+                    </td>
+                    <td className="py-2 px-3 text-right tabular border-r border-slate-200">{calc.totalJamLembur} jam</td>
+                    <td className="py-2 px-3 text-right tabular border-r border-slate-200">
+                      {fmtRp(config.billingOvertimeRate)}
+                    </td>
                     <td className="py-2 px-3 text-right tabular font-medium">{fmtRp(calc.otBillingTotal)}</td>
                   </tr>
                   {calc.componentSummaries.map((c, idx) => (
                     <tr key={c.id}>
-                      <td className="py-2 px-3 tabular text-slate-500">{idx + 3}</td>
-                      <td className="py-2 px-3">
+                      <td className="py-2 px-3 tabular text-slate-600 border-r border-slate-200">{idx + 3}</td>
+                      <td className="py-2 px-3 border-r border-slate-200">
                         <div className="font-medium text-slate-900">{c.nama}</div>
                         {c.catatan && <div className="text-[11px] text-slate-500">{c.catatan}</div>}
                       </td>
-                      <td className="py-2 px-3 text-right text-slate-600">{UCC_CALC_TYPE_LABELS[c.calcType]}</td>
-                      <td className="py-2 px-3 text-right tabular">
+                      <td className="py-2 px-3 text-right text-slate-600 border-r border-slate-200">
+                        {UCC_CALC_TYPE_LABELS[c.calcType]}
+                      </td>
+                      <td className="py-2 px-3 text-right tabular border-r border-slate-200">
                         {c.calcType === "percent_of_base" ? `${c.value}%` : fmtRp(c.value)}
                       </td>
                       <td className="py-2 px-3 text-right tabular font-medium">{fmtRp(c.nominal)}</td>
@@ -311,16 +598,43 @@ export function UccDocumentPrintModal({
                 </tbody>
               </table>
 
+              {/* Terbilang + Rekening Pembayaran & Ringkasan Nominal */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-                <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
-                  <div className="font-semibold text-slate-900">Terbilang</div>
-                  <div className="italic text-slate-700 leading-relaxed">{terbilang(calc.grandTotal)}</div>
-                  <div className="pt-2 border-t border-slate-200 text-[11px] text-slate-500 leading-relaxed">
-                    Dokumen ini diterbitkan berdasarkan Berita Acara UCC nomor <strong>{nomorUcc}</strong> yang telah diverifikasi bersama.
+                <div className="space-y-3 text-xs">
+                  <div className="p-3.5 rounded border border-slate-300 bg-slate-50/70 space-y-1">
+                    <div className="font-semibold text-slate-900">Terbilang:</div>
+                    <div className="italic text-slate-800 leading-relaxed">{terbilang(calc.grandTotal)}</div>
                   </div>
+
+                  {hasBankInfo && (
+                    <div className="p-3.5 rounded border border-slate-300 space-y-1">
+                      <div className="font-semibold text-slate-900">Pembayaran mohon ditransfer ke:</div>
+                      <table className="w-full border-collapse">
+                        <tbody>
+                          {settings.invoiceBankName?.trim() && (
+                            <FormalMetaRow
+                              label="Bank"
+                              labelWidthClass="w-24"
+                              value={settings.invoiceBankName.trim()}
+                            />
+                          )}
+                          <FormalMetaRow
+                            label="No. Rekening"
+                            labelWidthClass="w-24"
+                            value={<strong className="tabular">{settings.invoiceBankAccount?.trim()}</strong>}
+                          />
+                          <FormalMetaRow
+                            label="Atas Nama"
+                            labelWidthClass="w-24"
+                            value={<strong>{settings.invoiceBankHolder?.trim() || companyName}</strong>}
+                          />
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
 
-                <div className="border border-slate-200 rounded-md p-3.5 space-y-2 text-xs">
+                <div className="border border-slate-300 rounded p-3.5 space-y-2 text-xs">
                   <div className="flex justify-between">
                     <span className="text-slate-600">Subtotal Biaya Langsung</span>
                     <span className="tabular font-medium">{fmtRp(calc.subtotalDirectCost)}</span>
@@ -336,17 +650,17 @@ export function UccDocumentPrintModal({
                     <span>Total DPP</span>
                     <span className="tabular">{fmtRp(calc.dppTotal)}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-600">
-                      PPN{" "}
-                      {calc.ppnMode === "fee_only"
-                        ? `(${calc.ppnPercent}% × Fee)`
-                        : calc.ppnMode === "total"
-                          ? `(${calc.ppnPercent}% × DPP)`
-                          : "(0%)"}
-                    </span>
-                    <span className="tabular font-medium">{fmtRp(calc.ppnNominal)}</span>
-                  </div>
+                  {calc.ppnMode !== "none" && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">
+                        PPN{" "}
+                        {calc.ppnMode === "fee_only"
+                          ? `(${calc.ppnPercent}% × Fee)`
+                          : `(${calc.ppnPercent}% × DPP)`}
+                      </span>
+                      <span className="tabular font-medium">{fmtRp(calc.ppnNominal)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between pt-2 border-t border-slate-300 text-sm font-bold text-slate-900">
                     <span>Grand Total Tagihan</span>
                     <span className="tabular">{fmtRp(calc.grandTotal)}</span>
@@ -365,42 +679,205 @@ export function UccDocumentPrintModal({
                   )}
                 </div>
               </div>
+
+              {/* Tanda Tangan Invoice */}
+              <div className="pt-4 flex justify-end">
+                <div className="text-center w-64 space-y-14">
+                  <div>
+                    <div className="text-xs text-slate-700">{dateCityLine}</div>
+                    <div className="text-xs text-slate-600 mt-1">Hormat kami,</div>
+                    <div className="font-semibold text-xs text-slate-900 mt-0.5">{companyName}</div>
+                  </div>
+                  <div>
+                    <div className="font-bold text-xs text-slate-900 underline underline-offset-4">
+                      {record?.invoiceIssuedBy || config.signers.vendorName}
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">Finance &amp; Billing</div>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
-          {/* Signatures Block */}
-          <div className="grid grid-cols-2 gap-8 pt-6">
-            <div className="text-center space-y-12">
-              <div>
-                <div className="text-xs text-slate-500">Dibuat &amp; Diajukan oleh,</div>
-                <div className="font-semibold text-xs text-slate-900 mt-0.5">{config.signers.vendorTitle}</div>
+          {/* ================================================================
+              MODE 3: SURAT TANDA TERIMA & SERAH TERIMA DOKUMEN TAGIHAN
+              (FORMAT SURAT RESMI INDONESIA — VERTIKAL, RATA KIRI SEJAJAR, TANPA BADGE STATUS)
+          ================================================================ */}
+          {mode === "handover" && (
+            <div className="space-y-5">
+              {/* Judul & Nomor Surat di Tengah */}
+              <div className="text-center space-y-1 pt-1">
+                <h1 className="font-bold text-[15px] text-slate-900 uppercase tracking-wide underline underline-offset-4">
+                  SURAT TANDA TERIMA &amp; SERAH TERIMA DOKUMEN TAGIHAN
+                </h1>
+                <div className="text-xs text-slate-700 tabular">Nomor: {nomorTti}</div>
               </div>
-              <div>
-                <div className="font-bold text-xs text-slate-900 underline underline-offset-4">
-                  {config.signers.vendorName}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">{companyName}</div>
-              </div>
-            </div>
 
-            <div className="text-center space-y-12">
-              <div>
-                <div className="text-xs text-slate-500">Diperiksa &amp; Disetujui oleh,</div>
-                <div className="font-semibold text-xs text-slate-900 mt-0.5">{config.signers.mitraTitle}</div>
+              {/* Metadata Surat Resmi Rata Kiri (Titik Dua Sejajar — Tidak Dipecah Kiri-Kanan) */}
+              <div className="text-xs">
+                <table className="w-full border-collapse">
+                  <tbody>
+                    <FormalMetaRow
+                      label="Kepada Yth."
+                      value={
+                        <>
+                          Bagian Keuangan / Accounts Payable (AP) — <strong>{location.nama}</strong>
+                        </>
+                      }
+                    />
+                    <FormalMetaRow label="Alamat Mitra" value={location.alamat || "-"} />
+                    {config.contractNumber?.trim() && (
+                      <FormalMetaRow
+                        label="No. Kontrak / PKS / PO"
+                        value={<span className="tabular font-medium">{config.contractNumber.trim()}</span>}
+                      />
+                    )}
+                    <FormalMetaRow
+                      label="Nomor Invoice"
+                      value={<strong className="tabular">{nomorInv}</strong>}
+                    />
+                    <FormalMetaRow
+                      label="Nomor Berita Acara UCC"
+                      value={<span className="tabular font-medium">{nomorUcc}</span>}
+                    />
+                    <FormalMetaRow
+                      label="Periode Penagihan"
+                      value={
+                        <>
+                          <strong>{fmtMonthId(calc.periode)}</strong> ({config.cutoffLabel})
+                        </>
+                      }
+                    />
+                    {showPrice && (
+                      <FormalMetaRow
+                        label="Nilai Tagihan"
+                        value={
+                          <div>
+                            <strong className="tabular text-[13px]">{fmtRp(calc.grandTotal)}</strong>
+                            {calc.pph23Enabled && calc.pph23Nominal > 0 && (
+                              <span className="text-slate-600 tabular">
+                                {" "}
+                                (Net setelah PPh 23 {calc.pph23Percent}%: {fmtRp(calc.netPayableAfterPph23)})
+                              </span>
+                            )}
+                            <div className="text-[11px] italic text-slate-600 mt-0.5">
+                              Terbilang: {terbilang(calc.grandTotal)}
+                            </div>
+                          </div>
+                        }
+                      />
+                    )}
+                    <FormalMetaRow
+                      label="Termin Pembayaran (TOP)"
+                      value={
+                        config.topDays && config.topDays > 0
+                          ? `${config.topDays} hari kalender sejak berkas diterima lengkap`
+                          : "Sesuai Perjanjian Kerja Sama (PKS)"
+                      }
+                    />
+                  </tbody>
+                </table>
               </div>
-              <div>
-                <div className="font-bold text-xs text-slate-900 underline underline-offset-4">
-                  {record?.approvedBy || config.signers.mitraName}
+
+              <p className="text-xs text-slate-700 leading-relaxed">
+                Dengan hormat, bersama surat ini <strong>{companyName}</strong> menyerahkan kelengkapan berkas
+                penagihan jasa tenaga kerja periode <strong>{fmtMonthId(calc.periode)}</strong> untuk penempatan{" "}
+                <strong>{location.nama}</strong> dengan rincian dokumen sebagai berikut:
+              </p>
+
+              {/* Tabel Checklist Kelengkapan Berkas */}
+              <div className="space-y-2">
+                <div className="font-semibold text-xs uppercase tracking-wide text-slate-900">
+                  Daftar Kelengkapan Berkas yang Diserahkan
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">{location.nama}</div>
+                <table className="w-full border-collapse text-xs border border-slate-300">
+                  <thead>
+                    <tr className="bg-slate-100 border-b border-slate-300 text-slate-800">
+                      <th className="py-2 px-2.5 text-left font-semibold border-r border-slate-200 w-9">No</th>
+                      <th className="py-2 px-2.5 text-left font-semibold border-r border-slate-200">Nama Dokumen</th>
+                      <th className="py-2 px-2.5 text-left font-semibold border-r border-slate-200">
+                        Referensi / Keterangan
+                      </th>
+                      <th className="py-2 px-2.5 text-center font-semibold border-r border-slate-200 w-24">
+                        Rangkap
+                      </th>
+                      <th className="py-2 px-2.5 text-center font-semibold w-16">Cek</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {handoverChecklist.map((item, idx) => (
+                      <tr key={item.doc}>
+                        <td className="py-2 px-2.5 tabular text-slate-600 border-r border-slate-200">{idx + 1}</td>
+                        <td className="py-2 px-2.5 font-medium text-slate-900 border-r border-slate-200">
+                          {item.doc}
+                        </td>
+                        <td className="py-2 px-2.5 tabular text-slate-700 border-r border-slate-200">{item.ref}</td>
+                        <td className="py-2 px-2.5 text-center text-slate-700 border-r border-slate-200">
+                          {item.copies}
+                        </td>
+                        <td className="py-2 px-2.5 text-center font-semibold text-slate-800">[ &nbsp; ]</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="p-3 rounded border border-slate-300 bg-slate-50/70 text-[11px] text-slate-700 leading-relaxed">
+                <strong>Catatan Jatuh Tempo (TOP):</strong> Tanggal penerimaan, tanda tangan, serta stempel resmi
+                bagian Keuangan / AP Mitra pada surat tanda terima ini menjadi bukti sah kelengkapan berkas dan dasar
+                dimulainya perhitungan jatuh tempo pembayaran{" "}
+                {config.topDays && config.topDays > 0
+                  ? `(${config.topDays} hari kalender)`
+                  : "sesuai perjanjian kerja sama"}
+                .
+              </div>
+
+              {/* Tanda Tangan Serah Terima */}
+              <div className="pt-4 space-y-4">
+                <div className="text-right text-xs text-slate-700">{dateCityLine}</div>
+                <div className="grid grid-cols-2 gap-8">
+                  <div className="text-center space-y-14">
+                    <div>
+                      <div className="text-xs text-slate-600">Diserahkan oleh (Vendor),</div>
+                      <div className="font-semibold text-xs text-slate-900 mt-0.5">Finance / Admin Penagihan</div>
+                    </div>
+                    <div>
+                      <div className="font-bold text-xs text-slate-900 underline underline-offset-4">
+                        {record?.invoiceIssuedBy || config.signers.vendorName}
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">{companyName}</div>
+                    </div>
+                  </div>
+
+                  <div className="text-center space-y-14">
+                    <div>
+                      <div className="text-xs text-slate-600">Diterima Lengkap oleh (Mitra),</div>
+                      <div className="font-semibold text-xs text-slate-900 mt-0.5">
+                        Keuangan / AP — {location.nama}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Tanggal Terima: _____ / _____ / 20____
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-bold text-xs text-slate-900 underline underline-offset-4">
+                        (&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;)
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">
+                        Nama Jelas, Jabatan &amp; Stempel Perusahaan
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Document Footer */}
-          <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500 pt-3 border-t border-slate-200 tabular">
+          <div className="flex flex-wrap justify-between gap-2 text-[10px] text-slate-500 pt-3 border-t border-slate-200 tabular">
             <span>
-              Dokumen: {mode === "ucc" ? nomorUcc : nomorInv} &middot; Dicetak: {TODAY_DATE} WIB
+              Dokumen: {mode === "ucc" ? nomorUcc : mode === "invoice" ? nomorInv : nomorTti} &middot; Dicetak:{" "}
+              {fmtDateId(TODAY_DATE)}
             </span>
             <span>{companyName}</span>
           </div>

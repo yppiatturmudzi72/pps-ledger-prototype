@@ -3,24 +3,68 @@
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckSquare, Download, Lock, Printer, RefreshCw, Search, Square, Unlock, Users } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckSquare,
+  Copy,
+  Download,
+  Lock,
+  Printer,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Square,
+  Unlock,
+  Users,
+} from "lucide-react";
 import { useApp } from "@/lib/store";
-import { CURRENT_PERIOD, downloadCsv, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
+import { CURRENT_PERIOD, downloadCsv, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
+import {
+  getPreviousMonthStr,
+  getStructureBpjsInfo,
+  isBpjsDeductionName,
+  resolveActivePayrollPeriod,
+} from "@/lib/payrollConfig";
 import { NumericInput } from "./NumericInput";
+import {
+  PayrollPeriodsPanel,
+  SalaryComponentsPanel,
+  SalaryStructuresPanel,
+} from "./PayrollConfigPanels";
 
 const STANDARD_POT_ORDER = ["Admin Bank", "BPU / BPJS", "Seragam", "Claim", "Kasbon Koperasi"] as const;
 const PRESET_JENIS = ["Admin Bank", "BPU / BPJS", "Seragam", "Claim"] as const;
+type PayrollSubTab = "rekap" | "potongan" | "periode" | "komponen" | "struktur";
 
 export function PayrollView({ initialTab }: { initialTab?: string }) {
-  const { data, togglePayrollLock, applySelectedDeductions, setSlipEmpId, showToast } = useApp();
+  const {
+    data,
+    togglePayrollLock,
+    applySelectedDeductions,
+    copyRoutineDeductionsFromPrevMonth,
+    cleanupDuplicateBpjsDeductions,
+    setSlipEmpId,
+    showToast,
+  } = useApp();
   const session = data.session!;
-  const locked = data.settings.payrollLocked;
+  const periods = data.payrollPeriods || [];
+  const activePeriod = resolveActivePayrollPeriod(data);
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string>(() => activePeriod?.id || "");
+  const currentPeriodObj =
+    periods.find((p) => p.id === selectedPeriodId) || activePeriod || null;
+  const locked =
+    currentPeriodObj
+      ? currentPeriodObj.status === "Terkunci" || currentPeriodObj.status === "Dibayar"
+      : data.settings.payrollLocked;
 
-  const [subTab, setSubTab] = useState<"rekap" | "potongan">(initialTab === "potongan" ? "potongan" : "rekap");
+  const parseInitialTab = (t?: string): PayrollSubTab =>
+    t === "potongan" || t === "periode" || t === "komponen" || t === "struktur" ? t : "rekap";
+
+  const [subTab, setSubTab] = useState<PayrollSubTab>(() => parseInitialTab(initialTab));
   const [locFilter, setLocFilter] = useState("");
 
   // Filter tab Potongan Gaji: bulanan, lokasi, dan perorangan
-  const [potMonth, setPotMonth] = useState<string>(CURRENT_PERIOD);
+  const [potMonth, setPotMonth] = useState<string>(currentPeriodObj?.periodeBulan || CURRENT_PERIOD);
   const [potLocFilter, setPotLocFilter] = useState<string>("");
   const [potEmpFilter, setPotEmpFilter] = useState<string>("");
 
@@ -29,13 +73,28 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   const [pickLoc, setPickLoc] = useState("");
   const [selectedEmpIds, setSelectedEmpIds] = useState<string[]>([]);
   const [formJenis, setFormJenis] = useState<string>("Admin Bank");
+  const [formValueMode, setFormValueMode] = useState<"nominal" | "percent">("nominal");
   const [formNominal, setFormNominal] = useState<string>("");
   const [formKeterangan, setFormKeterangan] = useState<string>("");
   const [formErr, setFormErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialTab === "rekap" || initialTab === "potongan") setSubTab(initialTab);
+    if (
+      initialTab === "rekap" ||
+      initialTab === "potongan" ||
+      initialTab === "periode" ||
+      initialTab === "komponen" ||
+      initialTab === "struktur"
+    ) {
+      setSubTab(initialTab);
+    }
   }, [initialTab]);
+
+  useEffect(() => {
+    if (activePeriod?.id && !periods.some((p) => p.id === selectedPeriodId)) {
+      setSelectedPeriodId(activePeriod.id);
+    }
+  }, [activePeriod?.id, periods, selectedPeriodId]);
 
   // Sinkronkan pilihan ceklis bila filter perorangan dipilih agar langsung praktis untuk koreksi 1 orang
   useEffect(() => {
@@ -47,18 +106,26 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   const activeEmployees = useMemo(() => data.employees.filter((e) => e.status !== "Resign"), [data.employees]);
 
   // --- Data Rekap Payroll ---
-  const emps = activeEmployees.filter((e) => !locFilter || e.lokasiId === locFilter);
+  const effectiveLocFilter = currentPeriodObj?.lokasiId || locFilter;
+  const emps = activeEmployees.filter((e) => !effectiveLocFilter || e.lokasiId === effectiveLocFilter);
   let totKotor = 0;
   let totLembur = 0;
+  let totTunjangan = 0;
   let totPotNon = 0;
   let totDenda = 0;
   let totKasbon = 0;
   let totBersih = 0;
   const rows = emps.map((emp) => {
-    const sum = getPayrollSummary(data, emp.id);
+    const sum = getPayrollSummary(
+      data,
+      emp.id,
+      currentPeriodObj?.periodeBulan || CURRENT_PERIOD,
+      currentPeriodObj?.id
+    );
     totKotor += sum.gajiKotor;
     totLembur += sum.upahLembur;
-    totPotNon += sum.potNonKasbon + sum.dendaTelat;
+    totTunjangan += sum.tunjanganTotal;
+    totPotNon += sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal;
     totDenda += sum.dendaTelat;
     totKasbon += sum.potKasbon;
     totBersih += sum.gajiBersih;
@@ -153,8 +220,44 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
     return m;
   }, [data.deductions, potMonth, formJenis]);
 
+  // Peta proteksi anti-dobel BPJS per karyawan (berdasarkan Struktur Gaji aktif masing-masing)
+  const structureBpjsMap = useMemo(() => {
+    const m = new Map<string, { hasBpjs: boolean; structureName: string; labels: string[] }>();
+    activeEmployees.forEach((emp) => {
+      m.set(emp.id, getStructureBpjsInfo(data, emp));
+    });
+    return m;
+  }, [activeEmployees, data]);
+
+  const isFormBpjs = isBpjsDeductionName(formJenis);
+
+  // Deteksi bila ada potongan BPJS manual lama yang menabrak BPJS otomatis Struktur Gaji pada bulan terpilih
+  const duplicateBpjsCount = useMemo(() => {
+    return data.deductions.filter((d) => {
+      if (d.periode !== potMonth || d.isSystemKasbon || !isBpjsDeductionName(d.jenis)) return false;
+      return Boolean(structureBpjsMap.get(d.karyawanId)?.hasBpjs);
+    }).length;
+  }, [data.deductions, potMonth, structureBpjsMap]);
+
+  // Saat user memilih jenis BPJS, otomatis keluarkan karyawan yang sudah punya BPJS otomatis di Struktur Gaji (kecuali untuk hapus record ganda)
+  useEffect(() => {
+    if (!isFormBpjs) return;
+    setSelectedEmpIds((prev) =>
+      prev.filter((id) => {
+        const hasStruct = structureBpjsMap.get(id)?.hasBpjs;
+        const hasExistingManual = (currentJenisMap.get(id) || 0) > 0;
+        return !hasStruct || hasExistingManual;
+      })
+    );
+  }, [isFormBpjs, structureBpjsMap, currentJenisMap]);
+
+  const selectableCandidates = useMemo(() => {
+    if (!isFormBpjs) return pickCandidates;
+    return pickCandidates.filter((e) => !structureBpjsMap.get(e.id)?.hasBpjs);
+  }, [isFormBpjs, pickCandidates, structureBpjsMap]);
+
   const allCandidatesSelected =
-    pickCandidates.length > 0 && pickCandidates.every((e) => selectedEmpIds.includes(e.id));
+    selectableCandidates.length > 0 && selectableCandidates.every((e) => selectedEmpIds.includes(e.id));
 
   const toggleOneEmp = (empId: string) => {
     setSelectedEmpIds((prev) =>
@@ -163,7 +266,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   };
 
   const selectAllCandidates = () => {
-    const ids = pickCandidates.map((e) => e.id);
+    const ids = selectableCandidates.map((e) => e.id);
     setSelectedEmpIds((prev) => Array.from(new Set([...prev, ...ids])));
   };
 
@@ -180,7 +283,8 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
       potMonth,
       formJenis,
       nom,
-      formKeterangan || `Potongan ${fmtMonthId(potMonth)}`
+      formKeterangan || `Potongan ${fmtMonthId(potMonth)}`,
+      formValueMode
     );
     if (!res.ok) {
       setFormErr(res.error || "Gagal menyimpan potongan.");
@@ -190,58 +294,115 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
     setFormKeterangan("");
   };
 
+  const handleCopyPrevMonth = () => {
+    setFormErr(null);
+    const res = copyRoutineDeductionsFromPrevMonth(potMonth, potLocFilter || undefined);
+    if (!res.ok && res.error) {
+      showToast(res.error);
+    }
+  };
+
   const pg = usePaged(rows);
 
   return (
     <div className="space-y-4">
-      <div className="border-b border-slate-200 flex items-center gap-1 text-sm">
-        <button
-          onClick={() => setSubTab("rekap")}
-          className={`px-4 py-3 font-medium border-b-2 cursor-pointer transition ${
-            subTab === "rekap" ? "border-brand text-brand font-semibold" : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          Rekap Payroll &amp; Slip PDF
-        </button>
-        <button
-          onClick={() => setSubTab("potongan")}
-          className={`px-4 py-3 font-medium border-b-2 cursor-pointer transition ${
-            subTab === "potongan" ? "border-brand text-brand font-semibold" : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          Potongan Gaji
-        </button>
+      <div className="border-b border-slate-200 flex items-center gap-1 text-sm overflow-x-auto">
+        {(
+          [
+            { id: "rekap", label: "Rekap & Proses Gaji" },
+            { id: "potongan", label: "Potongan Gaji" },
+            { id: "periode", label: `Periode Penggajian (${periods.length})` },
+            { id: "komponen", label: `Komponen Gaji (${(data.salaryComponents || []).length})` },
+            { id: "struktur", label: `Struktur Gaji (${(data.salaryStructures || []).length})` },
+          ] as { id: PayrollSubTab; label: string }[]
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setSubTab(t.id)}
+            className={`px-3.5 sm:px-4 py-3 font-medium border-b-2 cursor-pointer transition whitespace-nowrap shrink-0 ${
+              subTab === t.id
+                ? "border-brand text-brand font-semibold"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
-      {subTab === "rekap" ? (
+      {subTab === "periode" && (
+        <PayrollPeriodsPanel
+          onSelectForRecap={(pid) => {
+            setSelectedPeriodId(pid);
+            setSubTab("rekap");
+          }}
+        />
+      )}
+
+      {subTab === "komponen" && <SalaryComponentsPanel />}
+
+      {subTab === "struktur" && <SalaryStructuresPanel />}
+
+      {subTab === "rekap" && (
         <div className="space-y-3.5">
-          <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-[13px]">
-            <div className="flex items-center gap-2">
-              <Select value={locFilter} onChange={(e) => setLocFilter(e.target.value)} className="flex-1 lg:flex-none lg:w-60 px-3 py-2 rounded-md border border-slate-300 bg-white">
-                <option value="">Semua Lokasi ({rows.length} org)</option>
+          <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 text-[13px]">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
+              {periods.length > 0 && (
+                <Select
+                  value={currentPeriodObj?.id || ""}
+                  onChange={(e) => {
+                    setSelectedPeriodId(e.target.value);
+                    const picked = periods.find((p) => p.id === e.target.value);
+                    if (picked) setPotMonth(picked.periodeBulan);
+                  }}
+                  className="sm:w-64 px-3 py-2 rounded-md border border-slate-300 bg-white font-medium text-slate-900"
+                >
+                  {periods.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nama} ({p.status})
+                    </option>
+                  ))}
+                </Select>
+              )}
+              <Select
+                disabled={Boolean(currentPeriodObj?.lokasiId)}
+                value={effectiveLocFilter}
+                onChange={(e) => setLocFilter(e.target.value)}
+                className="sm:w-56 px-3 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50"
+              >
+                <option value="">Semua Perusahaan ({rows.length} org)</option>
                 {data.locations.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
               </Select>
+              {currentPeriodObj && (
+                <span className="text-xs text-slate-500 tabular whitespace-nowrap">
+                  Cut-off: {fmtDateId(currentPeriodObj.startDate)} – {fmtDateId(currentPeriodObj.endDate)}
+                </span>
+              )}
             </div>
-            <div className="grid grid-cols-2 lg:flex items-center gap-2">
+            <div className="grid grid-cols-2 lg:flex items-center gap-2 shrink-0">
               <button
                 onClick={() => {
                   const sorted = [...rows].sort((a, b) => a.emp.bank.localeCompare(b.emp.bank));
                   downloadCsv(
-                    `payroll_siap_transfer_${CURRENT_PERIOD}.csv`,
-                    ["Bank", "No Rekening", "Nama", "NIK", "Lokasi", "Hadir", "Jam", "Jam Lembur", "Upah Pokok", "Upah Lembur", "Gaji Kotor", "Denda Telat", "Pot. Lain", "Kasbon", "Gaji Bersih"],
+                    `payroll_siap_transfer_${currentPeriodObj?.kode || CURRENT_PERIOD}.csv`,
+                    ["Bank", "No Rekening", "Nama", "NIK", "Lokasi", "Struktur Gaji", "Hadir", "Jam", "Jam Lembur", "Upah Pokok", "Upah Lembur", "Tunjangan Struktur", "Gaji Kotor", "Denda Telat", "Pot. Struktur", "Pot. Lain", "Kasbon", "Gaji Bersih"],
                     sorted.map(({ emp, sum }) => [
                       emp.bank,
                       emp.noRek,
                       emp.nama,
                       emp.nik,
                       data.locations.find((l) => l.id === emp.lokasiId)?.nama || "",
+                      sum.structureName || "",
                       sum.hadir,
                       sum.totalJam,
                       sum.totalJamLembur,
                       sum.upahPokok,
                       sum.upahLembur,
+                      sum.tunjanganTotal,
                       sum.gajiKotor,
                       sum.dendaTelat,
+                      sum.potonganStrukturTotal,
                       sum.potNonKasbon,
                       sum.potKasbon,
                       sum.gajiBersih,
@@ -284,12 +445,13 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               </div>
               <div className="text-right text-xs text-slate-300 tabular shrink-0 space-y-0.5">
                 <div>Kotor {fmtRp(totKotor)}</div>
+                {totTunjangan > 0 && <div className="text-emerald-300">Tunjangan +{fmtRp(totTunjangan)}</div>}
                 {totLembur > 0 && <div className="text-emerald-300">Lembur +{fmtRp(totLembur)}</div>}
                 <div>Potongan -{fmtRp(totPotNon + totKasbon)}</div>
               </div>
             </div>
             {pg.rows.map(({ emp, sum }) => {
-              const potNonDanDenda = sum.potNonKasbon + sum.dendaTelat;
+              const potNonDanDenda = sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal;
               return (
                 <div key={emp.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
@@ -309,6 +471,9 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                     <div>
                       <div className="text-xs text-slate-500">Kotor</div>
                       <div className="text-slate-800">{fmtRp(sum.gajiKotor)}</div>
+                      {sum.tunjanganTotal > 0 && (
+                        <div className="text-[11px] text-emerald-700">+{fmtRp(sum.tunjanganTotal)} tunj.</div>
+                      )}
                       {sum.upahLembur > 0 && (
                         <div className="text-[11px] text-emerald-700">+{fmtRp(sum.upahLembur)} lembur</div>
                       )}
@@ -316,6 +481,9 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                     <div>
                       <div className="text-xs text-slate-500">Potongan</div>
                       <div className="text-slate-700">-{fmtRp(potNonDanDenda)}</div>
+                      {sum.potonganStrukturTotal > 0 && (
+                        <div className="text-[11px] text-slate-500">Struktur -{fmtRp(sum.potonganStrukturTotal)}</div>
+                      )}
                       {sum.dendaTelat > 0 && (
                         <div className="text-[11px] text-amber-800">Denda -{fmtRp(sum.dendaTelat)}</div>
                       )}
@@ -355,7 +523,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {pg.rows.map(({ emp, sum }) => {
-                  const potNonDanDenda = sum.potNonKasbon + sum.dendaTelat;
+                  const potNonDanDenda = sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal;
                   return (
                     <tr key={emp.id} className="hover:bg-slate-50">
                       <td className="py-3 px-2.5 2xl:px-3.5">
@@ -371,12 +539,18 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                       </td>
                       <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap text-slate-800">
                         <div>{fmtRp(sum.gajiKotor)}</div>
+                        {sum.tunjanganTotal > 0 && (
+                          <div className="text-[11px] text-emerald-700">+{fmtRp(sum.tunjanganTotal)} tunj.</div>
+                        )}
                         {sum.upahLembur > 0 && (
-                          <div className="text-[11px] text-emerald-700">+{fmtRp(sum.upahLembur)}</div>
+                          <div className="text-[11px] text-emerald-700">+{fmtRp(sum.upahLembur)} lembur</div>
                         )}
                       </td>
                       <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap text-slate-500">
                         <div>- {fmtRp(potNonDanDenda)}</div>
+                        {sum.potonganStrukturTotal > 0 && (
+                          <div className="text-[11px] text-slate-500">BPJS/Str -{fmtRp(sum.potonganStrukturTotal)}</div>
+                        )}
                         {sum.dendaTelat > 0 && (
                           <div className="text-[11px] text-amber-800">Telat -{fmtRp(sum.dendaTelat)}</div>
                         )}
@@ -397,6 +571,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                   <td colSpan={3} className="py-3 px-2.5 2xl:px-3.5">TOTAL ({rows.length} Karyawan)</td>
                   <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap">
                     <div>{fmtRp(totKotor)}</div>
+                    {totTunjangan > 0 && <div className="text-[11px] font-medium text-emerald-700">+{fmtRp(totTunjangan)} tunjangan</div>}
                     {totLembur > 0 && <div className="text-[11px] font-medium text-emerald-700">+{fmtRp(totLembur)} lembur</div>}
                   </td>
                   <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap">
@@ -412,11 +587,33 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
           </div>
           <Pager p={pg.pager} />
         </div>
-      ) : (
+      )}
+
+      {subTab === "potongan" && (
         <div className="space-y-4">
           {locked && (
             <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center gap-2">
               <Lock className="w-4 h-4 shrink-0" /> Periode terkunci. Perubahan potongan dinonaktifkan.
+            </div>
+          )}
+
+          {duplicateBpjsCount > 0 && (
+            <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-[13px] text-amber-900 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  Terdeteksi <strong>{duplicateBpjsCount} potongan BPJS manual</strong> pada karyawan yang sudah mengikuti BPJS otomatis di Struktur Gaji.
+                </span>
+              </div>
+              {!locked && (
+                <button
+                  type="button"
+                  onClick={() => cleanupDuplicateBpjsDeductions(potMonth)}
+                  className="px-3 py-1.5 rounded-md bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 cursor-pointer whitespace-nowrap"
+                >
+                  Bersihkan {duplicateBpjsCount} BPJS Ganda
+                </button>
+              )}
             </div>
           )}
 
@@ -430,10 +627,19 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 <p className="text-xs text-slate-500 mt-0.5">
                   {selectedFilterEmp
                     ? `Menampilkan rincian perorangan: ${selectedFilterEmp.nama} (${data.locations.find((l) => l.id === selectedFilterEmp.lokasiId)?.nama || "-"})`
-                    : `Menampilkan seluruh karyawan (${potEmployeesPool.length} orang) dari Admin Bank hingga Kasbon Koperasi`}
+                    : `Pusat potongan operasional (${potEmployeesPool.length} org): Admin Bank, BPJS non-struktur, Seragam, Claim, & Kasbon Koperasi`}
                 </p>
               </div>
-              <div className="flex items-center gap-2.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={handleCopyPrevMonth}
+                  title={`Salin Admin Bank & BPJS rutin dari ${fmtMonthId(getPreviousMonthStr(potMonth))}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-brand hover:text-brand disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  <Copy className="w-3.5 h-3.5" /> Salin Rutin {fmtMonthId(getPreviousMonthStr(potMonth))}
+                </button>
                 {(potMonth !== CURRENT_PERIOD || potLocFilter || potEmpFilter) && (
                   <button
                     type="button"
@@ -567,7 +773,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                   <div className="flex items-center gap-1.5 text-xs">
                     <button
                       type="button"
-                      disabled={locked || pickCandidates.length === 0}
+                      disabled={locked || selectableCandidates.length === 0}
                       onClick={allCandidatesSelected ? clearSelected : selectAllCandidates}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-700 font-medium hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                     >
@@ -577,7 +783,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                         </>
                       ) : (
                         <>
-                          <CheckSquare className="w-3.5 h-3.5 text-brand" /> Ceklis Semua ({pickCandidates.length})
+                          <CheckSquare className="w-3.5 h-3.5 text-brand" /> Ceklis Semua ({selectableCandidates.length})
                         </>
                       )}
                     </button>
@@ -621,6 +827,15 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                   </Select>
                 </div>
 
+                {isFormBpjs && pickCandidates.some((e) => structureBpjsMap.get(e.id)?.hasBpjs) && (
+                  <div className="px-3 py-2 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+                    <span>
+                      Proteksi anti-dobel aktif: karyawan yang sudah ikut <strong>BPJS Struktur Gaji</strong> otomatis dikunci agar tidak terpotong 2×.
+                    </span>
+                  </div>
+                )}
+
                 {/* Daftar Ceklis Karyawan */}
                 <div className="border border-slate-200 rounded-md divide-y divide-slate-100 max-h-64 overflow-y-auto overflow-x-hidden bg-white">
                   {pickCandidates.length === 0 ? (
@@ -632,32 +847,53 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                       const checked = selectedEmpIds.includes(emp.id);
                       const locName = data.locations.find((l) => l.id === emp.lokasiId)?.nama || "-";
                       const curVal = currentJenisMap.get(emp.id) || 0;
+                      const bpjsStruct = structureBpjsMap.get(emp.id);
+                      const isBlockedBpjs = isFormBpjs && Boolean(bpjsStruct?.hasBpjs) && curVal === 0;
                       return (
                         <label
                           key={emp.id}
-                          className={`flex items-center justify-between gap-2.5 px-3 py-2.5 cursor-pointer transition ${
-                            checked ? "bg-brand/5" : "hover:bg-slate-50"
+                          title={
+                            bpjsStruct?.hasBpjs
+                              ? `BPJS otomatis dari ${bpjsStruct.structureName}: ${bpjsStruct.labels.join(", ")}`
+                              : undefined
+                          }
+                          className={`flex items-center justify-between gap-2.5 px-3 py-2.5 transition ${
+                            isBlockedBpjs
+                              ? "bg-slate-50/70 opacity-75 cursor-not-allowed"
+                              : checked
+                                ? "bg-brand/5 cursor-pointer"
+                                : "hover:bg-slate-50 cursor-pointer"
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <input
                               type="checkbox"
-                              disabled={locked}
+                              disabled={locked || isBlockedBpjs}
                               checked={checked}
-                              onChange={() => toggleOneEmp(emp.id)}
-                              className="w-4 h-4 rounded border-slate-300 accent-[#0F2D52] shrink-0 cursor-pointer"
+                              onChange={() => !isBlockedBpjs && toggleOneEmp(emp.id)}
+                              className="w-4 h-4 rounded border-slate-300 accent-[#0F2D52] shrink-0 cursor-pointer disabled:cursor-not-allowed"
                             />
                             <div className="min-w-0">
-                              <div className="font-medium text-[13px] text-slate-900 truncate">{emp.nama}</div>
-                              <div className="text-[11px] text-slate-500 truncate">{locName}</div>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-medium text-[13px] text-slate-900 truncate">{emp.nama}</span>
+                                {isFormBpjs && bpjsStruct?.hasBpjs && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold shrink-0">
+                                    BPJS Struktur
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {locName}
+                                {isFormBpjs && bpjsStruct?.hasBpjs ? ` · ${bpjsStruct.labels.join(", ")}` : ""}
+                              </div>
                             </div>
                           </div>
                           <div className="text-right shrink-0">
                             <div className={`text-xs font-semibold tabular ${curVal > 0 ? "text-slate-900" : "text-slate-400"}`}>
-                              {fmtRp(curVal)}
+                              {isBlockedBpjs ? "Otomatis" : fmtRp(curVal)}
                             </div>
                             <div className="text-[10px] text-slate-400 truncate max-w-[90px]">
-                              {formJenis.trim() || "Saat ini"}
+                              {isBlockedBpjs ? "Struktur Gaji" : formJenis.trim() || "Saat ini"}
                             </div>
                           </div>
                         </label>
@@ -667,7 +903,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 </div>
               </div>
 
-              {/* KANAN: DETAIL POTONGAN (JENIS, NOMINAL, KETERANGAN, SIMPAN) */}
+              {/* KANAN: DETAIL POTONGAN (JENIS, MODE RP/%, NOMINAL, KETERANGAN, SIMPAN) */}
               <div className="lg:col-span-6 space-y-3.5">
                 <div className="space-y-1.5">
                   <label className="block text-[13px] font-medium text-slate-700">Jenis Potongan*</label>
@@ -702,19 +938,78 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                   </p>
                 </div>
 
-                <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Nominal Potongan*</label>
-                  <NumericInput
-                    value={formNominal}
-                    onValueChange={setFormNominal}
-                    maxLength={8}
-                    formatThousands
-                    prefix="Rp"
-                    required
-                    disabled={locked}
-                    placeholder="25.000 (isi 0 untuk hapus)"
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
-                  />
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-[13px] font-medium text-slate-700">
+                      {formValueMode === "percent" ? "Tarif Potongan (%)*" : "Nominal Potongan (Rp)*"}
+                    </label>
+                    <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          setFormValueMode("nominal");
+                          setFormNominal("");
+                        }}
+                        className={`px-2.5 py-1 rounded font-medium cursor-pointer transition ${
+                          formValueMode === "nominal"
+                            ? "bg-white text-brand shadow-xs font-semibold"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Nominal (Rp)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          setFormValueMode("percent");
+                          setFormNominal("");
+                        }}
+                        className={`px-2.5 py-1 rounded font-medium cursor-pointer transition ${
+                          formValueMode === "percent"
+                            ? "bg-white text-brand shadow-xs font-semibold"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Persen (%)
+                      </button>
+                    </div>
+                  </div>
+                  {formValueMode === "nominal" ? (
+                    <NumericInput
+                      value={formNominal}
+                      onValueChange={setFormNominal}
+                      maxLength={8}
+                      formatThousands
+                      prefix="Rp"
+                      required
+                      disabled={locked}
+                      placeholder="16.800 (isi 0 untuk hapus)"
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                    />
+                  ) : (
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.1"
+                        required
+                        disabled={locked}
+                        value={formNominal}
+                        onChange={(e) => setFormNominal(e.target.value)}
+                        placeholder="Contoh: 2 (untuk 2% dari Upah Pokok)"
+                        className="w-full px-3 pr-9 py-2 rounded-md border border-slate-300 bg-white tabular"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500">%</span>
+                    </div>
+                  )}
+                  {formValueMode === "percent" && (
+                    <p className="text-[11px] text-slate-500">
+                      Otomatis menghitung persentase dari <strong>Upah Pokok</strong> masing-masing karyawan di periode {fmtMonthId(potMonth)}. Isi <strong>0</strong> untuk menghapus.
+                    </p>
+                  )}
                 </div>
 
                 <div>

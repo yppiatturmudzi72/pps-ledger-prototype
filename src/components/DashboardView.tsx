@@ -1,16 +1,50 @@
 "use client";
 
-import React, { useState } from "react";
-import { Users, Receipt, Wallet, Calendar, ChevronRight } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import {
+  Users,
+  Receipt,
+  Wallet,
+  Calendar,
+  ChevronRight,
+  Clock,
+  FileCheck2,
+  AlertCircle,
+  CheckCircle2,
+  Lock,
+  Unlock,
+  Building2,
+} from "lucide-react";
 import { useApp } from "@/lib/store";
 import CountUp from "./CountUp";
-import { TODAY_DATE, fmtDateId, fmtRp, getKoperasiSchedule, getPayrollSummary } from "@/lib/seed";
+import {
+  CURRENT_PERIOD,
+  TODAY_DATE,
+  fmtDateId,
+  fmtRp,
+  getKoperasiSchedule,
+  getPayrollSummary,
+} from "@/lib/seed";
+import { calculateLocationUcc } from "@/lib/ucc";
+import { resolveEmployeeShiftForDate } from "@/lib/workRules";
 import { StatusBadge } from "./ui";
 
 export function DashboardView() {
-  const { data, navigateTo, processLoan, disburseLoan, rejectLoan, approveCorrection, rejectCorrection } = useApp();
+  const {
+    data,
+    navigateTo,
+    processLoan,
+    disburseLoan,
+    rejectLoan,
+    approveCorrection,
+    rejectCorrection,
+    approveLeaveRequest,
+  } = useApp();
   const session = data.session!;
   const isKorlap = session.role === "korlap";
+  const isFinance = session.role === "finance";
+  const businessMode = data.settings.businessMode || "hybrid";
+  const outsourcingEnabled = businessMode !== "direct";
 
   const [dashLokasi, setDashLokasi] = useState<string>(isKorlap ? session.lokasiId || "loc-1" : "");
   const [dashRange, setDashRange] = useState<"7d" | "16d">("16d");
@@ -54,6 +88,9 @@ export function DashboardView() {
   const pendingLoanTotal = [...loansMenunggu, ...loansDiproses].reduce((s, l) => s + l.nominal, 0);
 
   const pendingCor = data.corrections.filter((c) => c.status === "Menunggu" && empIdSet.has(c.karyawanId));
+  const pendingLeaves = (data.leaveRequests || []).filter(
+    (r) => (r.status === "Menunggu" || r.status === "Diproses") && empIdSet.has(r.karyawanId)
+  );
   const sched = getKoperasiSchedule(data.settings);
 
   const startDay = dashRange === "7d" ? 10 : 1;
@@ -64,7 +101,7 @@ export function DashboardView() {
     dailySeries.push({
       day,
       dStr,
-      hadir: dayAtt.filter((a) => a.durasiJam > 0).length,
+      hadir: dayAtt.filter((a) => a.durasiJam > 0 || a.status === "Masuk").length,
       libur: dayAtt.filter((a) => a.status === "Libur").length,
       tidakHadir: dayAtt.filter((a) => ["Izin", "Sakit", "Alpa"].includes(a.status)).length,
       upah: dayAtt.reduce((s, a) => s + a.nominalUpah, 0),
@@ -77,7 +114,7 @@ export function DashboardView() {
   const hadirPct = aktif > 0 ? Math.round((todayInfo.hadir / aktif) * 100) : 0;
   const potRatio = totalGajiKotor > 0 ? Math.round(((totalPotNon + totalKasbonCair) / totalGajiKotor) * 100) : 0;
 
-  // SVG Bar Chart geometry
+  // SVG Bar Chart geometry (Admin Perusahaan)
   const isUpah = dashMetric === "upah";
   const maxVal = Math.max(1, ...dailySeries.map((d) => (isUpah ? d.upah : d.hadir)));
   const svgW = 600;
@@ -91,7 +128,7 @@ export function DashboardView() {
   const stepW = plotW / dailySeries.length;
   const barW = Math.min(26, Math.max(12, stepW * 0.62));
 
-  // Donut composition
+  // Donut composition (Admin Perusahaan)
   const donutTotal = Math.max(1, totalGajiKotor);
   const segs = [
     { label: "Gaji Bersih", val: totalGajiBersih, color: "#0F2D52" },
@@ -106,7 +143,9 @@ export function DashboardView() {
   const locRows = scopedLocs
     .map((loc) => {
       const lEmps = data.employees.filter((e) => e.lokasiId === loc.id && e.status === "Aktif");
-      const lToday = data.attendance.filter((a) => a.tanggal === TODAY_DATE && a.lokasiId === loc.id && a.durasiJam > 0).length;
+      const lToday = data.attendance.filter(
+        (a) => a.tanggal === TODAY_DATE && a.lokasiId === loc.id && (a.durasiJam > 0 || a.status === "Masuk")
+      ).length;
       let gross = 0;
       let kasbon = 0;
       let potNon = 0;
@@ -118,7 +157,10 @@ export function DashboardView() {
         potNon += s.potNonKasbon;
         net += s.gajiBersih;
       });
-      return { loc, activeCount: lEmps.length, todayHadir: lToday, gross, kasbon, potNon, net };
+      const uccRec = (data.uccRecords || []).find(
+        (u) => u.lokasiId === loc.id && u.periode === CURRENT_PERIOD
+      );
+      return { loc, activeCount: lEmps.length, todayHadir: lToday, gross, kasbon, potNon, net, uccRec };
     })
     .sort((a, b) => b.gross - a.gross);
   const maxLocGross = Math.max(1, ...locRows.map((r) => r.gross));
@@ -130,6 +172,956 @@ export function DashboardView() {
 
   const disburseLoanObj = disburseTargetId ? data.loans.find((l) => l.id === disburseTargetId) : null;
   const disburseEmp = disburseLoanObj ? data.employees.find((e) => e.id === disburseLoanObj.karyawanId) : null;
+
+  // Data operasional hari ini khusus Korlap
+  const korlapLoc = scopedLocs[0];
+  const korlapTodayRows = isKorlap
+    ? emps
+        .filter((e) => e.status === "Aktif")
+        .map((e) => {
+          const rec = data.attendance.find((a) => a.karyawanId === e.id && a.tanggal === TODAY_DATE);
+          const shiftInfo = resolveEmployeeShiftForDate(data, e, TODAY_DATE);
+          return { emp: e, rec, shiftInfo };
+        })
+    : [];
+  const korlapBelumAbsen = korlapTodayRows.filter((r) => !r.rec && !r.shiftInfo.isOff).length;
+  const korlapTerlambat = korlapTodayRows.filter((r) => (r.rec?.lateMinutes || 0) > 0).length;
+  const korlapUcc = korlapLoc
+    ? (data.uccRecords || []).find((u) => u.lokasiId === korlapLoc.id && u.periode === CURRENT_PERIOD)
+    : undefined;
+
+  // Progress dengan Mitra — hanya aktif jika mode mendukung mitra & ada lokasi mitra aktif dalam cakupan
+  const scopedMitraLocs = useMemo(() => {
+    if (!outsourcingEnabled) return [];
+    return scopedLocs.filter(
+      (l) => l.active && (businessMode === "outsourcing" || (l.unitType || "mitra") === "mitra")
+    );
+  }, [outsourcingEnabled, scopedLocs, businessMode]);
+
+  const visibleMitraLocs = useMemo(() => {
+    if (!activeLocId) return scopedMitraLocs;
+    return scopedMitraLocs.filter((l) => l.id === activeLocId);
+  }, [activeLocId, scopedMitraLocs]);
+
+  const hasMitra = visibleMitraLocs.length > 0;
+  const hasAnyMitraInScope = scopedMitraLocs.length > 0;
+
+  const mitraProgressRows = useMemo(() => {
+    if (!hasMitra) return [];
+    return visibleMitraLocs
+      .map((loc) => {
+        const uccRec = (data.uccRecords || []).find(
+          (u) => u.lokasiId === loc.id && u.periode === CURRENT_PERIOD
+        );
+        const picAcc = (data.mitraAccounts || []).find((m) => m.lokasiId === loc.id && m.active);
+        const picName = picAcc?.namaPic || loc.uccConfig?.signers?.mitraName || "PIC belum diatur";
+        const lEmps = data.employees.filter((e) => e.lokasiId === loc.id && e.status === "Aktif");
+        const todayHadir = data.attendance.filter(
+          (a) => a.tanggal === TODAY_DATE && a.lokasiId === loc.id && (a.durasiJam > 0 || a.status === "Masuk")
+        ).length;
+        const openDisputes = (uccRec?.disputes || []).filter((d) => !d.resolved).length;
+        const calc = uccRec?.snapshot || calculateLocationUcc(data, loc, CURRENT_PERIOD);
+
+        let step = 1;
+        let stageLabel = "Draft Vendor";
+        let stageNote = "Rekap belum dikirim ke mitra";
+        let tone: "slate" | "amber" | "red" | "teal" | "emerald" = "slate";
+        let priority = 5;
+
+        if (uccRec?.invoiceNumber) {
+          step = 4;
+          stageLabel = "Invoice Terbit";
+          stageNote = uccRec.invoiceNumber;
+          tone = "emerald";
+          priority = 4;
+        } else if (uccRec?.status === "Disetujui") {
+          step = 3;
+          stageLabel = "ACC Mitra · Siap Invoice";
+          stageNote = uccRec.approvedBy ? `Disetujui ${uccRec.approvedBy}` : "Menunggu penerbitan invoice";
+          tone = "teal";
+          priority = 2;
+        } else if (uccRec?.status === "Perlu Revisi" || openDisputes > 0) {
+          step = 2;
+          stageLabel = "Perlu Revisi";
+          stageNote = `${Math.max(1, openDisputes)} catatan sanggahan mitra`;
+          tone = "red";
+          priority = 1;
+        } else if (uccRec?.status === "Menunggu Mitra") {
+          step = 2;
+          stageLabel = "Menunggu ACC Mitra";
+          stageNote = uccRec.submittedAt ? `Dikirim ${uccRec.submittedAt}` : "Menunggu verifikasi PIC";
+          tone = "amber";
+          priority = 3;
+        }
+
+        return {
+          loc,
+          uccRec,
+          picName,
+          activeCount: lEmps.length,
+          todayHadir,
+          openDisputes,
+          hariEfektif: calc.totalHariEfektif,
+          billingTotal: calc.grandTotal,
+          step,
+          stageLabel,
+          stageNote,
+          tone,
+          priority,
+        };
+      })
+      .sort((a, b) => a.priority - b.priority || b.billingTotal - a.billingTotal);
+  }, [hasMitra, visibleMitraLocs, data]);
+
+  const mitraStats = useMemo(() => {
+    const total = mitraProgressRows.length;
+    const invoiced = mitraProgressRows.filter((r) => r.step === 4).length;
+    const readyInvoice = mitraProgressRows.filter((r) => r.step === 3).length;
+    const waitingMitra = mitraProgressRows.filter((r) => r.step === 2 && r.tone === "amber").length;
+    const revisi = mitraProgressRows.filter((r) => r.tone === "red").length;
+    const draft = mitraProgressRows.filter((r) => r.step === 1).length;
+    const openDisputes = mitraProgressRows.reduce((s, r) => s + r.openDisputes, 0);
+    const totalBilling = mitraProgressRows.reduce((s, r) => s + r.billingTotal, 0);
+    const completedRatio = total > 0 ? Math.round(((invoiced + readyInvoice * 0.75 + (waitingMitra + revisi) * 0.4 + draft * 0.15) / total) * 100) : 0;
+    return { total, invoiced, readyInvoice, waitingMitra, revisi, draft, openDisputes, totalBilling, completedRatio };
+  }, [mitraProgressRows]);
+
+  // Ringkasan UCC khusus Finance (berdasarkan lokasi mitra aktif saja)
+  const mitraLocIdSet = new Set(scopedMitraLocs.map((l) => l.id));
+  const uccReadyForInvoice = (data.uccRecords || []).filter(
+    (u) => mitraLocIdSet.has(u.lokasiId) && u.periode === CURRENT_PERIOD && u.status === "Disetujui" && !u.invoiceNumber
+  );
+  const uccInvoicedCount = (data.uccRecords || []).filter(
+    (u) => mitraLocIdSet.has(u.lokasiId) && u.periode === CURRENT_PERIOD && Boolean(u.invoiceNumber)
+  ).length;
+  const activeLoansQueue = [...loansMenunggu, ...loansDiproses];
+
+  // Komponen Ringkas Progress Mitra untuk Admin Perusahaan & Admin Keuangan
+  const mitraProgressSection = hasMitra ? (
+    <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="font-semibold text-[15px] text-slate-900 tracking-tight">
+            Progress dengan Mitra
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5 tabular">
+            {mitraStats.total} mitra aktif &middot; {mitraStats.invoiced} invoice terbit &middot;{" "}
+            {mitraStats.readyInvoice} siap invoice &middot; {mitraStats.waitingMitra} menunggu ACC
+            {mitraStats.revisi > 0 ? ` · ${mitraStats.revisi} perlu revisi` : ""}
+            {mitraStats.draft > 0 ? ` · ${mitraStats.draft} draft` : ""}
+          </p>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <div className="hidden sm:block text-right">
+            <div className="text-[11px] text-slate-500">Est. Tagihan Mitra</div>
+            <div className="text-sm font-bold tabular text-slate-900">{fmtRp(mitraStats.totalBilling)}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              navigateTo({ page: "ucc", lokasiId: activeLocId || mitraProgressRows[0]?.loc.id })
+            }
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-semibold text-brand hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+          >
+            Kelola UCC &amp; Invoice <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Bar Progres Keseluruhan Mitra */}
+      <div className="px-4 sm:px-5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <span className="text-slate-600 font-medium shrink-0">Tahapan periode Des 2026</span>
+          <div className="h-1.5 flex-1 max-w-[220px] rounded-full bg-slate-200 overflow-hidden">
+            <div
+              className="h-full bg-brand rounded-full transition-all"
+              style={{ width: `${mitraStats.completedRatio}%` }}
+            />
+          </div>
+          <span className="font-semibold tabular text-slate-800 shrink-0">
+            {mitraStats.invoiced}/{mitraStats.total} selesai
+          </span>
+        </div>
+        {mitraStats.openDisputes > 0 ? (
+          <span className="text-red-700 font-medium tabular">
+            {mitraStats.openDisputes} sanggahan mitra belum ditanggapi
+          </span>
+        ) : (
+          <span className="text-slate-500">Alur: Draft &rarr; Review PIC &rarr; ACC &rarr; Invoice</span>
+        )}
+      </div>
+
+      <div className="divide-y divide-slate-100">
+        {mitraProgressRows.map((row) => {
+          const stepBarColor =
+            row.tone === "emerald"
+              ? "bg-emerald-600"
+              : row.tone === "teal"
+                ? "bg-teal-600"
+                : row.tone === "red"
+                  ? "bg-red-500"
+                  : row.tone === "amber"
+                    ? "bg-amber-500"
+                    : "bg-slate-400";
+          const labelColor =
+            row.tone === "emerald"
+              ? "text-emerald-700"
+              : row.tone === "teal"
+                ? "text-teal-700"
+                : row.tone === "red"
+                  ? "text-red-700"
+                  : row.tone === "amber"
+                    ? "text-amber-700"
+                    : "text-slate-600";
+
+          return (
+            <button
+              key={row.loc.id}
+              type="button"
+              onClick={() => navigateTo({ page: "ucc", lokasiId: row.loc.id })}
+              className="w-full px-4 sm:px-5 py-3 hover:bg-slate-50/80 transition text-left cursor-pointer grid grid-cols-1 md:grid-cols-12 gap-2.5 md:gap-4 items-center"
+            >
+              {/* Info Mitra */}
+              <div className="md:col-span-5 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-semibold text-sm text-slate-900 truncate">{row.loc.nama}</span>
+                  <span className="text-[11px] text-slate-400 tabular shrink-0">{row.loc.kode}</span>
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5 tabular truncate">
+                  PIC: {row.picName} &middot; {row.todayHadir}/{row.activeCount} hadir hari ini &middot;{" "}
+                  {row.hariEfektif} HK
+                </div>
+              </div>
+
+              {/* 4-Step Progress Bar & Status */}
+              <div className="md:col-span-4 space-y-1.5">
+                <div className="grid grid-cols-4 gap-1" aria-label={`Tahap ${row.step} dari 4`}>
+                  {[1, 2, 3, 4].map((s) => (
+                    <div
+                      key={s}
+                      className={`h-1.5 rounded-sm ${s <= row.step ? stepBarColor : "bg-slate-200"}`}
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className={`font-semibold truncate ${labelColor}`}>{row.stageLabel}</span>
+                  <span className="text-slate-400 tabular shrink-0">Tahap {row.step}/4</span>
+                </div>
+                <div className="text-[11px] text-slate-500 truncate">{row.stageNote}</div>
+              </div>
+
+              {/* Nilai Tagihan & Aksi */}
+              <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-2.5">
+                <div className="md:text-right">
+                  <div className="text-[11px] text-slate-500">
+                    {row.uccRec?.invoiceNumber ? "Nilai Invoice" : "Est. Tagihan"}
+                  </div>
+                  <div className="font-semibold text-sm tabular text-slate-900">
+                    {fmtRp(row.billingTotal)}
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  ) : null;
+
+  // Shared Modals (Disburse & Reject)
+  const actionModals = (
+    <>
+      {disburseLoanObj && disburseEmp && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={(e) => e.target === e.currentTarget && setDisburseTargetId(null)}
+        >
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm">
+            <div className="font-semibold text-base text-slate-900">
+              Konfirmasi Pencairan {disburseLoanObj.kode}
+            </div>
+            <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 space-y-1.5 text-[13px]">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Karyawan</span>
+                <strong>{disburseEmp.nama}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Rekening</span>
+                <span className="tabular">
+                  {disburseLoanObj.bank} &bull; {disburseLoanObj.noRek}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Nominal</span>
+                <strong className="tabular text-base text-slate-900">
+                  {fmtRp(disburseLoanObj.diterima)}
+                </strong>
+              </div>
+            </div>
+            <p className="text-[13px] text-slate-500">
+              Otomatis memasukkan potongan <strong>Kasbon Koperasi</strong> ke slip gaji bulan ini.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                onClick={() => setDisburseTargetId(null)}
+                className="px-3.5 py-2 rounded-md border border-slate-200 text-sm cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                onClick={() => {
+                  disburseLoan(disburseLoanObj.id, "");
+                  setDisburseTargetId(null);
+                }}
+                className="px-4 py-2 rounded-md bg-brand text-white text-sm font-medium cursor-pointer"
+              >
+                Konfirmasi Cairkan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {rejectTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={(e) => e.target === e.currentTarget && setRejectTarget(null)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!rejectReason.trim()) return;
+              if (rejectTarget.type === "loan") rejectLoan(rejectTarget.id, rejectReason.trim());
+              else rejectCorrection(rejectTarget.id, rejectReason.trim());
+              setRejectReason("");
+              setRejectTarget(null);
+            }}
+            className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm"
+          >
+            <div className="font-semibold text-base text-slate-900">{rejectTarget.title}</div>
+            <textarea
+              required
+              rows={3}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Tuliskan alasan penolakan..."
+              className="w-full p-3 rounded-md border border-slate-300 text-sm focus:outline-none focus:border-brand"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="px-3.5 py-2 rounded-md border border-slate-200 text-sm cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-md bg-red-600 text-white text-sm font-medium cursor-pointer"
+              >
+                Tolak
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </>
+  );
+
+  // =========================================================================
+  // DASHBOARD RINGKAS KORLAP / ADMIN HR (TANPA GRAFIK — FOKUS OPERASIONAL)
+  // =========================================================================
+  if (isKorlap) {
+    return (
+      <div className="space-y-4">
+        {/* Ringkasan 4 Info Utama Lapangan */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <button
+            type="button"
+            onClick={() =>
+              navigateTo({ page: "absensi", subTab: "input", date: TODAY_DATE, lokasiId: korlapLoc?.id })
+            }
+            className="bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-xs font-semibold uppercase tracking-wide">Hadir Hari Ini</span>
+              <CheckCircle2 className="w-4 h-4 text-teal-600" />
+            </div>
+            <div className="mt-2 text-2xl font-bold tabular text-slate-900">
+              {todayInfo.hadir}{" "}
+              <span className="text-sm font-normal text-slate-500">/ {aktif}</span>
+            </div>
+            <div className="mt-1 text-xs text-slate-500 tabular truncate">
+              {fmtDateId(TODAY_DATE)} &middot; {hadirPct}% hadir
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              navigateTo({ page: "absensi", subTab: "input", date: TODAY_DATE, lokasiId: korlapLoc?.id })
+            }
+            className="bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-xs font-semibold uppercase tracking-wide">Perlu Dicek</span>
+              <AlertCircle className="w-4 h-4 text-amber-600" />
+            </div>
+            <div className="mt-2 text-2xl font-bold tabular text-slate-900">
+              {korlapBelumAbsen + korlapTerlambat}
+            </div>
+            <div className="mt-1 text-xs text-slate-500 tabular truncate">
+              {korlapBelumAbsen} belum absen &middot; {korlapTerlambat} telat
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo({ page: "absensi", subTab: "koreksi", lokasiId: korlapLoc?.id })}
+            className="bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-xs font-semibold uppercase tracking-wide">Antrean ACC</span>
+              <Clock className="w-4 h-4 text-brand" />
+            </div>
+            <div className="mt-2 text-2xl font-bold tabular text-slate-900">
+              {pendingCor.length + pendingLeaves.length}
+            </div>
+            <div className="mt-1 text-xs text-slate-500 tabular truncate">
+              {pendingCor.length} koreksi &middot; {pendingLeaves.length} izin/lembur
+            </div>
+          </button>
+
+          {hasMitra ? (
+            <button
+              type="button"
+              onClick={() => navigateTo({ page: "ucc", lokasiId: korlapLoc?.id })}
+              className="bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wide">Status Mitra</span>
+                <FileCheck2 className="w-4 h-4 text-brand" />
+              </div>
+              <div className="mt-2 text-base sm:text-lg font-bold text-slate-900 truncate">
+                {korlapUcc?.invoiceNumber ? "Invoice Terbit" : korlapUcc?.status || "Draft"}
+              </div>
+              <div className="mt-1 text-xs text-slate-500 truncate">
+                {korlapLoc?.nama || "Site Tugas"} &middot; Des 2026
+              </div>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigateTo({ page: "employees", lokasiId: korlapLoc?.id })}
+              className="bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wide">Tim Aktif</span>
+                <Users className="w-4 h-4 text-brand" />
+              </div>
+              <div className="mt-2 text-2xl font-bold tabular text-slate-900">{aktif}</div>
+              <div className="mt-1 text-xs text-slate-500 tabular truncate">
+                {cuti} cuti &middot; {nonaktif} nonaktif
+              </div>
+            </button>
+          )}
+        </div>
+
+        {/* Progress dengan Mitra (hanya tampil jika lokasi tugas Korlap adalah site Mitra) */}
+        {hasMitra && mitraProgressRows[0] && (() => {
+          const m = mitraProgressRows[0];
+          const steps = ["Draft Rekap", "Review PIC Mitra", "ACC Mitra", "Invoice Terbit"];
+          return (
+            <section className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-slate-900">
+                    <Building2 className="w-4 h-4 text-brand shrink-0" />
+                    <h2 className="font-semibold text-[15px] truncate">
+                      Progress dengan Mitra &mdash; {m.loc.nama}
+                    </h2>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5 tabular">
+                    PIC Mitra: {m.picName} &middot; {m.hariEfektif} hari efektif &middot; {m.stageNote}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigateTo({ page: "ucc", lokasiId: m.loc.id })}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-semibold text-brand hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  Buka UCC Mitra <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {steps.map((label, idx) => {
+                  const num = idx + 1;
+                  const done = num <= m.step;
+                  const isCurrent = num === m.step;
+                  const barCls = done
+                    ? m.tone === "red" && isCurrent
+                      ? "bg-red-500"
+                      : m.tone === "amber" && isCurrent
+                        ? "bg-amber-500"
+                        : m.tone === "emerald"
+                          ? "bg-emerald-600"
+                          : "bg-brand"
+                    : "bg-slate-200";
+                  return (
+                    <div key={label} className="space-y-1">
+                      <div className={`h-1.5 rounded-sm ${barCls}`} />
+                      <div
+                        className={`text-xs truncate ${
+                          isCurrent
+                            ? "font-semibold text-slate-900"
+                            : done
+                              ? "text-slate-700"
+                              : "text-slate-400"
+                        }`}
+                      >
+                        {num}. {label}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {m.openDisputes > 0 && (
+                <div className="text-xs font-medium text-red-700">
+                  Ada {m.openDisputes} catatan sanggahan dari PIC Mitra yang perlu ditanggapi sebelum ACC.
+                </div>
+              )}
+            </section>
+          );
+        })()}
+
+        {/* Daftar Kehadiran Hari Ini + Antrean Persetujuan */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <section className="lg:col-span-7 bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="font-semibold text-[15px] text-slate-900">
+                  Status Absensi Tim Hari Ini
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5 tabular">
+                  {korlapLoc?.nama} &middot; {fmtDateId(TODAY_DATE)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  navigateTo({ page: "absensi", subTab: "input", date: TODAY_DATE, lokasiId: korlapLoc?.id })
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                Input Absen <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="divide-y divide-slate-100">
+              {korlapTodayRows.map(({ emp, rec, shiftInfo }) => (
+                <div
+                  key={emp.id}
+                  className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-[13px]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-slate-900 truncate">{emp.nama}</div>
+                    <div className="text-xs text-slate-500 tabular mt-0.5">
+                      {shiftInfo.isOff
+                        ? "Jadwal: Libur"
+                        : `Shift ${shiftInfo.shift.kode} (${shiftInfo.shift.jamMasuk}–${shiftInfo.shift.jamPulang})`}
+                      {rec?.jamMasuk
+                        ? ` · Masuk ${rec.jamMasuk}${rec.jamPulang ? ` – Pulang ${rec.jamPulang}` : ""}`
+                        : ""}
+                      {rec?.lateMinutes ? ` · Telat ${rec.lateMinutes} mnt` : ""}
+                    </div>
+                  </div>
+                  <StatusBadge
+                    status={rec ? rec.status : shiftInfo.isOff ? "Libur" : "Menunggu"}
+                  />
+                </div>
+              ))}
+              {korlapTodayRows.length === 0 && (
+                <div className="p-6 text-center text-sm text-slate-500">
+                  Belum ada karyawan aktif di lokasi ini.
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-semibold text-[15px] text-slate-900">
+                Antrean Persetujuan ({pendingCor.length + pendingLeaves.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => navigateTo({ page: "absensi", subTab: "koreksi", lokasiId: korlapLoc?.id })}
+                className="text-xs font-semibold text-brand hover:underline cursor-pointer shrink-0"
+              >
+                Lihat Semua
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-[13px]">
+              {pendingCor.slice(0, 3).map((c) => {
+                const emp = data.employees.find((e) => e.id === c.karyawanId);
+                return (
+                  <div key={c.id} className="p-3 rounded-md border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900 truncate">
+                        Koreksi: {emp?.nama || "-"}
+                      </span>
+                      <StatusBadge status="Menunggu" />
+                    </div>
+                    <div className="text-xs text-slate-500 tabular">
+                      {fmtDateId(c.tanggal)} &middot; {c.statusLama} &rarr; {c.statusDiajukan}
+                    </div>
+                    {!data.settings.payrollLocked && (
+                      <div className="flex gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => approveCorrection(c.id)}
+                          className="flex-1 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                        >
+                          Setujui
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRejectTarget({
+                              type: "cor",
+                              id: c.id,
+                              title: `Tolak Koreksi ${emp?.nama || ""}`,
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-md border border-red-200 text-red-700 text-xs font-medium hover:bg-red-50 cursor-pointer"
+                        >
+                          Tolak
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {pendingLeaves.slice(0, 3).map((lv) => {
+                const emp = data.employees.find((e) => e.id === lv.karyawanId);
+                return (
+                  <div key={lv.id} className="p-3 rounded-md border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900 truncate">
+                        {lv.jenis}: {emp?.nama || "-"}
+                      </span>
+                      <StatusBadge status={lv.status} />
+                    </div>
+                    <div className="text-xs text-slate-500 tabular">
+                      {fmtDateId(lv.tanggalMulai)} &middot; {lv.alasan}
+                    </div>
+                    {!data.settings.payrollLocked && (
+                      <div className="flex gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => approveLeaveRequest(lv.id)}
+                          className="flex-1 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                        >
+                          Setujui
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigateTo({ page: "absensi", subTab: "koreksi", lokasiId: korlapLoc?.id })
+                          }
+                          className="px-3 py-1.5 rounded-md border border-slate-200 text-slate-700 text-xs font-medium hover:bg-slate-50 cursor-pointer"
+                        >
+                          Detail
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {pendingCor.length === 0 && pendingLeaves.length === 0 && (
+                <div className="p-5 rounded-md bg-slate-50 text-slate-500 text-center text-xs">
+                  Semua koreksi dan pengajuan izin/lembur sudah tertangani.
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+
+        {actionModals}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // DASHBOARD RINGKAS ADMIN KEUANGAN (TANPA GRAFIK — FOKUS KASBON, PAYROLL & INVOICE)
+  // =========================================================================
+  if (isFinance) {
+    return (
+      <div className="space-y-4">
+        {/* 4 Info Utama Tugas Keuangan */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <button
+            type="button"
+            onClick={() => navigateTo({ page: "koperasi", loanStatus: "Menunggu" })}
+            className="bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-xs font-semibold uppercase tracking-wide">Antrean Kasbon</span>
+              <Wallet className="w-4 h-4 text-amber-600" />
+            </div>
+            <div className="mt-2 text-2xl font-bold tabular text-slate-900">
+              {activeLoansQueue.length}{" "}
+              <span className="text-sm font-normal text-slate-500">ajuan</span>
+            </div>
+            <div className="mt-1 text-xs text-slate-500 tabular truncate">
+              Total {fmtRp(pendingLoanTotal)}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo({ page: "payroll" })}
+            className="bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-xs font-semibold uppercase tracking-wide">Gaji Bersih</span>
+              {data.settings.payrollLocked ? (
+                <Lock className="w-4 h-4 text-red-600" />
+              ) : (
+                <Unlock className="w-4 h-4 text-teal-600" />
+              )}
+            </div>
+            <div className="mt-2 text-lg sm:text-xl font-bold tabular text-slate-900 truncate">
+              {fmtRp(totalGajiBersih)}
+            </div>
+            <div className="mt-1 text-xs text-slate-500 truncate">
+              {data.settings.payrollLocked ? "Periode terkunci (Resmi)" : "Periode terbuka"}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo({ page: "koperasi", loanStatus: "Dicairkan" })}
+            className="bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-xs font-semibold uppercase tracking-wide">Kasbon Cair</span>
+              <Receipt className="w-4 h-4 text-brand" />
+            </div>
+            <div className="mt-2 text-lg sm:text-xl font-bold tabular text-slate-900 truncate">
+              {fmtRp(totalKasbonCair)}
+            </div>
+            <div className="mt-1 text-xs text-slate-500 tabular truncate">
+              {loansDicairkan.length} pencairan &middot; Auto-sync slip
+            </div>
+          </button>
+
+          {hasAnyMitraInScope ? (
+            <button
+              type="button"
+              onClick={() => navigateTo({ page: "ucc" })}
+              className="bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wide">UCC &amp; Invoice</span>
+                <FileCheck2 className="w-4 h-4 text-brand" />
+              </div>
+              <div className="mt-2 text-2xl font-bold tabular text-slate-900">
+                {uccReadyForInvoice.length}{" "}
+                <span className="text-sm font-normal text-slate-500">siap terbit</span>
+              </div>
+              <div className="mt-1 text-xs text-slate-500 tabular truncate">
+                {uccInvoicedCount} invoice sudah terbit
+              </div>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigateTo({ page: "payroll", subTab: "potongan" })}
+              className="bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-slate-500">
+                <span className="text-xs font-semibold uppercase tracking-wide">Pot. Non-Kasbon</span>
+                <Receipt className="w-4 h-4 text-brand" />
+              </div>
+              <div className="mt-2 text-lg sm:text-xl font-bold tabular text-slate-900 truncate">
+                {fmtRp(totalPotNon)}
+              </div>
+              <div className="mt-1 text-xs text-slate-500 tabular truncate">
+                Potongan {potRatio}% dari gaji kotor
+              </div>
+            </button>
+          )}
+        </div>
+
+        {/* Progress dengan Mitra (hanya tampil jika ada mitra aktif) */}
+        {mitraProgressSection}
+
+        {/* Antrean Kasbon + Rekap Payroll & Tagihan Per Lokasi */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <section className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-semibold text-[15px] text-slate-900">
+                  Antrean Kasbon ({activeLoansQueue.length})
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Koperasi: {sched.open ? "Buka" : "Tutup"} &middot; {sched.reason}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateTo({ page: "koperasi" })}
+                className="text-xs font-semibold text-brand hover:underline cursor-pointer shrink-0"
+              >
+                Semua
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-[13px]">
+              {activeLoansQueue.slice(0, 5).map((l) => {
+                const emp = data.employees.find((e) => e.id === l.karyawanId);
+                return (
+                  <div key={l.id} className="p-3 rounded-md border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900 truncate">
+                        {emp?.nama || "-"}
+                      </span>
+                      <StatusBadge status={l.status} />
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-slate-500 tabular">
+                      <span>
+                        {l.kode} &middot; {l.bank} {l.noRek}
+                      </span>
+                      <strong className="text-sm text-slate-900">{fmtRp(l.nominal)}</strong>
+                    </div>
+                    {!data.settings.payrollLocked && (
+                      <div className="flex gap-2 pt-0.5">
+                        {l.status === "Menunggu" ? (
+                          <button
+                            type="button"
+                            onClick={() => processLoan(l.id)}
+                            className="flex-1 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                          >
+                            Proses
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setDisburseTargetId(l.id)}
+                            className="flex-1 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                          >
+                            Cairkan
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRejectTarget({ type: "loan", id: l.id, title: `Tolak ${l.kode}` })
+                          }
+                          className="px-3 py-1.5 rounded-md border border-red-200 text-red-700 text-xs font-medium hover:bg-red-50 cursor-pointer"
+                        >
+                          Tolak
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {activeLoansQueue.length === 0 && (
+                <div className="p-5 rounded-md bg-slate-50 text-slate-500 text-center text-xs">
+                  Tidak ada antrean kasbon menunggu saat ini.
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="lg:col-span-7 bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="font-semibold text-[15px] text-slate-900">
+                  Ringkasan Payroll{hasAnyMitraInScope ? " & Status Invoice" : ""} per Lokasi
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Periode Desember 2026 &middot; Ketuk baris untuk membuka rincian
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateTo({ page: "payroll" })}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-semibold text-brand hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                Buka Payroll <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-[13px] tabular">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+                    <th className="py-2.5 px-4">Lokasi / Unit</th>
+                    <th className="py-2.5 px-3 text-right">Aktif</th>
+                    <th className="py-2.5 px-3 text-right">Kasbon</th>
+                    <th className="py-2.5 px-3 text-right">Gaji Bersih</th>
+                    {hasAnyMitraInScope && <th className="py-2.5 px-4 text-right">UCC / Invoice</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {locRows.map((r) => {
+                    const rowIsMitra = mitraLocIdSet.has(r.loc.id);
+                    return (
+                      <tr
+                        key={r.loc.id}
+                        onClick={() =>
+                          navigateTo(
+                            rowIsMitra && r.uccRec
+                              ? { page: "ucc", lokasiId: r.loc.id }
+                              : { page: "payroll", lokasiId: r.loc.id }
+                          )
+                        }
+                        className="hover:bg-slate-50/80 cursor-pointer transition"
+                      >
+                        <td className="py-2.5 px-4 font-semibold text-slate-900">{r.loc.nama}</td>
+                        <td className="py-2.5 px-3 text-right text-slate-600">{r.activeCount} org</td>
+                        <td className="py-2.5 px-3 text-right text-amber-700">{fmtRp(r.kasbon)}</td>
+                        <td className="py-2.5 px-3 text-right font-semibold text-slate-900">
+                          {fmtRp(r.net)}
+                        </td>
+                        {hasAnyMitraInScope && (
+                          <td className="py-2.5 px-4 text-right">
+                            {!rowIsMitra ? (
+                              <span className="text-xs text-slate-400">Unit Internal</span>
+                            ) : r.uccRec?.invoiceNumber ? (
+                              <span className="text-xs font-semibold text-emerald-700">
+                                Invoice Terbit
+                              </span>
+                            ) : r.uccRec ? (
+                              <StatusBadge status={r.uccRec.status} />
+                            ) : (
+                              <span className="text-xs text-slate-400">Draft</span>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        {actionModals}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -407,6 +1399,9 @@ export function DashboardView() {
         </div>
       </div>
 
+      {/* Progress dengan Mitra (otomatis tersembunyi jika mode langsung atau lokasi internal) */}
+      {mitraProgressSection}
+
       {/* Row 3: Location Comparison + Live Action Queue */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 lg:col-span-2 space-y-3.5">
@@ -538,63 +1533,7 @@ export function DashboardView() {
         </div>
       </div>
 
-      {/* Quick Disburse Modal */}
-      {disburseLoanObj && disburseEmp && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setDisburseTargetId(null)}>
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm">
-            <div className="font-semibold text-base text-slate-900">Konfirmasi Pencairan {disburseLoanObj.kode}</div>
-            <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 space-y-1.5 text-[13px]">
-              <div className="flex justify-between"><span className="text-slate-500">Karyawan</span><strong>{disburseEmp.nama}</strong></div>
-              <div className="flex justify-between"><span className="text-slate-500">Rekening</span><span className="tabular">{disburseLoanObj.bank} &bull; {disburseLoanObj.noRek}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Nominal</span><strong className="tabular text-base text-slate-900">{fmtRp(disburseLoanObj.diterima)}</strong></div>
-            </div>
-            <p className="text-[13px] text-slate-500">Otomatis memasukkan potongan <strong>Kasbon Koperasi</strong> ke slip gaji bulan ini.</p>
-            <div className="flex justify-end gap-2 pt-1">
-              <button onClick={() => setDisburseTargetId(null)} className="px-3.5 py-2 rounded-md border border-slate-200 text-sm cursor-pointer">Batal</button>
-              <button
-                onClick={() => {
-                  disburseLoan(disburseLoanObj.id, "");
-                  setDisburseTargetId(null);
-                }}
-                className="px-4 py-2 rounded-md bg-brand text-white text-sm font-medium cursor-pointer"
-              >
-                Konfirmasi Cairkan
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Quick Reject Modal */}
-      {rejectTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setRejectTarget(null)}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!rejectReason.trim()) return;
-              if (rejectTarget.type === "loan") rejectLoan(rejectTarget.id, rejectReason.trim());
-              else rejectCorrection(rejectTarget.id, rejectReason.trim());
-              setRejectReason("");
-              setRejectTarget(null);
-            }}
-            className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm"
-          >
-            <div className="font-semibold text-base text-slate-900">{rejectTarget.title}</div>
-            <textarea
-              required
-              rows={3}
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="Tuliskan alasan penolakan..."
-              className="w-full p-3 rounded-md border border-slate-300 text-sm focus:outline-none focus:border-brand"
-            />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setRejectTarget(null)} className="px-3.5 py-2 rounded-md border border-slate-200 text-sm cursor-pointer">Batal</button>
-              <button type="submit" className="px-4 py-2 rounded-md bg-red-600 text-white text-sm font-medium cursor-pointer">Tolak</button>
-            </div>
-          </form>
-        </div>
-      )}
+      {actionModals}
     </div>
   );
 }

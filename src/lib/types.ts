@@ -43,6 +43,13 @@ export interface UccSigners {
   mitraName: string;
 }
 
+export interface UccSlaClause {
+  id: string;
+  label: string;
+  target: string;
+  active: boolean;
+}
+
 export interface UccConfig {
   documentTitle: string;
   invoiceTitle: string;
@@ -59,6 +66,13 @@ export interface UccConfig {
   pph23Enabled: boolean;
   pph23Percent: number;
   signers: UccSigners;
+  // Kontrak & SLA Mitra (semua opsional — otomatis tampil di dokumen hanya jika diisi)
+  contractNumber?: string;
+  mitraNpwp?: string;
+  topDays?: number;
+  slaTargetHeadcount?: number;
+  slaMinAttendancePercent?: number;
+  customSlaClauses?: UccSlaClause[];
 }
 
 export interface MitraAccount {
@@ -245,6 +259,7 @@ export interface Employee {
   tglJoin: string;
   lokasiId: string;
   workRuleId?: string;
+  salaryStructureId?: string;
   defaultShiftId?: string;
   bank: string;
   noRek: string;
@@ -368,6 +383,18 @@ export interface DeductionRecord {
 
 export interface AppSettings {
   companyName: string;
+  // Logo perusahaan kustom (Data URL hasil unggahan di Pengaturan; kosong = pakai logo bawaan)
+  companyLogo?: string;
+  // Profil Kop Surat, Legalitas & Rekening Invoice (semua opsional — tampil di cetakan hanya jika diisi)
+  companyAddress?: string;
+  companyCity?: string;
+  companyPhone?: string;
+  companyEmail?: string;
+  companyNpwp?: string;
+  isPkp?: boolean;
+  invoiceBankName?: string;
+  invoiceBankAccount?: string;
+  invoiceBankHolder?: string;
   businessMode?: BusinessMode;
   koperasiOpenDay: number;
   koperasiCloseDay: number;
@@ -393,6 +420,80 @@ export interface AuditLog {
   detail: string;
 }
 
+export type SalaryComponentCategory = "earning" | "deduction";
+
+export type SalaryComponentCalcType =
+  | "fixed_monthly"
+  | "per_day_present"
+  | "per_full_day"
+  | "percent_of_base"
+  | "manual";
+
+export interface SalaryComponent {
+  id: string;
+  kode: string;
+  nama: string;
+  kategori: SalaryComponentCategory;
+  calcType: SalaryComponentCalcType;
+  defaultValue: number;
+  active: boolean;
+  keterangan?: string;
+}
+
+export interface SalaryStructureComponentItem {
+  componentId: string;
+  value: number;
+  active: boolean;
+}
+
+export interface SalaryStructure {
+  id: string;
+  kode: string;
+  nama: string;
+  lokasiId?: string;
+  workRuleId: string;
+  dailyRate: number;
+  overtimeHourlyRate: number;
+  graceMinutes: number;
+  latePenaltyMode: LatePenaltyMode;
+  latePenaltyPerMinute: number;
+  latePenaltyBlockMinutes: number;
+  latePenaltyPerBlock: number;
+  earlyOutPenaltyEnabled: boolean;
+  components: SalaryStructureComponentItem[];
+  isDefaultForLocation?: boolean;
+  active: boolean;
+}
+
+export type PayrollCycleType = "monthly" | "biweekly" | "weekly";
+export type PayrollPeriodStatus = "Draft" | "Diproses" | "Terkunci" | "Dibayar";
+
+export interface PayrollPeriod {
+  id: string;
+  kode: string;
+  nama: string;
+  periodeBulan: string; // YYYY-MM
+  lokasiId?: string; // "" or undefined = semua perusahaan
+  cycleType: PayrollCycleType;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  payDate: string; // YYYY-MM-DD
+  status: PayrollPeriodStatus;
+  lockedBy?: string;
+  lockedAt?: string;
+  paidAt?: string;
+  catatan?: string;
+}
+
+export interface PayrollComponentLine {
+  id: string;
+  kode: string;
+  nama: string;
+  kategori: SalaryComponentCategory;
+  nominal: number;
+  detail: string;
+}
+
 export interface PayrollSummary {
   hadir: number;
   hariPenuh: number;
@@ -406,13 +507,22 @@ export interface PayrollSummary {
   totalMenitTelat: number;
   upahPokok: number;
   upahLembur: number;
+  tunjanganTotal: number;
   dendaTelat: number;
   gajiKotor: number;
+  potonganStrukturTotal: number;
   potNonKasbon: number;
   potKasbon: number;
   totalPotongan: number;
   gajiBersih: number;
   pots: DeductionRecord[];
+  earningLines: PayrollComponentLine[];
+  deductionLines: PayrollComponentLine[];
+  structureId?: string;
+  structureName?: string;
+  periodId?: string;
+  periodLabel?: string;
+  periodRange?: string;
   totalKasbonAktif: number;
   maxCap: number;
   sisaLimit: number;
@@ -424,6 +534,10 @@ export interface AppDataState {
   shifts: ShiftDefinition[];
   workRules: WorkRule[];
   shiftSchedules: ShiftAssignment[];
+  salaryComponents?: SalaryComponent[];
+  salaryStructures?: SalaryStructure[];
+  payrollPeriods?: PayrollPeriod[];
+  activePayrollPeriodId?: string;
   banks: string[];
   employees: Employee[];
   attendance: AttendanceRecord[];

@@ -31,6 +31,7 @@ import {
 import { AttendancePhotoModal, StatusBadge } from "./ui";
 import { NumericInput } from "./NumericInput";
 import { getLeaveProgress } from "./EmployeeLeavePanel";
+import { ShiftManagementPanel } from "./ShiftManagementPanel";
 
 const DAY_SHORT_ID = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
@@ -93,7 +94,14 @@ export function AbsensiView({
 
   const scopedLocs = isKorlap ? data.locations.filter((l) => l.id === session.lokasiId) : data.locations;
   const [subTab, setSubTab] = useState<"input" | "jadwal" | "koreksi" | "laporan">(
-    initialTab === "koreksi" || initialTab === "laporan" || initialTab === "jadwal" ? initialTab : "input"
+    initialTab === "koreksi" || initialTab === "laporan" || initialTab === "jadwal" || initialTab === "shift"
+      ? initialTab === "shift"
+        ? "jadwal"
+        : initialTab
+      : "input"
+  );
+  const [shiftSubView, setShiftSubView] = useState<"roster" | "master">(
+    initialTab === "shift" ? "master" : "roster"
   );
   const [dStr, setDStr] = useState(initialDate || TODAY_DATE);
   const [locId, setLocId] = useState(isKorlap ? session.lokasiId || "loc-1" : initialLokasi || scopedLocs[0]?.id || "loc-1");
@@ -117,8 +125,13 @@ export function AbsensiView({
   const [lapSearch, setLapSearch] = useState("");
 
   useEffect(() => {
-    if (initialTab === "input" || initialTab === "jadwal" || initialTab === "koreksi" || initialTab === "laporan")
+    if (initialTab === "shift") {
+      setSubTab("jadwal");
+      setShiftSubView("master");
+    } else if (initialTab === "input" || initialTab === "jadwal" || initialTab === "koreksi" || initialTab === "laporan") {
       setSubTab(initialTab);
+      if (initialTab === "jadwal") setShiftSubView("roster");
+    }
   }, [initialTab]);
   useEffect(() => {
     if (initialDate) setDStr(initialDate);
@@ -248,7 +261,7 @@ export function AbsensiView({
       <div className="border-b border-slate-200 flex items-center gap-1 overflow-x-auto text-sm">
         {[
           { id: "input", label: "Input Harian" },
-          { id: "jadwal", label: "Jadwal Shift (Roster)" },
+          { id: "jadwal", label: "Manajemen Shift" },
           { id: "koreksi", label: "Koreksi & Pengajuan", badge: totalReviewBadge },
           { id: "laporan", label: "Laporan & Export" },
         ].map((t) => (
@@ -493,12 +506,41 @@ export function AbsensiView({
         </div>
       )}
 
-      {/* TAB 2: JADWAL SHIFT MINGGUAN (ROSTER ROTASI) */}
+      {/* TAB 2: MANAJEMEN SHIFT (ROSTER MINGGUAN + MASTER SHIFT & PENUGASAN LOKASI) */}
       {subTab === "jadwal" && (
         <div className="space-y-3.5 text-sm">
-          <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-[13px]">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center rounded-md border border-slate-300 bg-white overflow-hidden">
+          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg w-fit max-w-full overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setShiftSubView("roster")}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                shiftSubView === "roster"
+                  ? "bg-white text-brand font-semibold shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Jadwal Roster Mingguan
+            </button>
+            <button
+              type="button"
+              onClick={() => setShiftSubView("master")}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                shiftSubView === "master"
+                  ? "bg-white text-brand font-semibold shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Master Shift &amp; Penugasan Lokasi ({data.shifts.length})
+            </button>
+          </div>
+
+          {shiftSubView === "master" ? (
+            <ShiftManagementPanel />
+          ) : (
+            <>
+              <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-[13px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center rounded-md border border-slate-300 bg-white overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setRosterMonday((m) => addDaysIso(m, -7))}
@@ -700,6 +742,8 @@ export function AbsensiView({
             </table>
           </div>
           <Pager p={pgRoster.pager} />
+            </>
+          )}
         </div>
       )}
 

@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { Eye, EyeOff, Lock, User, ChevronDown, ChevronUp, ShieldCheck } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { DEMO_EMPLOYEE_LOGIN, STAFF_ACCOUNTS } from "@/lib/seed";
+import { DEFAULT_COMPANY_LOGO, DEMO_EMPLOYEE_LOGIN, STAFF_ACCOUNTS, resolveCompanyLogo } from "@/lib/seed";
 import { NumericInput } from "./NumericInput";
 
 export function LoginView() {
@@ -55,7 +55,10 @@ export function LoginView() {
         <div className="bg-white border border-slate-200 rounded-lg p-6 sm:p-7 space-y-5">
           <div className="flex flex-col items-center text-center space-y-2.5 pt-1">
             <img
-              src="./logo-mark.png"
+              src={resolveCompanyLogo(data.settings.companyLogo)}
+              onError={(e) => {
+                e.currentTarget.src = DEFAULT_COMPANY_LOGO;
+              }}
               alt="Logo Perusahaan"
               className="w-16 h-16 object-contain select-none"
             />

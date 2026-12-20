@@ -20,6 +20,7 @@ import {
   CalendarCheck2,
   Receipt,
   EyeOff,
+  ClipboardCheck,
 } from "lucide-react";
 import Select from "./Select";
 import { StatusBadge } from "./ui";
@@ -31,6 +32,7 @@ import type { AttendanceRecord } from "@/lib/types";
 import {
   UCC_CALC_TYPE_LABELS,
   calculateLocationUcc,
+  makeDefaultHandoverNumber,
   makeDefaultInvoiceNumber,
   makeDefaultUccNumber,
   maskNikForMitra,
@@ -100,7 +102,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
 
   // Modals
   const [builderOpen, setBuilderOpen] = useState(false);
-  const [printMode, setPrintMode] = useState<"ucc" | "invoice" | null>(null);
+  const [printMode, setPrintMode] = useState<"ucc" | "invoice" | "handover" | null>(null);
   const [customInvNo, setCustomInvNo] = useState("");
   const [actionErr, setActionErr] = useState<string | null>(null);
 
@@ -330,7 +332,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
               onClick={() => setBuilderOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-brand hover:text-brand cursor-pointer whitespace-nowrap"
             >
-              <Sliders className="w-3.5 h-3.5" /> Atur UCC Kustom
+              <Sliders className="w-3.5 h-3.5" /> Atur UCC &amp; SLA
             </button>
           )}
 
@@ -357,6 +359,16 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
             </button>
           )}
 
+          {(isSuperAdmin || isFinance) && statusUcc === "Disetujui" && !nomorInv && (
+            <button
+              type="button"
+              onClick={handleIssueInvoice}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" /> Terbitkan Proforma Invoice
+            </button>
+          )}
+
           {isSuperAdmin && statusUcc === "Disetujui" && (
             <button
               type="button"
@@ -376,8 +388,8 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
         </div>
       )}
 
-      {/* SEGMENTED NAVIGATION TABS (Desktop & Tablet) */}
-      <div className="hidden sm:flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto">
+      {/* SEGMENTED NAVIGATION TABS (Selalu tampil untuk Vendor termasuk di HP; PIC Mitra di HP memakai bottom nav) */}
+      <div className={`${isMitra ? "hidden sm:flex" : "flex"} items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto`}>
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -521,18 +533,22 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                   active: statusUcc === "Disetujui" && !nomorInv,
                   info: nomorInv
                     ? `${nomorInv} (${uccRecord?.invoiceIssuedAt || "-"})`
-                    : "Tersedia setelah UCC Disetujui",
+                    : statusUcc === "Disetujui"
+                      ? "UCC disetujui — klik Terbitkan Proforma Invoice"
+                      : "Tersedia setelah UCC Disetujui",
+                  onClick: () => setTab("dokumen"),
                 },
               ].map((s) => (
                 <div
                   key={s.step}
+                  onClick={"onClick" in s ? s.onClick : undefined}
                   className={`p-3 rounded-md border ${
                     s.done
                       ? "bg-teal-50/60 border-teal-200"
                       : s.active
                         ? "bg-amber-50/70 border-amber-200"
                         : "bg-slate-50 border-slate-200"
-                  }`}
+                  } ${"onClick" in s ? "cursor-pointer hover:border-brand/50 transition" : ""}`}
                 >
                   <div className="font-semibold text-slate-900">{s.step}</div>
                   <div className="text-slate-600 mt-1 leading-relaxed">{s.info}</div>
@@ -544,7 +560,9 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
               <div className="text-xs text-slate-600">
                 {isMitra
                   ? "Periksa tab Verifikasi Kehadiran terlebih dahulu. Jika ada ketidaksesuaian, kirim Sanggahan sebelum menyetujui UCC."
-                  : "Setelah PIC Mitra menyetujui UCC, Finance dapat langsung menerbitkan Proforma Invoice dari tab Dokumen & Invoice."}
+                  : statusUcc === "Disetujui" && !nomorInv
+                    ? "UCC sudah disetujui PIC Mitra. Klik Terbitkan Proforma Invoice atau buka tab Dokumen & Invoice."
+                    : "Setelah PIC Mitra menyetujui UCC, Finance dapat langsung menerbitkan Proforma Invoice dari tab Dokumen & Invoice."}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -556,11 +574,36 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                 </button>
                 <button
                   type="button"
+                  onClick={() => setTab("dokumen")}
+                  className="px-3 py-1.5 rounded-md border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Dokumen &amp; Invoice
+                </button>
+                <button
+                  type="button"
                   onClick={() => setPrintMode("ucc")}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-brand text-xs font-semibold text-brand hover:bg-brand/5 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" /> Pratinjau PDF UCC
                 </button>
+                {(isSuperAdmin || isFinance) && statusUcc === "Disetujui" && !nomorInv && (
+                  <button
+                    type="button"
+                    onClick={handleIssueInvoice}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Terbitkan Proforma Invoice
+                  </button>
+                )}
+                {nomorInv && (
+                  <button
+                    type="button"
+                    onClick={() => setPrintMode("handover")}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5" /> Surat Serah Terima Invoice
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -978,7 +1021,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
             <h3 className="font-semibold text-base text-slate-900">Ajukan Sanggahan Kehadiran</h3>
             {statusUcc === "Disetujui" ? (
               <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
-                UCC periode ini sudah <strong>Disetujui &amp; Dikunci</strong>. Jika masih diperlukan revisi, hubungi Super Admin untuk membuka kunci UCC.
+                UCC periode ini sudah <strong>Disetujui &amp; Dikunci</strong>. Jika masih diperlukan revisi, hubungi Admin Perusahaan untuk membuka kunci UCC.
               </div>
             ) : (
               <form onSubmit={handleSubmitDispute} className="space-y-3">
@@ -1039,7 +1082,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
       {/* TAB 5: DOKUMEN RESMI & PROFORMA INVOICE */}
       {tab === "dokumen" && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
             {/* 1. PDF Berita Acara UCC */}
             <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between gap-4">
               <div className="space-y-2">
@@ -1060,7 +1103,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                 onClick={() => setPrintMode("ucc")}
                 className="w-full py-2.5 px-3 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Printer className="w-4 h-4" /> Pratinjau &amp; Cetak PDF UCC
+                <Printer className="w-4 h-4" /> Cetak PDF UCC
               </button>
             </div>
 
@@ -1107,7 +1150,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                   onClick={() => setPrintMode("invoice")}
                   className="w-full py-2.5 px-3 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Printer className="w-4 h-4" /> Cetak PDF Proforma Invoice
+                  <Printer className="w-4 h-4" /> Cetak Proforma Invoice
                 </button>
               ) : statusUcc === "Disetujui" && (isSuperAdmin || isFinance) ? (
                 <button
@@ -1130,14 +1173,50 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
               )}
             </div>
 
-            {/* 3. Lampiran CSV Excel */}
+            {/* 3. Surat Serah Terima Dokumen Tagihan (BAST / Tanda Terima Invoice) */}
+            <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <ClipboardCheck className="w-5 h-5 text-brand" />
+                  <span className="text-xs font-semibold tabular text-slate-600">
+                    {nomorInv ? "Siap Cetak" : "Menunggu Invoice"}
+                  </span>
+                </div>
+                <h3 className="font-semibold text-[15px] text-slate-900">3. Surat Serah Terima Invoice</h3>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Tanda terima resmi berkas tagihan (Invoice, UCC, Rekap Absensi, Faktur Pajak) beserta kolom stempel AP Mitra untuk acuan jatuh tempo (TOP).
+                </p>
+                <div className="text-xs text-slate-600 tabular pt-1">
+                  Nomor: <strong>{makeDefaultHandoverNumber(activeLoc.kode, periode)}</strong>
+                </div>
+              </div>
+              {nomorInv ? (
+                <button
+                  type="button"
+                  onClick={() => setPrintMode("handover")}
+                  className="w-full py-2.5 px-3 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" /> Cetak Surat Serah Terima
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full py-2.5 px-3 rounded-md border border-slate-200 bg-slate-50 text-xs font-medium text-slate-400 cursor-not-allowed"
+                >
+                  Tersedia setelah Proforma Invoice Terbit
+                </button>
+              )}
+            </div>
+
+            {/* 4. Lampiran CSV Excel */}
             <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between gap-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <Download className="w-5 h-5 text-brand" />
                   <span className="text-xs font-semibold text-slate-500">UTF-8 Excel</span>
                 </div>
-                <h3 className="font-semibold text-[15px] text-slate-900">3. Lampiran CSV Kehadiran</h3>
+                <h3 className="font-semibold text-[15px] text-slate-900">4. Lampiran CSV Kehadiran</h3>
                 <p className="text-xs text-slate-500 leading-relaxed">
                   Unduh lembar kerja rincian per personel (hari penuh, setengah hari, efektif, jam kerja, lembur
                   {showPricing ? ", serta rincian billing & pajak" : ""}) siap buka di Excel.
@@ -1230,11 +1309,11 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
         />
       )}
 
-      {/* PRINTABLE PDF MODAL (UCC or PROFORMA INVOICE) */}
+      {/* PRINTABLE PDF MODAL (UCC, PROFORMA INVOICE, or HANDOVER) */}
       {printMode && (
         <UccDocumentPrintModal
           mode={printMode}
-          companyName={data.settings.companyName}
+          settings={data.settings}
           location={activeLoc}
           config={uccConfig}
           calc={liveCalc}

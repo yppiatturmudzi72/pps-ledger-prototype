@@ -65,16 +65,26 @@ export function AdminEmployeeDetailView({
   const [photoRec, setPhotoRec] = useState<AttendanceRecord | null>(null);
   const [pdfOpen, setPdfOpen] = useState(false);
 
-  // Editable work rule ("" = Ikuti Default Perusahaan) & default shift
+  // Editable salary structure, work rule ("" = Ikuti Default Perusahaan) & default shift
+  const [editStructId, setEditStructId] = useState<string>(emp.salaryStructureId || "");
   const [editRuleId, setEditRuleId] = useState<string>(emp.workRuleId || "");
   const [editShiftId, setEditShiftId] = useState<string>(emp.defaultShiftId || defaultShift?.id || "");
   useEffect(() => {
+    setEditStructId(emp.salaryStructureId || "");
     setEditRuleId(emp.workRuleId || "");
     setEditShiftId(emp.defaultShiftId || defaultShift?.id || "");
-  }, [emp.id, emp.workRuleId, emp.defaultShiftId, defaultShift?.id]);
+  }, [emp.id, emp.salaryStructureId, emp.workRuleId, emp.defaultShiftId, defaultShift?.id]);
   const workConfigDirty =
+    editStructId !== (emp.salaryStructureId || "") ||
     editRuleId !== (emp.workRuleId || "") ||
     editShiftId !== (emp.defaultShiftId || defaultShift?.id || "");
+  const activeStructures = (data.salaryStructures || []).filter(
+    (s) => s.active && (!s.lokasiId || s.lokasiId === emp.lokasiId)
+  );
+  const currentStruct =
+    activeStructures.find((s) => s.id === emp.salaryStructureId) ||
+    activeStructures.find((s) => s.isDefaultForLocation && s.lokasiId === emp.lokasiId) ||
+    activeStructures[0];
 
   // Semua catatan absensi karyawan ini pada bulan terpilih (terbaru di atas)
   const monthRecords = useMemo(() => {
@@ -309,6 +319,23 @@ export function AdminEmployeeDetailView({
             {canEdit ? (
               <div className="space-y-2.5">
                 <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Struktur Gaji (Tunjangan &amp; BPJS Otomatis)</label>
+                  <Select
+                    value={editStructId}
+                    onChange={(e) => setEditStructId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs"
+                  >
+                    <option value="">
+                      Ikuti Default Perusahaan{currentStruct ? ` — ${currentStruct.nama}` : ""}
+                    </option>
+                    {activeStructures.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.nama} ({fmtRp(st.dailyRate)}/hr)
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Skema Kerja &amp; Upah</label>
                   <Select
                     value={editRuleId}
@@ -345,16 +372,25 @@ export function AdminEmployeeDetailView({
                 {workConfigDirty && (
                   <button
                     type="button"
-                    onClick={() => updateEmployeeWorkConfig(emp.id, { workRuleId: editRuleId, defaultShiftId: editShiftId })}
+                    onClick={() =>
+                      updateEmployeeWorkConfig(emp.id, {
+                        salaryStructureId: editStructId,
+                        workRuleId: editRuleId,
+                        defaultShiftId: editShiftId,
+                      })
+                    }
                     className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
                   >
-                    <Check className="w-3.5 h-3.5" /> Simpan Skema Karyawan
+                    <Check className="w-3.5 h-3.5" /> Simpan Konfigurasi Karyawan
                   </button>
                 )}
               </div>
             ) : (
               <div className="space-y-1 text-xs">
                 <div className="font-medium text-slate-900">
+                  Struktur: {currentStruct?.nama || "Default Perusahaan"}
+                </div>
+                <div className="text-slate-700">
                   {rule.nama} ({isCustomRule ? "Pengecualian" : "Default Perusahaan"})
                 </div>
                 <div className="text-slate-600">

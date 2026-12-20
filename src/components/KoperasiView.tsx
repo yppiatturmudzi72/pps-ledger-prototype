@@ -3,11 +3,12 @@
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
 import React, { useEffect, useState } from "react";
-import { Download, MessageSquare, Plus, X } from "lucide-react";
+import { Download, FileSignature, FileText, MessageSquare, Plus, Printer, X } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, downloadCsv, fmtDateId, fmtRp, getPayrollSummary } from "@/lib/seed";
 import type { LoanRequest } from "@/lib/types";
 import { ProofModal, StatusBadge, WhatsAppModal } from "./ui";
+import { KasbonDocumentPrintModal, type KasbonDocMode } from "./KasbonDocumentPrintModal";
 import { NumericInput } from "./NumericInput";
 
 export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?: string; initialLokasi?: string }) {
@@ -25,6 +26,7 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
   const [rejectReason, setRejectReason] = useState("");
   const [viewProof, setViewProof] = useState<LoanRequest | null>(null);
   const [waLoan, setWaLoan] = useState<LoanRequest | null>(null);
+  const [docModal, setDocModal] = useState<{ loan: LoanRequest; mode: KasbonDocMode } | null>(null);
   const [showManual, setShowManual] = useState(false);
   const [manualEmpId, setManualEmpId] = useState(data.employees[0]?.id || "emp-1");
   const [manualNom, setManualNom] = useState(200000);
@@ -141,7 +143,7 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                 <div className="flex flex-wrap gap-2 pt-1 text-[13px]">
                   {l.status === "Menunggu" && !locked && (
                     <>
-                      <button onClick={() => processLoan(l.id)} className="flex-1 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer">Proses</button>
+                      <button onClick={() => processLoan(l.id)} className="flex-1 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer">Proses (ACC)</button>
                       <button onClick={() => setRejectLoanObj(l)} className="px-3.5 py-2 rounded-md border border-red-200 text-red-700 font-medium hover:bg-red-50 cursor-pointer">Tolak</button>
                     </>
                   )}
@@ -150,6 +152,22 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                       <button onClick={() => { setProofFileName(""); setDisburseLoanObj(l); }} className="flex-1 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer">Cairkan &amp; Potong</button>
                       <button onClick={() => setRejectLoanObj(l)} className="px-3.5 py-2 rounded-md border border-red-200 text-red-700 font-medium hover:bg-red-50 cursor-pointer">Tolak</button>
                     </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDocModal({ loan: l, mode: "pengajuan" })}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 text-slate-700 font-medium hover:bg-slate-50 cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> Surat Pengajuan
+                  </button>
+                  {(l.status === "Diproses" || l.status === "Dicairkan") && (
+                    <button
+                      type="button"
+                      onClick={() => setDocModal({ loan: l, mode: "perjanjian" })}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-brand/40 bg-brand/5 text-brand font-semibold hover:bg-brand/10 cursor-pointer"
+                    >
+                      <FileSignature className="w-3.5 h-3.5" /> Surat Perjanjian
+                    </button>
                   )}
                   {["Diproses", "Dicairkan", "Ditolak"].includes(l.status) && (
                     <button onClick={() => setWaLoan(l)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer">
@@ -201,24 +219,44 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                       <div><button onClick={() => setViewProof(l)} className="underline text-xs text-slate-500 hover:text-brand mt-0.5 cursor-pointer">Bukti TF</button></div>
                     )}
                   </td>
-                  <td className="py-3 px-2.5 2xl:px-3.5 text-right space-x-1.5 whitespace-nowrap">
-                    {l.status === "Menunggu" && !locked && (
-                      <>
-                        <button onClick={() => processLoan(l.id)} className="px-2.5 py-1 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer">Proses</button>
-                        <button onClick={() => setRejectLoanObj(l)} className="px-2.5 py-1 rounded-md border border-red-200 text-xs text-red-700 font-medium hover:bg-red-50 cursor-pointer">Tolak</button>
-                      </>
-                    )}
-                    {l.status === "Diproses" && !locked && (
-                      <>
-                        <button onClick={() => { setProofFileName(""); setDisburseLoanObj(l); }} className="px-2.5 py-1 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer">Cairkan</button>
-                        <button onClick={() => setRejectLoanObj(l)} className="px-2.5 py-1 rounded-md border border-red-200 text-xs text-red-700 font-medium hover:bg-red-50 cursor-pointer">Tolak</button>
-                      </>
-                    )}
-                    {["Diproses", "Dicairkan", "Ditolak"].includes(l.status) && (
-                      <button onClick={() => setWaLoan(l)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium hover:bg-slate-100 cursor-pointer">
-                        <MessageSquare className="w-3.5 h-3.5" /> WA
+                  <td className="py-3 px-2.5 2xl:px-3.5 text-right whitespace-nowrap">
+                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                      {l.status === "Menunggu" && !locked && (
+                        <>
+                          <button onClick={() => processLoan(l.id)} className="px-2.5 py-1 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer">Proses (ACC)</button>
+                          <button onClick={() => setRejectLoanObj(l)} className="px-2.5 py-1 rounded-md border border-red-200 text-xs text-red-700 font-medium hover:bg-red-50 cursor-pointer">Tolak</button>
+                        </>
+                      )}
+                      {l.status === "Diproses" && !locked && (
+                        <>
+                          <button onClick={() => { setProofFileName(""); setDisburseLoanObj(l); }} className="px-2.5 py-1 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer">Cairkan</button>
+                          <button onClick={() => setRejectLoanObj(l)} className="px-2.5 py-1 rounded-md border border-red-200 text-xs text-red-700 font-medium hover:bg-red-50 cursor-pointer">Tolak</button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        title="Cetak Surat Pengajuan Kasbon (Arsip)"
+                        onClick={() => setDocModal({ loan: l, mode: "pengajuan" })}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5" /> Pengajuan
                       </button>
-                    )}
+                      {(l.status === "Diproses" || l.status === "Dicairkan") && (
+                        <button
+                          type="button"
+                          title="Cetak Surat Perjanjian Pinjaman (Setelah ACC)"
+                          onClick={() => setDocModal({ loan: l, mode: "perjanjian" })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-brand/40 bg-brand/5 text-xs font-semibold text-brand hover:bg-brand/10 cursor-pointer"
+                        >
+                          <FileSignature className="w-3.5 h-3.5" /> Perjanjian
+                        </button>
+                      )}
+                      {["Diproses", "Dicairkan", "Ditolak"].includes(l.status) && (
+                        <button onClick={() => setWaLoan(l)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium hover:bg-slate-100 cursor-pointer">
+                          <MessageSquare className="w-3.5 h-3.5" /> WA
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );
@@ -254,9 +292,18 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
               <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setProofFileName(e.target.files?.[0]?.name || "")} className="w-full px-2.5 py-2 rounded-md border border-slate-300 text-[13px]" />
             </div>
             <div className="text-xs text-slate-500 leading-relaxed">Auto-sync: otomatis menambahkan potongan <strong className="text-slate-700">Kasbon Koperasi</strong> di payroll Desember 2026.</div>
-            <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setDisburseLoanObj(null)} className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">Batal</button>
-              <button type="submit" className="px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer">Konfirmasi Cairkan</button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDocModal({ loan: disburseLoanObj, mode: "perjanjian" })}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-brand/40 bg-brand/5 text-brand text-xs font-semibold hover:bg-brand/10 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" /> Cetak Perjanjian
+              </button>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setDisburseLoanObj(null)} className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">Batal</button>
+                <button type="submit" className="px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer">Konfirmasi Cairkan</button>
+              </div>
             </div>
           </form>
         </div>
@@ -345,6 +392,21 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
           onClose={() => setWaLoan(null)}
         />
       )}
+      {docModal && (() => {
+        const emp = data.employees.find((e) => e.id === docModal.loan.karyawanId);
+        if (!emp) return null;
+        const loc = data.locations.find((x) => x.id === emp.lokasiId);
+        return (
+          <KasbonDocumentPrintModal
+            mode={docModal.mode}
+            loan={docModal.loan}
+            employee={emp}
+            location={loc}
+            settings={data.settings}
+            onClose={() => setDocModal(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

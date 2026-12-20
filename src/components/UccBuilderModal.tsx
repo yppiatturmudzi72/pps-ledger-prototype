@@ -12,6 +12,7 @@ import {
   Sparkles,
   FileSpreadsheet,
   Calculator,
+  ShieldCheck,
 } from "lucide-react";
 import Select from "./Select";
 import { NumericInput } from "./NumericInput";
@@ -23,6 +24,7 @@ import type {
   UccComponentCalcType,
   UccComponentItem,
   UccConfig,
+  UccSlaClause,
 } from "@/lib/types";
 import {
   MANAGEMENT_FEE_LABELS,
@@ -87,6 +89,35 @@ export function UccBuilderModal({ location, onClose, onSave }: UccBuilderModalPr
     }));
   };
 
+  const addSlaClause = () => {
+    const newClause: UccSlaClause = {
+      id: "sla-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5),
+      label: "",
+      target: "",
+      active: true,
+    };
+    setCfg((prev) => ({
+      ...prev,
+      customSlaClauses: [...(prev.customSlaClauses || []), newClause],
+    }));
+  };
+
+  const updateSlaClause = (id: string, patch: Partial<UccSlaClause>) => {
+    setCfg((prev) => ({
+      ...prev,
+      customSlaClauses: (prev.customSlaClauses || []).map((cl) =>
+        cl.id === id ? { ...cl, ...patch } : cl
+      ),
+    }));
+  };
+
+  const removeSlaClause = (id: string) => {
+    setCfg((prev) => ({
+      ...prev,
+      customSlaClauses: (prev.customSlaClauses || []).filter((cl) => cl.id !== id),
+    }));
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErr(null);
@@ -112,10 +143,10 @@ export function UccBuilderModal({ location, onClose, onSave }: UccBuilderModalPr
           <div className="min-w-0">
             <h3 className="font-semibold text-base text-slate-900 truncate flex items-center gap-2">
               <Sliders className="w-4 h-4 text-brand shrink-0" />
-              Builder UCC &amp; Billing Kustom — {location.nama}
+              Builder UCC, Kontrak &amp; SLA Mitra — {location.nama}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5 truncate">
-              Susun struktur tarif billing klien, komponen biaya kustom, Management Fee, pajak, dan batas akses PIC Mitra.
+              Susun tarif billing, komponen biaya kustom, pajak, batas akses PIC Mitra, serta parameter kontrak &amp; SLA opsional.
             </p>
           </div>
           <button
@@ -583,6 +614,153 @@ export function UccBuilderModal({ location, onClose, onSave }: UccBuilderModalPr
                       className="w-full px-3 py-2 rounded-md border border-slate-300"
                     />
                   </div>
+                </div>
+              </div>
+
+              {/* 5. Kontrak & SLA Mitra (Opsional — Tampil di Dokumen Hanya Jika Diisi) */}
+              <div className="space-y-3 pt-4 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-semibold text-sm text-slate-900 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-brand shrink-0" />
+                      5. Kontrak &amp; Service Level Agreement / SLA Mitra (Opsional)
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Kosongkan kolom yang tidak berlaku pada kontrak mitra ini — bagian kosong otomatis disembunyikan dari dokumen cetak.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                      Nomor Kontrak / PKS / PO (Opsional)
+                    </label>
+                    <input
+                      value={cfg.contractNumber || ""}
+                      onChange={(e) => setCfg({ ...cfg, contractNumber: e.target.value })}
+                      placeholder="Contoh: PKS/AGLP-MITRA/2026/001"
+                      className="w-full px-3 py-2 rounded-md border border-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                      NPWP Mitra (Opsional — untuk Invoice)
+                    </label>
+                    <input
+                      value={cfg.mitraNpwp || ""}
+                      onChange={(e) => setCfg({ ...cfg, mitraNpwp: e.target.value })}
+                      placeholder="Kosongkan jika tidak diperlukan"
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                      Term of Payment / TOP (Hari)
+                    </label>
+                    <NumericInput
+                      value={cfg.topDays ? String(cfg.topDays) : ""}
+                      onValueChange={(v) => setCfg({ ...cfg, topDays: Number(v) || 0 })}
+                      maxLength={3}
+                      placeholder="Misal: 14 atau 30"
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                      Target Kuota Personel (Org)
+                    </label>
+                    <NumericInput
+                      value={cfg.slaTargetHeadcount ? String(cfg.slaTargetHeadcount) : ""}
+                      onValueChange={(v) => setCfg({ ...cfg, slaTargetHeadcount: Number(v) || 0 })}
+                      maxLength={4}
+                      placeholder="Opsional"
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                      Target Min. Kehadiran (%)
+                    </label>
+                    <NumericInput
+                      value={cfg.slaMinAttendancePercent ? String(cfg.slaMinAttendancePercent) : ""}
+                      onValueChange={(v) =>
+                        setCfg({ ...cfg, slaMinAttendancePercent: Math.min(100, Number(v) || 0) })
+                      }
+                      maxLength={3}
+                      placeholder="Misal: 98"
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Klausul SLA Kustom ({(cfg.customSlaClauses || []).length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={addSlaClause}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-brand text-brand text-xs font-semibold hover:bg-brand/5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Tambah Klausul SLA
+                    </button>
+                  </div>
+
+                  {(cfg.customSlaClauses || []).length === 0 ? (
+                    <div className="p-3 rounded-md border border-dashed border-slate-300 text-center text-xs text-slate-500">
+                      Belum ada klausul SLA kustom. Tambahkan hanya jika kontrak mitra memiliki poin SLA khusus.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {(cfg.customSlaClauses || []).map((cl) => (
+                        <div
+                          key={cl.id}
+                          className={`p-2.5 rounded-md border flex flex-col sm:flex-row items-stretch sm:items-center gap-2 ${
+                            cl.active ? "border-slate-200 bg-white" : "border-slate-200/70 bg-slate-50 opacity-70"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 sm:w-5/12">
+                            <input
+                              type="checkbox"
+                              checked={cl.active}
+                              onChange={(e) => updateSlaClause(cl.id, { active: e.target.checked })}
+                              aria-label={`Aktifkan klausul ${cl.label || "SLA"}`}
+                              className="shrink-0"
+                            />
+                            <input
+                              type="text"
+                              value={cl.label}
+                              onChange={(e) => updateSlaClause(cl.id, { label: e.target.value })}
+                              placeholder="Parameter (mis. SLA Penggantian Personel)"
+                              className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5 sm:flex-1">
+                            <input
+                              type="text"
+                              value={cl.target}
+                              onChange={(e) => updateSlaClause(cl.id, { target: e.target.value })}
+                              placeholder="Ketentuan / Target (mis. Maks. 2 hari kerja)"
+                              className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removeSlaClause(cl.id)}
+                              title="Hapus klausul SLA"
+                              className="p-1.5 rounded border border-slate-200 text-slate-500 hover:text-red-600 hover:border-red-200 cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

@@ -24,8 +24,10 @@ import {
   FileCheck2,
   MessageSquareWarning,
   ClipboardCheck,
+  BookOpen,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
+import { DEFAULT_COMPANY_LOGO, resolveCompanyLogo } from "@/lib/seed";
 import { LoginView } from "./LoginView";
 import { DashboardView } from "./DashboardView";
 import { EmployeesView } from "./EmployeesView";
@@ -35,17 +37,19 @@ import { PayrollView } from "./PayrollView";
 import { AuditLogView, SettingsView } from "./SettingsAuditView";
 import { EmployeePortalView } from "./EmployeePortalView";
 import { UccInvoiceView, type UccTabId } from "./UccInvoiceView";
+import { GuideDocsView } from "./GuideDocsView";
 import { SlipGajiModal } from "./ui";
 
 const PAGE_TITLES: Record<string, string> = {
   overview: "Dashboard Interaktif",
   employees: "Data Master Karyawan",
-  absensi: "Absensi & Koreksi",
+  absensi: "Absensi & Manajemen Shift",
   ucc: "UCC & Invoice Mitra",
   koperasi: "Koperasi Kasbon",
-  payroll: "Payroll & Potongan",
+  payroll: "Payroll & Struktur Gaji",
   settings: "Pengaturan Sistem",
   audit: "Audit Log",
+  panduan: "Panduan & Dokumen",
 };
 
 const MITRA_TITLES: Record<UccTabId, string> = {
@@ -71,6 +75,7 @@ export function AppShell() {
   const [mitraTab, setMitraTab] = useState<UccTabId>("ringkasan");
   const [absenCameraTick, setAbsenCameraTick] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [portalGuideOpen, setPortalGuideOpen] = useState(false);
 
   // Drill-down sub-state passed from Dashboard clicks
   const [subCtx, setSubCtx] = useState<{ subTab?: string; date?: string; lokasiId?: string; loanStatus?: string }>({});
@@ -108,6 +113,7 @@ export function AppShell() {
       setEmpTab("absen");
       setMitraTab("ringkasan");
       setMoreOpen(false);
+      setPortalGuideOpen(false);
       setSubCtx({});
     }
   }, [data.session?.id]);
@@ -163,34 +169,59 @@ export function AppShell() {
     : 0;
 
   const openEmpAbsen = () => {
-    if (empTab === "absen") {
+    setPortalGuideOpen(false);
+    if (empTab === "absen" && !portalGuideOpen) {
       setAbsenCameraTick((n) => n + 1);
     } else {
       setEmpTab("absen");
     }
   };
 
+  const selectEmpTab = (next: "beranda" | "absen" | "slip" | "kasbon" | "profil") => {
+    setPortalGuideOpen(false);
+    setEmpTab(next);
+  };
+
+  const selectMitraTab = (next: UccTabId) => {
+    setPortalGuideOpen(false);
+    setMitraTab(next);
+  };
+
+  const openGuidePage = () => {
+    setMoreOpen(false);
+    if (isEmployee || isMitra) {
+      setPortalGuideOpen((prev) => !prev);
+    } else {
+      setPage("panduan");
+      setSubCtx({});
+    }
+  };
+
+  const isGuideActive = isEmployee || isMitra ? portalGuideOpen : effectivePage === "panduan";
+
   // Desktop Sidebar Items
   const desktopNav = isEmployee
     ? [
-        { id: "absen", label: "Absen Foto & GPS", icon: Camera, active: empTab === "absen", onClick: openEmpAbsen },
-        { id: "beranda", label: "Dashboard Interaktif", icon: LayoutGrid, active: empTab === "beranda", onClick: () => setEmpTab("beranda") },
-        { id: "slip", label: "Slip Gaji", icon: Receipt, active: empTab === "slip", onClick: () => setEmpTab("slip") },
-        { id: "kasbon", label: "Koperasi Kasbon", icon: Wallet, active: empTab === "kasbon", onClick: () => setEmpTab("kasbon") },
-        { id: "profil", label: "Profil & Akun", icon: User, active: empTab === "profil", onClick: () => setEmpTab("profil") },
+        { id: "absen", label: "Absen Foto & GPS", icon: Camera, active: !portalGuideOpen && empTab === "absen", onClick: openEmpAbsen },
+        { id: "beranda", label: "Dashboard Interaktif", icon: LayoutGrid, active: !portalGuideOpen && empTab === "beranda", onClick: () => selectEmpTab("beranda") },
+        { id: "slip", label: "Slip Gaji", icon: Receipt, active: !portalGuideOpen && empTab === "slip", onClick: () => selectEmpTab("slip") },
+        { id: "kasbon", label: "Koperasi Kasbon", icon: Wallet, active: !portalGuideOpen && empTab === "kasbon", onClick: () => selectEmpTab("kasbon") },
+        { id: "profil", label: "Profil & Akun", icon: User, active: !portalGuideOpen && empTab === "profil", onClick: () => selectEmpTab("profil") },
+        { id: "panduan", label: "Panduan Penggunaan", icon: BookOpen, active: portalGuideOpen, onClick: () => setPortalGuideOpen(true) },
       ]
     : isMitra
       ? [
-          { id: "ringkasan", label: "Ringkasan Mitra", icon: LayoutGrid, active: mitraTab === "ringkasan", onClick: () => setMitraTab("ringkasan") },
-          { id: "kehadiran", label: "Verifikasi Kehadiran", icon: Calendar, active: mitraTab === "kehadiran", onClick: () => setMitraTab("kehadiran") },
-          { id: "ucc", label: "Validasi UCC", icon: ClipboardCheck, active: mitraTab === "ucc", onClick: () => setMitraTab("ucc") },
-          { id: "sanggahan", label: "Sanggahan", icon: MessageSquareWarning, badge: mitraOpenDisputes || undefined, active: mitraTab === "sanggahan", onClick: () => setMitraTab("sanggahan") },
-          { id: "dokumen", label: "Dokumen & Invoice", icon: FileCheck2, active: mitraTab === "dokumen", onClick: () => setMitraTab("dokumen") },
+          { id: "ringkasan", label: "Ringkasan Mitra", icon: LayoutGrid, active: !portalGuideOpen && mitraTab === "ringkasan", onClick: () => selectMitraTab("ringkasan") },
+          { id: "kehadiran", label: "Verifikasi Kehadiran", icon: Calendar, active: !portalGuideOpen && mitraTab === "kehadiran", onClick: () => selectMitraTab("kehadiran") },
+          { id: "ucc", label: "Validasi UCC", icon: ClipboardCheck, active: !portalGuideOpen && mitraTab === "ucc", onClick: () => selectMitraTab("ucc") },
+          { id: "sanggahan", label: "Sanggahan", icon: MessageSquareWarning, badge: mitraOpenDisputes || undefined, active: !portalGuideOpen && mitraTab === "sanggahan", onClick: () => selectMitraTab("sanggahan") },
+          { id: "dokumen", label: "Dokumen & Invoice", icon: FileCheck2, active: !portalGuideOpen && mitraTab === "dokumen", onClick: () => selectMitraTab("dokumen") },
+          { id: "panduan", label: "Panduan Penggunaan", icon: BookOpen, active: portalGuideOpen, onClick: () => setPortalGuideOpen(true) },
         ]
       : [
           { id: "overview", label: "Dashboard", icon: LayoutGrid, roles: ["super_admin", "korlap", "finance"], active: effectivePage === "overview", onClick: () => { setPage("overview"); setSubCtx({}); } },
           { id: "employees", label: "Data Karyawan", icon: Users, roles: ["super_admin", "korlap", "finance"], active: effectivePage === "employees", onClick: () => { setPage("employees"); setSubCtx({}); } },
-          { id: "absensi", label: "Absensi & Koreksi", icon: Calendar, badge: pendingCor || undefined, roles: ["super_admin", "korlap", "finance"], active: effectivePage === "absensi", onClick: () => { setPage("absensi"); setSubCtx({}); } },
+          { id: "absensi", label: "Absensi & Shift", icon: Calendar, badge: pendingCor || undefined, roles: ["super_admin", "korlap", "finance"], active: effectivePage === "absensi", onClick: () => { setPage("absensi"); setSubCtx({}); } },
           ...(outsourcingEnabled
             ? [
                 {
@@ -208,9 +239,20 @@ export function AppShell() {
               ]
             : []),
           { id: "koperasi", label: "Koperasi Kasbon", icon: Wallet, badge: pendingLoans || undefined, roles: ["super_admin", "finance"], active: effectivePage === "koperasi", onClick: () => { setPage("koperasi"); setSubCtx({}); } },
-          { id: "payroll", label: "Payroll & Potongan", icon: Receipt, roles: ["super_admin", "finance"], active: effectivePage === "payroll", onClick: () => { setPage("payroll"); setSubCtx({}); } },
+          { id: "payroll", label: "Payroll & Gaji", icon: Receipt, roles: ["super_admin", "finance"], active: effectivePage === "payroll", onClick: () => { setPage("payroll"); setSubCtx({}); } },
           { id: "settings", label: "Pengaturan", icon: Settings, roles: ["super_admin"], active: effectivePage === "settings", onClick: () => { setPage("settings"); setSubCtx({}); } },
           { id: "audit", label: "Audit Log", icon: Shield, roles: ["super_admin", "finance"], active: effectivePage === "audit", onClick: () => { setPage("audit"); setSubCtx({}); } },
+          {
+            id: "panduan",
+            label: session.role === "super_admin" ? "Panduan & Dokumen" : "Panduan Penggunaan",
+            icon: BookOpen,
+            roles: ["super_admin", "korlap", "finance"],
+            active: effectivePage === "panduan",
+            onClick: () => {
+              setPage("panduan");
+              setSubCtx({});
+            },
+          },
         ].filter((item) => item.roles.includes(session.role));
 
   // Mobile Fixed Bottom Nav (Always 5 crisp tabs)
@@ -225,20 +267,20 @@ export function AppShell() {
   }[] = (() => {
     if (isEmployee) {
       return [
-        { id: "beranda", label: "Dashboard", icon: LayoutGrid, active: empTab === "beranda", onClick: () => setEmpTab("beranda") },
-        { id: "slip", label: "Slip", icon: Receipt, active: empTab === "slip", onClick: () => setEmpTab("slip") },
-        { id: "absen", label: "Absen", icon: Camera, active: empTab === "absen", onClick: openEmpAbsen, isCenterAction: true },
-        { id: "kasbon", label: "Kasbon", icon: Wallet, active: empTab === "kasbon", onClick: () => setEmpTab("kasbon") },
-        { id: "profil", label: "Profil", icon: User, active: empTab === "profil", onClick: () => setEmpTab("profil") },
+        { id: "beranda", label: "Dashboard", icon: LayoutGrid, active: !portalGuideOpen && empTab === "beranda", onClick: () => selectEmpTab("beranda") },
+        { id: "slip", label: "Slip", icon: Receipt, active: !portalGuideOpen && empTab === "slip", onClick: () => selectEmpTab("slip") },
+        { id: "absen", label: "Absen", icon: Camera, active: !portalGuideOpen && empTab === "absen", onClick: openEmpAbsen, isCenterAction: true },
+        { id: "kasbon", label: "Kasbon", icon: Wallet, active: !portalGuideOpen && empTab === "kasbon", onClick: () => selectEmpTab("kasbon") },
+        { id: "profil", label: "Profil", icon: User, active: !portalGuideOpen && empTab === "profil", onClick: () => selectEmpTab("profil") },
       ];
     }
     if (isMitra) {
       return [
-        { id: "ringkasan", label: "Ringkasan", icon: LayoutGrid, active: mitraTab === "ringkasan", onClick: () => setMitraTab("ringkasan") },
-        { id: "kehadiran", label: "Kehadiran", icon: Calendar, active: mitraTab === "kehadiran", onClick: () => setMitraTab("kehadiran") },
-        { id: "ucc", label: "UCC", icon: ClipboardCheck, active: mitraTab === "ucc", onClick: () => setMitraTab("ucc") },
-        { id: "sanggahan", label: "Sanggah", icon: MessageSquareWarning, badge: mitraOpenDisputes || undefined, active: mitraTab === "sanggahan", onClick: () => setMitraTab("sanggahan") },
-        { id: "dokumen", label: "Dokumen", icon: FileCheck2, active: mitraTab === "dokumen", onClick: () => setMitraTab("dokumen") },
+        { id: "ringkasan", label: "Ringkasan", icon: LayoutGrid, active: !portalGuideOpen && mitraTab === "ringkasan", onClick: () => selectMitraTab("ringkasan") },
+        { id: "kehadiran", label: "Kehadiran", icon: Calendar, active: !portalGuideOpen && mitraTab === "kehadiran", onClick: () => selectMitraTab("kehadiran") },
+        { id: "ucc", label: "UCC", icon: ClipboardCheck, active: !portalGuideOpen && mitraTab === "ucc", onClick: () => selectMitraTab("ucc") },
+        { id: "sanggahan", label: "Sanggah", icon: MessageSquareWarning, badge: mitraOpenDisputes || undefined, active: !portalGuideOpen && mitraTab === "sanggahan", onClick: () => selectMitraTab("sanggahan") },
+        { id: "dokumen", label: "Dokumen", icon: FileCheck2, active: !portalGuideOpen && mitraTab === "dokumen", onClick: () => selectMitraTab("dokumen") },
       ];
     }
     if (session.role === "korlap") {
@@ -263,8 +305,8 @@ export function AppShell() {
         { id: "audit", label: "Log", icon: Shield, active: effectivePage === "audit", onClick: () => { setPage("audit"); setSubCtx({}); } },
       ];
     }
-    // Super Admin
-    const isMoreActive = ["payroll", "ucc", "settings", "audit"].includes(effectivePage) || moreOpen;
+    // Admin Perusahaan
+    const isMoreActive = ["payroll", "ucc", "settings", "audit", "panduan"].includes(effectivePage) || moreOpen;
     return [
       { id: "overview", label: "Beranda", icon: LayoutGrid, active: effectivePage === "overview" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("overview"); setSubCtx({}); } },
       { id: "employees", label: "Karyawan", icon: Users, active: effectivePage === "employees" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("employees"); setSubCtx({}); } },
@@ -274,11 +316,17 @@ export function AppShell() {
     ];
   })();
 
-  const currentTitle = isEmployee
-    ? EMP_TITLES[empTab]
-    : isMitra
-      ? MITRA_TITLES[mitraTab]
-      : PAGE_TITLES[effectivePage] || "HRIS & Koperasi";
+  const currentTitle = isGuideActive
+    ? session.role === "super_admin"
+      ? "Panduan & Dokumen"
+      : "Panduan Penggunaan"
+    : isEmployee
+      ? EMP_TITLES[empTab]
+      : isMitra
+        ? MITRA_TITLES[mitraTab]
+        : PAGE_TITLES[effectivePage] || "HRIS & Koperasi";
+
+  const logoSrc = resolveCompanyLogo(data.settings.companyLogo);
 
   return (
     <div className="h-dvh w-full flex flex-col lg:flex-row overflow-hidden bg-canvas">
@@ -286,13 +334,16 @@ export function AppShell() {
       <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 h-dvh bg-white border-r border-slate-200 no-print">
         <div className="p-4 border-b border-slate-200 flex items-center gap-3">
           <img
-            src="./logo-mark.png"
+            src={logoSrc}
+            onError={(e) => {
+              e.currentTarget.src = DEFAULT_COMPANY_LOGO;
+            }}
             alt="Logo"
             className="w-10 h-10 object-contain shrink-0 select-none"
           />
           <div className="min-w-0">
             <div className="font-bold text-[15px] text-slate-900 truncate leading-tight">HRIS &amp; Koperasi</div>
-            <div className="text-xs text-slate-500 truncate mt-0.5">Operasional &amp; Payroll</div>
+            <div className="text-xs text-slate-500 truncate mt-0.5">{data.settings.companyName}</div>
           </div>
         </div>
 
@@ -342,7 +393,14 @@ export function AppShell() {
         <header className="shrink-0 z-20 no-print bg-brand text-white lg:bg-white lg:text-slate-900 border-b border-slate-200 px-4 lg:px-6 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="lg:hidden w-9 h-9 rounded-md bg-white p-1 flex items-center justify-center shrink-0">
-              <img src="./logo-mark.png" alt="Logo" className="w-full h-full object-contain select-none" />
+              <img
+                src={logoSrc}
+                onError={(e) => {
+                  e.currentTarget.src = DEFAULT_COMPANY_LOGO;
+                }}
+                alt="Logo"
+                className="w-full h-full object-contain select-none"
+              />
             </div>
             <div className="min-w-0">
               <h1 className="text-base lg:text-lg font-bold tracking-tight truncate leading-tight">{currentTitle}</h1>
@@ -352,8 +410,8 @@ export function AppShell() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            {isEmployee && empTab !== "absen" && (
+          <div className="flex items-center gap-2 shrink-0">
+            {isEmployee && (portalGuideOpen || empTab !== "absen") && (
               <button
                 type="button"
                 onClick={openEmpAbsen}
@@ -383,6 +441,21 @@ export function AppShell() {
               </span>
             )}
 
+            {/* Quick Panduan Button on Mobile Top Bar (for all roles) */}
+            <button
+              type="button"
+              onClick={openGuidePage}
+              title={session.role === "super_admin" ? "Panduan & Dokumen" : "Panduan Penggunaan"}
+              className={`lg:hidden p-2 rounded-md cursor-pointer transition ${
+                isGuideActive
+                  ? "bg-white text-brand"
+                  : "bg-white/15 hover:bg-white/25 text-white"
+              }`}
+              aria-label="Panduan"
+            >
+              <BookOpen className="w-4 h-4" />
+            </button>
+
             {/* Quick Logout Button on Mobile Top Bar */}
             <button
               onClick={logout}
@@ -398,10 +471,12 @@ export function AppShell() {
         {/* SCROLLABLE WORKSPACE BODY — Only this scrolls; bottom padding clears fixed bottom nav on mobile */}
         <main className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 lg:p-6 pb-24 lg:pb-8">
           <div className="max-w-[1400px] mx-auto">
-            {isEmployee ? (
-              <EmployeePortalView tab={empTab} onChangeTab={setEmpTab} absenCameraTick={absenCameraTick} />
+            {isGuideActive ? (
+              <GuideDocsView />
+            ) : isEmployee ? (
+              <EmployeePortalView tab={empTab} onChangeTab={selectEmpTab} absenCameraTick={absenCameraTick} />
             ) : isMitra ? (
-              <UccInvoiceView activeTab={mitraTab} onChangeTab={setMitraTab} />
+              <UccInvoiceView activeTab={mitraTab} onChangeTab={selectMitraTab} />
             ) : effectivePage === "overview" ? (
               <DashboardView />
             ) : effectivePage === "employees" ? (
@@ -456,8 +531,9 @@ export function AppShell() {
                 : []),
               { label: "Rekap Payroll & Slip PDF", icon: Receipt, onClick: () => { setPage("payroll"); setSubCtx({ subTab: "rekap" }); setMoreOpen(false); } },
               { label: "Potongan Gaji (Massal & Koreksi)", icon: Wallet, onClick: () => { setPage("payroll"); setSubCtx({ subTab: "potongan" }); setMoreOpen(false); } },
-              { label: "Pengaturan Mode, Tarif & UCC", icon: Settings, onClick: () => { setPage("settings"); setMoreOpen(false); } },
+              { label: "Pengaturan Mode, Logo & UCC", icon: Settings, onClick: () => { setPage("settings"); setMoreOpen(false); } },
               { label: "Audit Log Aktivitas", icon: Shield, onClick: () => { setPage("audit"); setMoreOpen(false); } },
+              { label: "Panduan & Dokumen Sistem", icon: BookOpen, onClick: () => { setPage("panduan"); setMoreOpen(false); } },
             ].map((m) => {
               const Icon = m.icon;
               return (

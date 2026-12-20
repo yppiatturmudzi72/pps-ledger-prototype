@@ -3,7 +3,7 @@
 import React from "react";
 import { Printer, X, MessageSquare, MapPin, Clock, Camera } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary, terbilang } from "@/lib/seed";
+import { DEFAULT_COMPANY_LOGO, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary, resolveCompanyLogo, terbilang } from "@/lib/seed";
 import { resolveEmployeeWorkRule } from "@/lib/workRules";
 import type { AttendanceRecord, Employee, LoanRequest, LocationItem } from "@/lib/types";
 
@@ -28,6 +28,8 @@ export function StatusBadge({ status }: { status: string }) {
     Nonaktif: "bg-slate-100 text-slate-600 border-slate-200",
     Dibatalkan: "bg-slate-100 text-slate-600 border-slate-200",
     Draft: "bg-slate-100 text-slate-600 border-slate-200",
+    Terkunci: "bg-amber-50 text-amber-800 border-amber-200",
+    Dibayar: "bg-emerald-50 text-emerald-700 border-emerald-200",
     "Menunggu Mitra": "bg-amber-50 text-amber-800 border-amber-200",
     "Perlu Revisi": "bg-red-50 text-red-700 border-red-200",
     Resign: "bg-red-50 text-red-700 border-red-200",
@@ -84,13 +86,16 @@ export function SlipGajiModal() {
           <div className="flex items-start justify-between border-b border-slate-200 pb-3.5 gap-2">
             <div className="flex items-center gap-3">
               <img
-                src="./logo-mark.png"
+                src={resolveCompanyLogo(data.settings.companyLogo)}
+                onError={(e) => {
+                  e.currentTarget.src = DEFAULT_COMPANY_LOGO;
+                }}
                 alt="Logo"
                 className="w-11 h-11 object-contain shrink-0 select-none"
               />
               <div>
                 <div className="font-bold text-base text-slate-900">SLIP UPAH &amp; POTONGAN</div>
-                <div className="text-xs text-slate-500">Sistem HRIS &amp; Koperasi Karyawan</div>
+                <div className="text-xs text-slate-500">{data.settings.companyName}</div>
               </div>
             </div>
             <div className="text-right shrink-0">
@@ -113,11 +118,17 @@ export function SlipGajiModal() {
             <div className="flex justify-between gap-2"><span className="text-slate-500">NIK</span><span className="tabular text-slate-800">{emp.nik}</span></div>
             <div className="flex justify-between gap-2"><span className="text-slate-500">Rekening</span><span className="tabular text-slate-800">{emp.bank} &bull; {emp.noRek}</span></div>
             <div className="flex justify-between gap-2 sm:col-span-2 pt-1 border-t border-slate-100">
-              <span className="text-slate-500">Skema Kerja</span>
+              <span className="text-slate-500">Struktur &amp; Skema</span>
               <span className="font-medium text-slate-800 text-right">
-                {rule.nama} ({rule.wageMode === "block" ? "Gaji Blok" : "Proporsional Per Jam"} &bull; {rule.standardHours}j)
+                {sum.structureName || rule.nama} ({rule.wageMode === "block" ? "Gaji Blok" : "Proporsional Per Jam"} &bull; {rule.standardHours}j)
               </span>
             </div>
+            {sum.periodRange && (
+              <div className="flex justify-between gap-2 sm:col-span-2 text-xs text-slate-500 tabular">
+                <span>Periode Cut-Off</span>
+                <span>{sum.periodLabel} ({sum.periodRange})</span>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -138,6 +149,12 @@ export function SlipGajiModal() {
                   <span className="tabular font-medium">+ {fmtRp(sum.upahLembur)}</span>
                 </div>
               )}
+              {sum.earningLines?.map((el) => (
+                <div key={el.id} className="flex justify-between gap-2 text-emerald-700">
+                  <span className="truncate">{el.nama} <span className="text-[11px] text-slate-500">({el.detail})</span></span>
+                  <span className="tabular font-medium shrink-0">+ {fmtRp(el.nominal)}</span>
+                </div>
+              ))}
               <div className="flex justify-between font-semibold pt-2 border-t border-slate-200">
                 <span>Total Gaji Kotor</span><span className="tabular">{fmtRp(sum.gajiKotor)}</span>
               </div>
@@ -145,7 +162,7 @@ export function SlipGajiModal() {
 
             <div className="border border-slate-200 rounded-md p-3.5 space-y-2">
               <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 pb-1.5 border-b border-slate-200">Potongan</div>
-              {sum.dendaTelat === 0 && sum.pots.length === 0 ? (
+              {sum.dendaTelat === 0 && sum.pots.length === 0 && (!sum.deductionLines || sum.deductionLines.length === 0) ? (
                 <div className="text-slate-500">Tidak ada potongan bulan ini.</div>
               ) : (
                 <>
@@ -155,6 +172,12 @@ export function SlipGajiModal() {
                       <span className="tabular shrink-0">- {fmtRp(sum.dendaTelat)}</span>
                     </div>
                   )}
+                  {sum.deductionLines?.map((dl) => (
+                    <div key={dl.id} className="flex justify-between gap-2">
+                      <span className="truncate">{dl.nama} <span className="text-[11px] text-slate-500">({dl.detail})</span></span>
+                      <span className="tabular shrink-0">- {fmtRp(dl.nominal)}</span>
+                    </div>
+                  ))}
                   {sum.pots.map((p) => (
                     <div key={p.id} className="flex justify-between gap-2">
                       <span className="truncate">{p.jenis}{p.isSystemKasbon ? " (Auto)" : ""}</span>
@@ -462,7 +485,10 @@ export function AttendanceHistoryPdfModal({
           <div className="flex items-start justify-between border-b border-slate-200 pb-3.5 gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <img
-                src="./logo-mark.png"
+                src={resolveCompanyLogo(data.settings.companyLogo)}
+                onError={(e) => {
+                  e.currentTarget.src = DEFAULT_COMPANY_LOGO;
+                }}
                 alt="Logo"
                 className="w-10 h-10 sm:w-11 sm:h-11 object-contain shrink-0 select-none"
               />

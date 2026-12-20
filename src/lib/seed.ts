@@ -28,9 +28,24 @@ import {
   makeDefaultInvoiceNumber,
   makeDefaultUccNumber,
 } from "./ucc";
+import {
+  DEFAULT_SALARY_COMPONENTS,
+  computeStructureComponents,
+  createDefaultPayrollPeriods,
+  createDefaultSalaryStructures,
+  getStructureBpjsInfo,
+  resolveActivePayrollPeriod,
+  resolveEmployeeSalaryStructure,
+} from "./payrollConfig";
 
 export const CURRENT_PERIOD = "2026-12";
 export const TODAY_DATE = "2026-12-16"; // Rabu, 16 Desember 2026
+export const DEFAULT_COMPANY_LOGO = "./logo-mark.png";
+
+export function resolveCompanyLogo(logo?: string | null): string {
+  const trimmed = (logo || "").trim();
+  return trimmed.length > 0 ? trimmed : DEFAULT_COMPANY_LOGO;
+}
 
 export interface DemoAccountInfo {
   username: string;
@@ -43,13 +58,13 @@ export const STAFF_ACCOUNTS: DemoAccountInfo[] = [
   {
     username: "admin",
     password: "54321",
-    hint: "Akses penuh 8 lokasi, pengaturan & audit",
+    hint: "Akses penuh 8 lokasi, pengaturan & audit perusahaan",
     user: {
       id: "usr-super",
       username: "admin",
       name: "Yudi Pratama",
       role: "super_admin",
-      roleLabel: "Super Admin",
+      roleLabel: "Admin Perusahaan",
       scopeLabel: "Semua Lokasi (8)",
     },
   },
@@ -102,13 +117,78 @@ export function createSeedData(): AppDataState {
     { id: "loc-8", kode: "MSK-KTP", nama: "MASKINDO (UNIT INTERNAL)", alamat: "Kawasan Industri Katapang Blok C2, Kab. Bandung", lat: -6.99874, lng: 107.55409, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 10, latePenaltyMode: "per_minute", latePenaltyPerMinute: 750, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, unitType: "internal", active: true },
   ];
 
-  const locations: LocationItem[] = baseLocations.map((loc) => ({
-    ...loc,
-    uccConfig:
+  const locations: LocationItem[] = baseLocations.map((loc) => {
+    const baseCfg =
       loc.id === "loc-5" || loc.id === "loc-4"
         ? createPresetUccConfig(loc, "full_unit_cost")
-        : createPresetUccConfig(loc, "simple_mandays"),
-  }));
+        : createPresetUccConfig(loc, "simple_mandays");
+
+    if (loc.id === "loc-1") {
+      return {
+        ...loc,
+        uccConfig: {
+          ...baseCfg,
+          contractNumber: "PKS/AGLP-JNT/2026/014",
+          topDays: 14,
+          slaTargetHeadcount: 4,
+          slaMinAttendancePercent: 95,
+          customSlaClauses: [
+            {
+              id: "sla-jnt-1",
+              label: "SLA Penggantian Personel",
+              target: "Maks. 2 hari kerja sejak pemberitahuan tertulis",
+              active: true,
+            },
+            {
+              id: "sla-jnt-2",
+              label: "SLA Persetujuan UCC",
+              target: "Maks. 3 hari kerja sejak pengajuan berkas",
+              active: true,
+            },
+          ],
+        },
+      };
+    }
+
+    if (loc.id === "loc-5") {
+      return {
+        ...loc,
+        uccConfig: {
+          ...baseCfg,
+          contractNumber: "PO-CMB/2026/XII/0089",
+          mitraNpwp: "01.308.442.7-441.000",
+          topDays: 30,
+          slaTargetHeadcount: 2,
+          slaMinAttendancePercent: 98,
+          customSlaClauses: [
+            {
+              id: "sla-cmb-1",
+              label: "Kepatuhan Seragam & APD",
+              target: "100% wajib lengkap selama jam operasional pabrik",
+              active: true,
+            },
+            {
+              id: "sla-cmb-2",
+              label: "SLA Penggantian Personel",
+              target: "Maks. 1x24 jam untuk posisi kritikal shift",
+              active: true,
+            },
+            {
+              id: "sla-cmb-3",
+              label: "SLA Verifikasi & Approval UCC",
+              target: "Maks. 3 hari kerja setelah periode cut-off",
+              active: true,
+            },
+          ],
+        },
+      };
+    }
+
+    return {
+      ...loc,
+      uccConfig: baseCfg,
+    };
+  });
 
   const banks = ["BCA", "BRI", "BNI", "Mandiri", "BTN", "SeaBank", "Bank Jago", "NeoBank"];
 
@@ -416,14 +496,66 @@ export function createSeedData(): AppDataState {
     },
   ];
 
+  const salaryComponents = DEFAULT_SALARY_COMPONENTS.map((c) => ({ ...c }));
+  const salaryStructures = createDefaultSalaryStructures(locations, workRules);
+  const payrollPeriods = createDefaultPayrollPeriods();
+
   const deductions: DeductionRecord[] = [];
   employees
     .filter((e) => e.status !== "Resign")
     .forEach((emp) => {
-      deductions.push(
-        { id: `pot-${emp.id}-adm`, karyawanId: emp.id, periode: CURRENT_PERIOD, jenis: "Admin Bank", nominal: 2500, isSystemKasbon: false, pinjamanId: null, keterangan: "Biaya transfer payroll" },
-        { id: `pot-${emp.id}-bpu`, karyawanId: emp.id, periode: CURRENT_PERIOD, jenis: "BPU / BPJS", nominal: 16800, isSystemKasbon: false, pinjamanId: null, keterangan: "Iuran BPJS Ketenagakerjaan" }
+      const bpjsInfo = getStructureBpjsInfo(
+        { salaryStructures, salaryComponents, locations, workRules },
+        emp
       );
+      // Periode bulan lalu (2026-11) untuk mendukung fitur "Salin Potongan Rutin dari Bulan Lalu"
+      deductions.push({
+        id: `pot-${emp.id}-adm-2026-11`,
+        karyawanId: emp.id,
+        periode: "2026-11",
+        jenis: "Admin Bank",
+        nominal: 2500,
+        isSystemKasbon: false,
+        pinjamanId: null,
+        keterangan: "Biaya transfer payroll Nov 2026",
+      });
+      if (!bpjsInfo.hasBpjs) {
+        deductions.push({
+          id: `pot-${emp.id}-bpu-2026-11`,
+          karyawanId: emp.id,
+          periode: "2026-11",
+          jenis: "BPU / BPJS",
+          nominal: 16800,
+          isSystemKasbon: false,
+          pinjamanId: null,
+          keterangan: "Iuran BPJS BPU Nov 2026",
+        });
+      }
+
+      // Periode berjalan (2026-12)
+      deductions.push({
+        id: `pot-${emp.id}-adm`,
+        karyawanId: emp.id,
+        periode: CURRENT_PERIOD,
+        jenis: "Admin Bank",
+        nominal: 2500,
+        isSystemKasbon: false,
+        pinjamanId: null,
+        keterangan: "Biaya transfer payroll",
+      });
+      // Anti-dobel: hanya beri potongan BPU manual bila struktur gaji belum memotong BPJS otomatis
+      if (!bpjsInfo.hasBpjs) {
+        deductions.push({
+          id: `pot-${emp.id}-bpu`,
+          karyawanId: emp.id,
+          periode: CURRENT_PERIOD,
+          jenis: "BPU / BPJS",
+          nominal: 16800,
+          isSystemKasbon: false,
+          pinjamanId: null,
+          keterangan: "Iuran BPJS Ketenagakerjaan (BPU)",
+        });
+      }
       if (["emp-1", "emp-2", "emp-4", "emp-6", "emp-9"].includes(emp.id)) {
         deductions.push({
           id: `pot-${emp.id}-srg`,
@@ -455,6 +587,15 @@ export function createSeedData(): AppDataState {
 
   const settings: AppSettings = {
     companyName: "PT ADHI GUNA LESTARI PERKASA",
+    companyAddress: "Jl. Terusan Kopo No. 118, Katapang, Kab. Bandung, Jawa Barat 40921",
+    companyCity: "Bandung",
+    companyPhone: "(022) 5891-4420",
+    companyEmail: "finance@adhigunalestari.co.id",
+    companyNpwp: "02.481.920.3-445.000",
+    isPkp: true,
+    invoiceBankName: "Bank Mandiri (KCP Bandung Kopo)",
+    invoiceBankAccount: "130-00-2481920-5",
+    invoiceBankHolder: "PT ADHI GUNA LESTARI PERKASA",
     businessMode: "hybrid",
     koperasiOpenDay: 5,
     koperasiCloseDay: 25,
@@ -474,7 +615,7 @@ export function createSeedData(): AppDataState {
     { id: "log-2", time: "2026-12-15 17:45 WIB", actor: "Asep Supriatna", role: "Korlap / Admin HR", modul: "Absensi", aksi: "Simpan Batch Harian", target: "DC JNT KATAPANG (2026-12-15)", detail: "4 karyawan aktif tersimpan (3x 12 Jam, 1x 10 Jam)" },
     { id: "log-3", time: "2026-12-10 15:05 WIB", actor: "Rina Marlina", role: "Admin Keuangan", modul: "Koperasi", aksi: "Cairkan Kasbon", target: "KSB-2612-002 (Hendra Wijaya)", detail: "Rp 400.000 dicairkan + bukti TF + auto-sync Potongan Gaji" },
     { id: "log-4", time: "2026-12-08 14:22 WIB", actor: "Rina Marlina", role: "Admin Keuangan", modul: "Koperasi", aksi: "Cairkan Kasbon", target: "KSB-2612-001 (Budi Santoso)", detail: "Rp 300.000 dicairkan + bukti TF + auto-sync Potongan Gaji" },
-    { id: "log-5", time: "2026-12-05 08:10 WIB", actor: "Yudi Pratama", role: "Super Admin", modul: "Potongan", aksi: "Isi Potongan Massal", target: "Periode 2026-12", detail: "Admin Bank Rp 2.500 & BPU Rp 16.800 untuk 11 karyawan" },
+    { id: "log-5", time: "2026-12-05 08:10 WIB", actor: "Yudi Pratama", role: "Admin Perusahaan", modul: "Potongan", aksi: "Isi Potongan Massal", target: "Periode 2026-12", detail: "Admin Bank Rp 2.500 & BPU Rp 16.800 untuk 11 karyawan" },
   ];
 
   const leaveRequests: LeaveRequest[] = [
@@ -581,6 +722,10 @@ export function createSeedData(): AppDataState {
     shifts,
     workRules,
     shiftSchedules,
+    salaryComponents,
+    salaryStructures,
+    payrollPeriods,
+    activePayrollPeriodId: payrollPeriods[0]?.id || "per-2026-12-all",
     banks,
     employees,
     attendance,
@@ -655,8 +800,27 @@ export function calcUpah(locations: LocationItem[], lokasiId: string, status: st
   return Math.round((rate / 12) * hours);
 }
 
-export function getPayrollSummary(data: AppDataState, empId: string, periode = CURRENT_PERIOD): PayrollSummary {
-  const att = data.attendance.filter((a) => a.karyawanId === empId && a.tanggal.startsWith(periode));
+export function getPayrollSummary(
+  data: AppDataState,
+  empId: string,
+  periode = CURRENT_PERIOD,
+  periodId?: string
+): PayrollSummary {
+  const emp = data.employees.find((e) => e.id === empId);
+  const periodObj = periodId
+    ? resolveActivePayrollPeriod(data, periodId)
+    : resolveActivePayrollPeriod(data);
+  const useCustomRange = Boolean(periodId && periodObj);
+  const effectiveMonth = useCustomRange && periodObj ? periodObj.periodeBulan : periode;
+
+  const att = data.attendance.filter((a) => {
+    if (a.karyawanId !== empId) return false;
+    if (useCustomRange && periodObj) {
+      return a.tanggal >= periodObj.startDate && a.tanggal <= periodObj.endDate;
+    }
+    return a.tanggal.startsWith(effectiveMonth);
+  });
+
   let hadir = 0;
   let hariPenuh = 0;
   let hariSetengah = 0;
@@ -701,15 +865,23 @@ export function getPayrollSummary(data: AppDataState, empId: string, periode = C
     }
   });
 
-  const gajiKotor = upahPokok + upahLembur;
-  const pots = data.deductions.filter((d) => d.karyawanId === empId && d.periode === periode);
+  const structure = emp ? resolveEmployeeSalaryStructure(data, emp) : null;
+  const { earningLines, deductionLines, tunjanganTotal, potonganStrukturTotal } =
+    computeStructureComponents(structure, data.salaryComponents, {
+      hadir,
+      hariPenuh,
+      upahPokok,
+    });
+
+  const gajiKotor = upahPokok + upahLembur + tunjanganTotal;
+  const pots = data.deductions.filter((d) => d.karyawanId === empId && d.periode === effectiveMonth);
   const potNonKasbon = pots.filter((p) => !p.isSystemKasbon).reduce((s, p) => s + p.nominal, 0);
   const potKasbon = pots.filter((p) => p.isSystemKasbon).reduce((s, p) => s + p.nominal, 0);
-  const totalPotongan = dendaTelat + potNonKasbon + potKasbon;
+  const totalPotongan = dendaTelat + potonganStrukturTotal + potNonKasbon + potKasbon;
   const gajiBersih = Math.max(0, gajiKotor - totalPotongan);
 
   const activeLoans = data.loans.filter(
-    (l) => l.karyawanId === empId && l.periode === periode && ["Menunggu", "Diproses", "Dicairkan"].includes(l.status)
+    (l) => l.karyawanId === empId && l.periode === effectiveMonth && ["Menunggu", "Diproses", "Dicairkan"].includes(l.status)
   );
   const totalKasbonAktif = activeLoans.reduce((s, l) => s + l.nominal, 0);
   const step = data.settings.loanStep || 50000;
@@ -729,13 +901,22 @@ export function getPayrollSummary(data: AppDataState, empId: string, periode = C
     totalMenitTelat,
     upahPokok,
     upahLembur,
+    tunjanganTotal,
     dendaTelat,
     gajiKotor,
+    potonganStrukturTotal,
     potNonKasbon,
     potKasbon,
     totalPotongan,
     gajiBersih,
     pots,
+    earningLines,
+    deductionLines,
+    structureId: structure?.id,
+    structureName: structure?.nama,
+    periodId: periodObj?.id,
+    periodLabel: periodObj?.nama || fmtMonthId(effectiveMonth),
+    periodRange: periodObj ? `${fmtDateId(periodObj.startDate)} – ${fmtDateId(periodObj.endDate)}` : undefined,
     totalKasbonAktif,
     maxCap,
     sisaLimit,
@@ -744,10 +925,10 @@ export function getPayrollSummary(data: AppDataState, empId: string, periode = C
 
 export function getKoperasiSchedule(settings: AppSettings): { open: boolean; reason: string } {
   if (settings.overrideMode === "force_open") {
-    return { open: true, reason: "Dibuka manual oleh Super Admin (Override)." };
+    return { open: true, reason: "Dibuka manual oleh Admin Perusahaan (Override)." };
   }
   if (settings.overrideMode === "force_closed") {
-    return { open: false, reason: "Ditutup sementara oleh Super Admin (Override)." };
+    return { open: false, reason: "Ditutup sementara oleh Admin Perusahaan (Override)." };
   }
   const d = new Date(`${TODAY_DATE}T10:00:00`);
   const dayOfMonth = d.getDate();

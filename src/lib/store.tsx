@@ -9,6 +9,10 @@ import type {
   LeaveType,
   LocationItem,
   MitraAccount,
+  PayrollPeriod,
+  PayrollPeriodStatus,
+  SalaryComponent,
+  SalaryStructure,
   SessionUser,
   ShiftAssignment,
   ShiftDefinition,
@@ -46,6 +50,16 @@ import {
   makeDefaultUccNumber,
   resolveLocationUccConfig,
 } from "./ucc";
+import {
+  createDefaultPayrollPeriods,
+  createDefaultSalaryStructures,
+  createDefaultStructureForLocation,
+  DEFAULT_SALARY_COMPONENTS,
+  getPreviousMonthStr,
+  getStructureBpjsInfo,
+  isBpjsDeductionName,
+  isRoutineDeductionName,
+} from "./payrollConfig";
 
 const STORAGE_KEY = "pps_ledger_app_v2";
 
@@ -71,7 +85,10 @@ interface AppContextValue {
   logout: () => void;
   resetDemoData: () => void;
   addEmployee: (emp: Omit<Employee, "id" | "status" | "password">) => { ok: boolean; error?: string };
-  updateEmployeeWorkConfig: (empId: string, patch: { workRuleId?: string; defaultShiftId?: string }) => void;
+  updateEmployeeWorkConfig: (
+    empId: string,
+    patch: { workRuleId?: string; defaultShiftId?: string; salaryStructureId?: string }
+  ) => void;
   bulkUpdateEmployeeWorkRule: (empIds: string[], workRuleId: string) => { ok: boolean; error?: string; count?: number };
   importSampleEmployees: () => number;
   resetEmployeePassword: (empId: string) => string | null;
@@ -96,8 +113,14 @@ interface AppContextValue {
     periode: string,
     jenis: string,
     nominal: number,
-    keterangan: string
-  ) => { ok: boolean; error?: string; count?: number };
+    keterangan: string,
+    valueMode?: "nominal" | "percent"
+  ) => { ok: boolean; error?: string; count?: number; skippedBpjsCount?: number };
+  copyRoutineDeductionsFromPrevMonth: (
+    targetPeriod: string,
+    lokasiId?: string
+  ) => { ok: boolean; error?: string; copiedCount?: number; skippedBpjsCount?: number; sourcePeriod?: string };
+  cleanupDuplicateBpjsDeductions: (periode: string) => number;
   togglePayrollLock: (lock: boolean) => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
   addBank: (name: string) => { ok: boolean; error?: string };
@@ -156,6 +179,22 @@ interface AppContextValue {
   approveUccByMitra: (lokasiId: string, periode: string) => { ok: boolean; error?: string };
   reopenUccToDraft: (lokasiId: string, periode: string) => void;
   issueInvoiceFromUcc: (lokasiId: string, periode: string, customInvoiceNumber?: string) => { ok: boolean; error?: string };
+  updateLocationShifts: (locId: string, shiftIds: string[]) => { ok: boolean; error?: string };
+  saveSalaryComponent: (input: Omit<SalaryComponent, "id"> & { id?: string }) => { ok: boolean; error?: string };
+  deleteSalaryComponent: (id: string) => { ok: boolean; error?: string };
+  saveSalaryStructure: (
+    input: Omit<SalaryStructure, "id"> & { id?: string },
+    options?: { resetEmployeeOverrides?: boolean }
+  ) => { ok: boolean; error?: string };
+  deleteSalaryStructure: (id: string) => { ok: boolean; error?: string };
+  assignEmployeesToStructure: (
+    structureId: string,
+    employeeIds: string[]
+  ) => { ok: boolean; error?: string; count?: number };
+  savePayrollPeriod: (input: Omit<PayrollPeriod, "id"> & { id?: string }) => { ok: boolean; error?: string };
+  deletePayrollPeriod: (id: string) => { ok: boolean; error?: string };
+  setActivePayrollPeriod: (id: string) => void;
+  updatePayrollPeriodStatus: (id: string, status: PayrollPeriodStatus) => { ok: boolean; error?: string };
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -180,6 +219,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (raw) {
         const parsed = JSON.parse(raw) as AppDataState;
         if (parsed && Array.isArray(parsed.employees)) {
+          if (parsed.session && parsed.session.role === "super_admin" && parsed.session.roleLabel === "Super Admin") {
+            parsed.session.roleLabel = "Admin Perusahaan";
+          }
           if (parsed.settings && parsed.settings.companyName === "PT. PUTRA PERDANA SELARAS") {
             parsed.settings.companyName = "PT ADHI GUNA LESTARI PERKASA";
           }
@@ -241,6 +283,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (!Array.isArray(parsed.uccRecords)) {
             parsed.uccRecords = seedFresh.uccRecords;
           }
+          if (!Array.isArray(parsed.salaryComponents) || parsed.salaryComponents.length === 0) {
+            parsed.salaryComponents = DEFAULT_SALARY_COMPONENTS.map((c) => ({ ...c }));
+          } else {
+            // Pastikan komponen BPJS BPU Flat & Jaminan Pensiun tersedia & bersihkan seragam manual lama
+            const comps = [...parsed.salaryComponents];
+            const existingIds = new Set(comps.map((c) => c.id));
+            ["cmp-bpjs-jp", "cmp-bpjs-bpu"].forEach((cid) => {
+              if (!existingIds.has(cid)) {
+                const def = DEFAULT_SALARY_COMPONENTS.find((c) => c.id === cid);
+                if (def) comps.push({ ...def });
+              }
+            });
+            parsed.salaryComponents = comps.filter(
+              (c) => !(c.id === "cmp-seragam" && c.calcType === "manual")
+            );
+          }
+          if (!Array.isArray(parsed.salaryStructures) || parsed.salaryStructures.length === 0) {
+            parsed.salaryStructures = createDefaultSalaryStructures(
+              parsed.locations || seedFresh.locations,
+              parsed.workRules || seedFresh.workRules
+            );
+          }
+          if (!Array.isArray(parsed.payrollPeriods) || parsed.payrollPeriods.length === 0) {
+            parsed.payrollPeriods = createDefaultPayrollPeriods();
+          }
+          if (!parsed.activePayrollPeriodId) {
+            parsed.activePayrollPeriodId = parsed.payrollPeriods[0]?.id || "per-2026-12-all";
+          }
+          // Migrasi anti-dobel BPJS & seed potongan rutin bulan lalu (2026-11)
+          if (Array.isArray(parsed.deductions)) {
+            const empMap = new Map(parsed.employees.map((e) => [e.id, e]));
+            parsed.deductions = parsed.deductions.filter((d) => {
+              if (d.id === `pot-${d.karyawanId}-bpu`) {
+                const emp = empMap.get(d.karyawanId);
+                if (emp && getStructureBpjsInfo(parsed, emp).hasBpjs) {
+                  return false;
+                }
+              }
+              return true;
+            });
+            if (!parsed.deductions.some((d) => d.periode === "2026-11")) {
+              const prevSeed = seedFresh.deductions.filter((d) => d.periode === "2026-11");
+              parsed.deductions = [...prevSeed, ...parsed.deductions];
+            }
+          }
           // Migrasi otomatis multi-shift, skema kerja/upah (workRules), dan roster mingguan
           if (!Array.isArray(parsed.shifts) || parsed.shifts.length === 0) {
             parsed.shifts = seedFresh.shifts;
@@ -281,6 +368,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               defaultShiftId: e.defaultShiftId || se?.defaultShiftId || parsed.shifts[0]?.id || DEFAULT_SHIFTS[0].id,
             };
           });
+          // Migrasi opsional Kop Surat, NPWP & Rekening Invoice hanya bila field belum pernah ada (undefined)
+          if (parsed.settings) {
+            const s = parsed.settings;
+            const fs = seedFresh.settings;
+            parsed.settings = {
+              ...s,
+              companyAddress: s.companyAddress !== undefined ? s.companyAddress : fs.companyAddress,
+              companyCity: s.companyCity !== undefined ? s.companyCity : fs.companyCity,
+              companyPhone: s.companyPhone !== undefined ? s.companyPhone : fs.companyPhone,
+              companyEmail: s.companyEmail !== undefined ? s.companyEmail : fs.companyEmail,
+              companyNpwp: s.companyNpwp !== undefined ? s.companyNpwp : fs.companyNpwp,
+              isPkp: s.isPkp !== undefined ? s.isPkp : fs.isPkp,
+              invoiceBankName: s.invoiceBankName !== undefined ? s.invoiceBankName : fs.invoiceBankName,
+              invoiceBankAccount: s.invoiceBankAccount !== undefined ? s.invoiceBankAccount : fs.invoiceBankAccount,
+              invoiceBankHolder: s.invoiceBankHolder !== undefined ? s.invoiceBankHolder : fs.invoiceBankHolder,
+            };
+          }
           setData(parsed);
         }
       }
@@ -450,15 +554,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateEmployeeWorkConfig = useCallback(
-    (empId: string, patch: { workRuleId?: string; defaultShiftId?: string }) => {
+    (empId: string, patch: { workRuleId?: string; defaultShiftId?: string; salaryStructureId?: string }) => {
       persist((prev) => {
         const emp = prev.employees.find((e) => e.id === empId);
         if (!emp) return prev;
         const hasRulePatch = "workRuleId" in patch;
         const nextRuleId = hasRulePatch ? (patch.workRuleId || undefined) : emp.workRuleId;
+        const hasStructPatch = "salaryStructureId" in patch;
+        const nextStructId = hasStructPatch ? (patch.salaryStructureId || undefined) : emp.salaryStructureId;
         const nextRuleLabel = nextRuleId
           ? prev.workRules.find((r) => r.id === nextRuleId)?.nama || nextRuleId
           : "Ikuti Default Perusahaan";
+        const nextStructLabel = nextStructId
+          ? (prev.salaryStructures || []).find((s) => s.id === nextStructId)?.nama || nextStructId
+          : "Default Perusahaan";
         const nextShift = prev.shifts.find((s) => s.id === (patch.defaultShiftId ?? emp.defaultShiftId));
         return {
           ...prev,
@@ -467,6 +576,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ? {
                   ...e,
                   workRuleId: nextRuleId,
+                  salaryStructureId: nextStructId,
                   defaultShiftId: patch.defaultShiftId ?? e.defaultShiftId,
                 }
               : e
@@ -474,13 +584,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           auditLogs: withAudit(
             prev,
             "Karyawan",
-            "Ubah Skema Kerja & Shift",
+            "Ubah Skema, Struktur & Shift",
             emp.nama,
-            `Skema: ${nextRuleLabel} • Shift Default: ${nextShift?.nama || "-"}`
+            `Struktur: ${nextStructLabel} • Skema: ${nextRuleLabel} • Shift: ${nextShift?.nama || "-"}`
           ),
         };
       });
-      showToast("Skema kerja & shift default karyawan diperbarui.");
+      showToast("Konfigurasi struktur gaji, skema kerja & shift karyawan diperbarui.");
     },
     [persist, showToast]
   );
@@ -926,8 +1036,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       periode: string,
       jenis: string,
       nominal: number,
-      keterangan: string
-    ): { ok: boolean; error?: string; count?: number } => {
+      keterangan: string,
+      valueMode: "nominal" | "percent" = "nominal"
+    ): { ok: boolean; error?: string; count?: number; skippedBpjsCount?: number } => {
       const cleanJenis = jenis.trim();
       if (!cleanJenis) {
         return { ok: false, error: "Jenis potongan wajib diisi." };
@@ -935,13 +1046,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (cleanJenis.toLowerCase().includes("kasbon")) {
         return { ok: false, error: "Kategori Kasbon Koperasi dikelola otomatis dari pencairan pinjaman." };
       }
+      if (valueMode === "percent" && (nominal < 0 || nominal > 100)) {
+        return { ok: false, error: "Persentase potongan harus berada di antara 0% sampai 100%." };
+      }
       const uniqueIds = Array.from(new Set(karyawanIds));
-      const targets = data.employees.filter((e) => e.status !== "Resign" && uniqueIds.includes(e.id));
-      if (targets.length === 0) {
+      const rawTargets = data.employees.filter((e) => e.status !== "Resign" && uniqueIds.includes(e.id));
+      if (rawTargets.length === 0) {
         return { ok: false, error: "Pilih minimal 1 karyawan terlebih dahulu." };
       }
+
+      // Proteksi Anti-Dobel BPJS: cegah pemotongan BPJS manual pada karyawan yang sudah ikut BPJS otomatis di Struktur Gaji
+      const isBpjs = isBpjsDeductionName(cleanJenis);
+      let skippedBpjsCount = 0;
+      const targets =
+        isBpjs && nominal > 0
+          ? rawTargets.filter((emp) => {
+              const info = getStructureBpjsInfo(data, emp);
+              if (info.hasBpjs) {
+                skippedBpjsCount += 1;
+                return false;
+              }
+              return true;
+            })
+          : rawTargets;
+
+      if (targets.length === 0) {
+        return {
+          ok: false,
+          error:
+            "Semua karyawan terpilih sudah memiliki potongan BPJS otomatis di Struktur Gaji. Dicegah otomatis agar tidak terpotong ganda.",
+          skippedBpjsCount,
+        };
+      }
+
       const targetPeriode = periode || CURRENT_PERIOD;
-      const cleanKet = keterangan.trim() || `Potongan ${targetPeriode}`;
+      const baseKet = keterangan.trim() || `Potongan ${targetPeriode}`;
 
       persist((prev) => {
         const nextDeds = [...prev.deductions];
@@ -953,20 +1092,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               d.jenis.toLowerCase() === cleanJenis.toLowerCase() &&
               !d.isSystemKasbon
           );
-          if (nominal === 0) {
+          let computedNominal = Math.round(nominal);
+          let finalKet = baseKet;
+          if (valueMode === "percent" && nominal > 0) {
+            const sum = getPayrollSummary(prev, emp.id, targetPeriode);
+            computedNominal = Math.round((sum.upahPokok * nominal) / 100);
+            finalKet = `${nominal}% × Upah Pokok (${baseKet})`;
+          }
+
+          if (nominal === 0 || computedNominal <= 0) {
             if (idx >= 0) nextDeds.splice(idx, 1);
           } else if (idx >= 0) {
-            nextDeds[idx] = { ...nextDeds[idx], jenis: cleanJenis, nominal, keterangan: cleanKet };
+            nextDeds[idx] = { ...nextDeds[idx], jenis: cleanJenis, nominal: computedNominal, keterangan: finalKet };
           } else {
             nextDeds.push({
               id: `pot-${emp.id}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
               karyawanId: emp.id,
               periode: targetPeriode,
               jenis: cleanJenis,
-              nominal,
+              nominal: computedNominal,
               isSystemKasbon: false,
               pinjamanId: null,
-              keterangan: cleanKet,
+              keterangan: finalKet,
             });
           }
         });
@@ -975,8 +1122,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           targets.length === 1 ? `${targets[0].nama} — ${cleanJenis}` : `${cleanJenis} (${targets.length} org)`;
         const detail =
           nominal === 0
-            ? `Dihapus (${targetPeriode}) • ${cleanKet}`
-            : `Nominal ${fmtRp(nominal)} (${targetPeriode}) • ${cleanKet}`;
+            ? `Dihapus (${targetPeriode}) • ${baseKet}`
+            : valueMode === "percent"
+              ? `Tarif ${nominal}% Upah Pokok (${targetPeriode}) • ${baseKet}`
+              : `Nominal ${fmtRp(nominal)} (${targetPeriode}) • ${baseKet}`;
         return {
           ...prev,
           deductions: nextDeds,
@@ -984,44 +1133,201 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
       });
 
+      const skipNote =
+        skippedBpjsCount > 0 ? ` (${skippedBpjsCount} org dilewati karena sudah ikut BPJS Struktur)` : "";
       showToast(
         nominal === 0
           ? `Potongan ${cleanJenis} dihapus untuk ${targets.length} karyawan.`
           : targets.length === 1
-            ? `Potongan ${cleanJenis} untuk ${targets[0].nama} diperbarui.`
-            : `Potongan ${cleanJenis} diterapkan ke ${targets.length} karyawan.`
+            ? `Potongan ${cleanJenis} untuk ${targets[0].nama} diperbarui.${skipNote}`
+            : `Potongan ${cleanJenis} diterapkan ke ${targets.length} karyawan.${skipNote}`
       );
-      return { ok: true, count: targets.length };
+      return { ok: true, count: targets.length, skippedBpjsCount };
     },
-    [data.employees, persist, showToast]
+    [data, persist, showToast]
+  );
+
+  const copyRoutineDeductionsFromPrevMonth = useCallback(
+    (
+      targetPeriod: string,
+      lokasiId?: string
+    ): { ok: boolean; error?: string; copiedCount?: number; skippedBpjsCount?: number; sourcePeriod?: string } => {
+      const sourcePeriod = getPreviousMonthStr(targetPeriod);
+      const activeEmps = data.employees.filter(
+        (e) => e.status !== "Resign" && (!lokasiId || e.lokasiId === lokasiId)
+      );
+      const allowedEmpMap = new Map(activeEmps.map((e) => [e.id, e]));
+      const prevRoutines = data.deductions.filter(
+        (d) =>
+          d.periode === sourcePeriod &&
+          !d.isSystemKasbon &&
+          isRoutineDeductionName(d.jenis) &&
+          allowedEmpMap.has(d.karyawanId)
+      );
+      if (prevRoutines.length === 0) {
+        return {
+          ok: false,
+          sourcePeriod,
+          error: `Belum ada data potongan rutin (Admin Bank / BPJS) pada periode ${sourcePeriod} untuk disalin.`,
+        };
+      }
+
+      let copiedCount = 0;
+      let skippedBpjsCount = 0;
+      const toCopy = prevRoutines.filter((d) => {
+        const emp = allowedEmpMap.get(d.karyawanId)!;
+        if (isBpjsDeductionName(d.jenis) && getStructureBpjsInfo(data, emp).hasBpjs) {
+          skippedBpjsCount += 1;
+          return false;
+        }
+        return true;
+      });
+
+      if (toCopy.length === 0) {
+        return {
+          ok: false,
+          sourcePeriod,
+          skippedBpjsCount,
+          error: `Tidak ada potongan yang disalin (${skippedBpjsCount} entri BPJS dilewati karena karyawan sudah ikut BPJS otomatis di Struktur Gaji).`,
+        };
+      }
+
+      copiedCount = toCopy.length;
+      persist((prev) => {
+        const nextDeds = [...prev.deductions];
+        toCopy.forEach((src) => {
+          const idx = nextDeds.findIndex(
+            (d) =>
+              d.karyawanId === src.karyawanId &&
+              d.periode === targetPeriod &&
+              d.jenis.toLowerCase() === src.jenis.toLowerCase() &&
+              !d.isSystemKasbon
+          );
+          const ket = `Salinan rutin dari ${sourcePeriod}`;
+          if (idx >= 0) {
+            nextDeds[idx] = { ...nextDeds[idx], nominal: src.nominal, keterangan: ket };
+          } else {
+            nextDeds.push({
+              id: `pot-${src.karyawanId}-cp-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+              karyawanId: src.karyawanId,
+              periode: targetPeriod,
+              jenis: src.jenis,
+              nominal: src.nominal,
+              isSystemKasbon: false,
+              pinjamanId: null,
+              keterangan: ket,
+            });
+          }
+        });
+        const locLabel = lokasiId
+          ? prev.locations.find((l) => l.id === lokasiId)?.nama || lokasiId
+          : "Semua Perusahaan";
+        return {
+          ...prev,
+          deductions: nextDeds,
+          auditLogs: withAudit(
+            prev,
+            "Potongan",
+            "Salin Potongan Rutin",
+            `${sourcePeriod} → ${targetPeriod} (${locLabel})`,
+            `${copiedCount} entri Admin Bank/BPJS disalin${skippedBpjsCount > 0 ? ` • ${skippedBpjsCount} BPJS Struktur dilewati` : ""}`
+          ),
+        };
+      });
+
+      showToast(
+        `${copiedCount} potongan rutin disalin dari ${sourcePeriod}${
+          skippedBpjsCount > 0 ? ` (${skippedBpjsCount} BPJS Struktur dilewati)` : ""
+        }.`
+      );
+      return { ok: true, copiedCount, skippedBpjsCount, sourcePeriod };
+    },
+    [data, persist, showToast]
+  );
+
+  const cleanupDuplicateBpjsDeductions = useCallback(
+    (periode: string): number => {
+      const empMap = new Map(data.employees.map((e) => [e.id, e]));
+      const dupIds = new Set<string>();
+      data.deductions.forEach((d) => {
+        if (d.periode !== periode || d.isSystemKasbon || !isBpjsDeductionName(d.jenis)) return;
+        const emp = empMap.get(d.karyawanId);
+        if (emp && getStructureBpjsInfo(data, emp).hasBpjs) {
+          dupIds.add(d.id);
+        }
+      });
+      if (dupIds.size === 0) return 0;
+      persist((prev) => ({
+        ...prev,
+        deductions: prev.deductions.filter((d) => !dupIds.has(d.id)),
+        auditLogs: withAudit(
+          prev,
+          "Potongan",
+          "Bersihkan BPJS Ganda",
+          `Periode ${periode}`,
+          `${dupIds.size} potongan BPJS manual dihapus karena sudah dicakup Struktur Gaji`
+        ),
+      }));
+      showToast(`${dupIds.size} potongan BPJS ganda berhasil dibersihkan.`);
+      return dupIds.size;
+    },
+    [data, persist, showToast]
   );
 
   const togglePayrollLock = useCallback(
     (lock: boolean) => {
+      const ts = makeTimestamp();
       persist((prev) => ({
         ...prev,
         settings: {
           ...prev.settings,
           payrollLocked: lock,
           payrollLockedBy: lock ? (prev.session?.name || "Admin") : "",
-          payrollLockedAt: lock ? makeTimestamp() : "",
+          payrollLockedAt: lock ? ts : "",
         },
+        payrollPeriods: (prev.payrollPeriods || []).map((p) =>
+          p.id === (prev.activePayrollPeriodId || "per-2026-12-all")
+            ? {
+                ...p,
+                status: lock ? "Terkunci" : "Diproses",
+                lockedBy: lock ? prev.session?.name || "Admin" : undefined,
+                lockedAt: lock ? ts : undefined,
+              }
+            : p
+        ),
         auditLogs: withAudit(
           prev,
           "Payroll",
           lock ? "Kunci Periode Payroll" : "Buka Kunci Periode",
           CURRENT_PERIOD,
-          lock ? "Absensi, Potongan & Kasbon dikunci; Slip Resmi diterbitkan" : "Dibuka kembali oleh Super Admin"
+          lock ? "Absensi, Potongan & Kasbon dikunci; Slip Resmi diterbitkan" : "Dibuka kembali oleh Admin Perusahaan"
         ),
       }));
-      showToast(lock ? "Periode Desember 2026 dikunci. Slip Resmi terbit." : "Kunci periode dibuka kembali.");
+      showToast(lock ? "Periode aktif dikunci. Slip Resmi terbit." : "Kunci periode dibuka kembali.");
     },
     [persist, showToast]
   );
 
   const updateSettings = useCallback(
     (patch: Partial<AppSettings>) => {
-      const isModeOnly = Object.keys(patch).length === 1 && "businessMode" in patch;
+      const keys = Object.keys(patch);
+      const isModeOnly = keys.length === 1 && "businessMode" in patch;
+      const isLogoOnly = keys.length === 1 && "companyLogo" in patch;
+      const isProfileUpdate = keys.some((k) =>
+        [
+          "companyName",
+          "companyLogo",
+          "companyAddress",
+          "companyCity",
+          "companyPhone",
+          "companyEmail",
+          "companyNpwp",
+          "isPkp",
+          "invoiceBankName",
+          "invoiceBankAccount",
+          "invoiceBankHolder",
+        ].includes(k)
+      );
       persist((prev) => {
         const next = { ...prev.settings, ...patch };
         return {
@@ -1030,15 +1336,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           auditLogs: withAudit(
             prev,
             "Pengaturan",
-            isModeOnly ? "Ubah Mode Bisnis" : "Ubah Pengaturan Sistem",
-            isModeOnly ? "Mode Operasional" : "Jadwal & Limit",
+            isModeOnly
+              ? "Ubah Mode Bisnis"
+              : isLogoOnly
+                ? patch.companyLogo
+                  ? "Ubah Logo Perusahaan"
+                  : "Reset Logo Perusahaan"
+                : isProfileUpdate
+                  ? "Ubah Profil & Kop Surat"
+                  : "Ubah Pengaturan Sistem",
+            isModeOnly
+              ? "Mode Operasional"
+              : isProfileUpdate
+                ? next.companyName
+                : "Jadwal & Limit",
             isModeOnly
               ? `Mode operasional diubah ke: ${next.businessMode === "direct" ? "Perusahaan Langsung" : next.businessMode === "outsourcing" ? "Khusus Outsourcing" : "Hybrid (Internal & Mitra)"}`
-              : `Tgl ${next.koperasiOpenDay}-${next.koperasiCloseDay}, Limit ${next.limitPercent}%, Admin ${fmtRp(next.flatAdminFee)}, Mode: ${next.overrideMode}`
+              : isLogoOnly
+                ? patch.companyLogo
+                  ? "Logo kustom perusahaan diunggah dan disinkronkan ke seluruh dokumen & tampilan."
+                  : "Logo dikembalikan ke ikon bawaan sistem."
+                : isProfileUpdate
+                  ? `Kop Surat & Legalitas diperbarui (PKP: ${next.isPkp === false ? "Non-PKP" : "PKP"}${next.companyNpwp ? ` • NPWP: ${next.companyNpwp}` : ""}${next.invoiceBankAccount ? ` • Rek: ${next.invoiceBankName || "Bank"} ${next.invoiceBankAccount}` : ""})`
+                  : `Tgl ${next.koperasiOpenDay}-${next.koperasiCloseDay}, Limit ${next.limitPercent}%, Admin ${fmtRp(next.flatAdminFee)}, Mode: ${next.overrideMode}`
           ),
         };
       });
-      showToast(isModeOnly ? "Mode operasional bisnis diperbarui." : "Pengaturan sistem tersimpan.");
+      showToast(
+        isModeOnly
+          ? "Mode operasional bisnis diperbarui."
+          : isLogoOnly
+            ? patch.companyLogo
+              ? "Logo perusahaan diperbarui di seluruh aplikasi & dokumen."
+              : "Logo perusahaan dikembalikan ke bawaan."
+            : isProfileUpdate
+              ? "Profil perusahaan & kop surat tersimpan."
+              : "Pengaturan sistem tersimpan."
+      );
     },
     [persist, showToast]
   );
@@ -1192,15 +1526,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       persist((prev) => ({
         ...prev,
         locations: [...prev.locations, newLoc],
+        salaryStructures: [
+          ...(prev.salaryStructures || []),
+          createDefaultStructureForLocation(newLoc, prev.workRules),
+        ],
         auditLogs: withAudit(
           prev,
           "Pengaturan",
           "Tambah Lokasi Pabrik",
           `${newLoc.nama} (${newLoc.kode})`,
-          `Tipe: ${defaultUnitType === "mitra" ? "Mitra Outsourcing" : "Internal"} • Default Skema: ${defRuleObj?.nama || "-"} • ${nextShiftIds.length} Shift • Denda: ${formatLatePenaltySummary(newLoc)}`
+          `Tipe: ${defaultUnitType === "mitra" ? "Mitra Outsourcing" : "Internal"} • Struktur Gaji default otomatis dibuat`
         ),
       }));
-      showToast(`Perusahaan ${newLoc.nama} ditambahkan.`);
+      showToast(`Perusahaan ${newLoc.nama} & Struktur Gaji standarnya ditambahkan.`);
       return { ok: true };
     },
     [data.locations, data.settings.businessMode, data.shifts, data.workRules, persist, showToast]
@@ -1929,7 +2267,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           value: Math.max(0, Number(c.value) || 0),
           catatan: c.catatan?.trim() || "",
         })),
+        contractNumber: (cfg.contractNumber || "").trim(),
+        mitraNpwp: (cfg.mitraNpwp || "").trim(),
+        topDays: Math.max(0, Math.min(365, Math.round(Number(cfg.topDays) || 0))),
+        slaTargetHeadcount: Math.max(0, Math.round(Number(cfg.slaTargetHeadcount) || 0)),
+        slaMinAttendancePercent: Math.max(0, Math.min(100, Number(cfg.slaMinAttendancePercent) || 0)),
+        customSlaClauses: (cfg.customSlaClauses || [])
+          .filter((cl) => cl.label.trim() || cl.target.trim())
+          .map((cl) => ({
+            ...cl,
+            label: cl.label.trim() || "Parameter SLA",
+            target: cl.target.trim() || "-",
+          })),
       };
+      const activeSlaCount = (cleaned.customSlaClauses || []).filter((c) => c.active).length;
       persist((prev) => ({
         ...prev,
         locations: prev.locations.map((l) =>
@@ -1938,12 +2289,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         auditLogs: withAudit(
           prev,
           "UCC & Billing",
-          "Simpan Konfigurasi UCC Kustom",
+          "Simpan Konfigurasi UCC & SLA",
           loc.nama,
-          `Tarif Billing ${fmtRp(cleaned.billingDailyRate)}/hr • ${cleaned.components.filter((c) => c.active).length} komponen aktif • Harga Mitra: ${cleaned.showPricingToMitra ? "Tampil" : "Tersembunyi"}`
+          `Tarif Billing ${fmtRp(cleaned.billingDailyRate)}/hr • ${cleaned.components.filter((c) => c.active).length} komponen aktif • ${activeSlaCount} klausul SLA${cleaned.contractNumber ? ` • Ref: ${cleaned.contractNumber}` : ""}`
         ),
       }));
-      showToast(`Konfigurasi UCC kustom ${loc.nama} tersimpan.`);
+      showToast(`Konfigurasi UCC & SLA ${loc.nama} tersimpan.`);
       return { ok: true };
     },
     [data.locations, persist, showToast]
@@ -2272,7 +2623,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             "UCC & Billing",
             "Buka Kunci UCC",
             `${loc?.nama || lokasiId} (${periode})`,
-            "Dikembalikan ke Draft oleh Super Admin untuk revisi"
+            "Dikembalikan ke Draft oleh Admin Perusahaan untuk revisi"
           ),
         };
       });
@@ -2325,6 +2676,394 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [data.locations, data.uccRecords, persist, showToast]
   );
 
+  // --- MANAJEMEN SHIFT: PEMETAAN SHIFT PER PERUSAHAAN ---
+  const updateLocationShifts = useCallback(
+    (locId: string, shiftIds: string[]): { ok: boolean; error?: string } => {
+      const loc = data.locations.find((l) => l.id === locId);
+      if (!loc) return { ok: false, error: "Perusahaan tidak ditemukan." };
+      const uniqueIds = Array.from(new Set(shiftIds));
+      if (uniqueIds.length === 0) {
+        return { ok: false, error: "Minimal 1 shift harus aktif pada setiap perusahaan." };
+      }
+      const primary = data.shifts.find((s) => s.id === uniqueIds[0]);
+      persist((prev) => ({
+        ...prev,
+        locations: prev.locations.map((l) =>
+          l.id === locId
+            ? {
+                ...l,
+                shiftIds: uniqueIds,
+                jamMasuk: primary ? primary.jamMasuk : l.jamMasuk,
+                jamPulang: primary ? primary.jamPulang : l.jamPulang,
+              }
+            : l
+        ),
+        auditLogs: withAudit(
+          prev,
+          "Manajemen Shift",
+          "Atur Shift Perusahaan",
+          loc.nama,
+          `${uniqueIds.length} shift aktif diterapkan`
+        ),
+      }));
+      showToast(`Daftar shift aktif ${loc.nama} diperbarui (${uniqueIds.length} shift).`);
+      return { ok: true };
+    },
+    [data.locations, data.shifts, persist, showToast]
+  );
+
+  // --- KOMPONEN GAJI ---
+  const saveSalaryComponent = useCallback(
+    (input: Omit<SalaryComponent, "id"> & { id?: string }): { ok: boolean; error?: string } => {
+      const cleanName = input.nama.trim();
+      const cleanKode = input.kode.trim().toUpperCase();
+      if (!cleanName || !cleanKode) {
+        return { ok: false, error: "Kode dan nama komponen gaji wajib diisi." };
+      }
+      const existing = data.salaryComponents || [];
+      if (existing.some((c) => c.kode.toUpperCase() === cleanKode && c.id !== input.id)) {
+        return { ok: false, error: `Kode komponen ${cleanKode} sudah digunakan.` };
+      }
+      const item: SalaryComponent = {
+        id: input.id || "cmp-" + Date.now(),
+        kode: cleanKode,
+        nama: cleanName,
+        kategori: input.kategori,
+        calcType: input.calcType,
+        defaultValue: Math.max(0, Number(input.defaultValue) || 0),
+        active: Boolean(input.active),
+        keterangan: (input.keterangan || "").trim(),
+      };
+      const isEdit = Boolean(input.id && existing.some((c) => c.id === input.id));
+      persist((prev) => {
+        const list = prev.salaryComponents || [];
+        return {
+          ...prev,
+          salaryComponents: isEdit
+            ? list.map((c) => (c.id === item.id ? item : c))
+            : [...list, item],
+          auditLogs: withAudit(
+            prev,
+            "Struktur Gaji",
+            isEdit ? "Ubah Komponen Gaji" : "Tambah Komponen Gaji",
+            `${item.kode} — ${item.nama}`,
+            `${item.kategori === "earning" ? "Penambah" : "Pengurang"} • Nilai default: ${item.defaultValue}`
+          ),
+        };
+      });
+      showToast(`Komponen gaji ${item.nama} disimpan.`);
+      return { ok: true };
+    },
+    [data.salaryComponents, persist, showToast]
+  );
+
+  const deleteSalaryComponent = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const target = (data.salaryComponents || []).find((c) => c.id === id);
+      if (!target) return { ok: false, error: "Komponen tidak ditemukan." };
+      persist((prev) => ({
+        ...prev,
+        salaryComponents: (prev.salaryComponents || []).filter((c) => c.id !== id),
+        salaryStructures: (prev.salaryStructures || []).map((st) => ({
+          ...st,
+          components: st.components.filter((ci) => ci.componentId !== id),
+        })),
+        auditLogs: withAudit(prev, "Struktur Gaji", "Hapus Komponen Gaji", target.nama, `Kode ${target.kode} dihapus`),
+      }));
+      showToast(`Komponen ${target.nama} dihapus.`);
+      return { ok: true };
+    },
+    [data.salaryComponents, persist, showToast]
+  );
+
+  // --- STRUKTUR GAJI PER PERUSAHAAN / GOLONGAN ---
+  const saveSalaryStructure = useCallback(
+    (
+      input: Omit<SalaryStructure, "id"> & { id?: string },
+      options?: { resetEmployeeOverrides?: boolean }
+    ): { ok: boolean; error?: string } => {
+      const cleanName = input.nama.trim();
+      const cleanKode = input.kode.trim().toUpperCase();
+      if (!cleanName || !cleanKode) {
+        return { ok: false, error: "Kode dan nama struktur gaji wajib diisi." };
+      }
+      if (!input.dailyRate || input.dailyRate <= 0) {
+        return { ok: false, error: "Tarif upah harian harus lebih dari Rp 0." };
+      }
+      const existing = data.salaryStructures || [];
+      const isEdit = Boolean(input.id && existing.some((s) => s.id === input.id));
+      const item: SalaryStructure = {
+        ...input,
+        id: input.id || "str-" + Date.now(),
+        kode: cleanKode,
+        nama: cleanName,
+        lokasiId: input.lokasiId || "",
+        dailyRate: Math.round(Number(input.dailyRate) || 100000),
+        overtimeHourlyRate: Math.max(0, Math.round(Number(input.overtimeHourlyRate) || 0)),
+        graceMinutes: Math.max(0, Math.round(Number(input.graceMinutes) || 0)),
+        latePenaltyPerMinute: Math.max(0, Math.round(Number(input.latePenaltyPerMinute) || 0)),
+        latePenaltyBlockMinutes: Math.max(1, Math.round(Number(input.latePenaltyBlockMinutes) || 30)),
+        latePenaltyPerBlock: Math.max(0, Math.round(Number(input.latePenaltyPerBlock) || 0)),
+      };
+
+      persist((prev) => {
+        const list = prev.salaryStructures || [];
+        let nextList = isEdit
+          ? list.map((s) => (s.id === item.id ? item : s))
+          : [...list, item];
+
+        // Jika dijadikan default untuk perusahaan, nonaktifkan flag default pada struktur lain di perusahaan tsb
+        if (item.lokasiId && item.isDefaultForLocation) {
+          nextList = nextList.map((s) =>
+            s.lokasiId === item.lokasiId && s.id !== item.id
+              ? { ...s, isDefaultForLocation: false }
+              : s
+          );
+        }
+
+        // Sinkronisasi 2-arah ke lokasi & aturan absensi agar hitungan harian selalu konsisten
+        const nextLocations =
+          item.lokasiId && item.isDefaultForLocation
+            ? prev.locations.map((l) =>
+                l.id === item.lokasiId
+                  ? {
+                      ...l,
+                      rate12h: item.dailyRate,
+                      defaultWorkRuleId: item.workRuleId,
+                      graceMinutes: item.graceMinutes,
+                      latePenaltyMode: item.latePenaltyMode,
+                      latePenaltyPerMinute: item.latePenaltyPerMinute,
+                      latePenaltyBlockMinutes: item.latePenaltyBlockMinutes,
+                      latePenaltyPerBlock: item.latePenaltyPerBlock,
+                      earlyOutPenaltyEnabled: item.earlyOutPenaltyEnabled,
+                    }
+                  : l
+              )
+            : prev.locations;
+
+        const nextEmployees =
+          options?.resetEmployeeOverrides && item.lokasiId
+            ? prev.employees.map((e) =>
+                e.lokasiId === item.lokasiId
+                  ? { ...e, workRuleId: undefined, salaryStructureId: undefined }
+                  : e
+              )
+            : prev.employees;
+
+        const locObj = prev.locations.find((l) => l.id === item.lokasiId);
+        return {
+          ...prev,
+          salaryStructures: nextList,
+          locations: nextLocations,
+          employees: nextEmployees,
+          auditLogs: withAudit(
+            prev,
+            "Struktur Gaji",
+            isEdit ? "Perbarui Struktur Gaji" : "Tambah Struktur Gaji",
+            item.nama,
+            `${locObj ? locObj.nama : "Template Global"} • Upah ${fmtRp(item.dailyRate)}/hr • ${item.components.filter((c) => c.active).length} komponen aktif`
+          ),
+        };
+      });
+      showToast(`Struktur gaji "${item.nama}" disimpan.`);
+      return { ok: true };
+    },
+    [data.salaryStructures, persist, showToast]
+  );
+
+  const deleteSalaryStructure = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const list = data.salaryStructures || [];
+      if (list.length <= 1) {
+        return { ok: false, error: "Minimal harus tersisa 1 struktur gaji aktif." };
+      }
+      const target = list.find((s) => s.id === id);
+      if (!target) return { ok: false, error: "Struktur gaji tidak ditemukan." };
+      persist((prev) => ({
+        ...prev,
+        salaryStructures: (prev.salaryStructures || []).filter((s) => s.id !== id),
+        employees: prev.employees.map((e) =>
+          e.salaryStructureId === id ? { ...e, salaryStructureId: undefined } : e
+        ),
+        auditLogs: withAudit(prev, "Struktur Gaji", "Hapus Struktur Gaji", target.nama, `Kode ${target.kode} dihapus`),
+      }));
+      showToast(`Struktur gaji "${target.nama}" dihapus.`);
+      return { ok: true };
+    },
+    [data.salaryStructures, persist, showToast]
+  );
+
+  const assignEmployeesToStructure = useCallback(
+    (structureId: string, employeeIds: string[]): { ok: boolean; error?: string; count?: number } => {
+      const target = (data.salaryStructures || []).find((s) => s.id === structureId);
+      if (!target) return { ok: false, error: "Struktur gaji tidak ditemukan." };
+      const selectedSet = new Set(employeeIds);
+
+      persist((prev) => ({
+        ...prev,
+        employees: prev.employees.map((e) => {
+          if (selectedSet.has(e.id)) {
+            // Jika struktur adalah default perusahaan karyawan tsb, cukup kosongkan override agar ikut default,
+            // atau set eksplisit jika struktur non-default / perusahaan lain
+            const nextId =
+              target.isDefaultForLocation && e.lokasiId === target.lokasiId ? undefined : target.id;
+            return { ...e, salaryStructureId: nextId };
+          }
+          // Jika sebelumnya karyawan ini dipasangkan ke struktur ini lalu dicabut ceklisnya, kembalikan ke default perusahaan
+          if (e.salaryStructureId === target.id) {
+            return { ...e, salaryStructureId: undefined };
+          }
+          return e;
+        }),
+        auditLogs: withAudit(
+          prev,
+          "Struktur Gaji",
+          "Atur Karyawan Struktur",
+          target.nama,
+          `${selectedSet.size} karyawan ditetapkan pada struktur ini`
+        ),
+      }));
+      showToast(`Penetapan karyawan untuk "${target.nama}" diperbarui (${selectedSet.size} orang).`);
+      return { ok: true, count: selectedSet.size };
+    },
+    [data.salaryStructures, persist, showToast]
+  );
+
+  // --- PERIODE PENGGAJIAN ---
+  const savePayrollPeriod = useCallback(
+    (input: Omit<PayrollPeriod, "id"> & { id?: string }): { ok: boolean; error?: string } => {
+      const cleanName = input.nama.trim();
+      const cleanKode = input.kode.trim().toUpperCase();
+      if (!cleanName || !cleanKode) {
+        return { ok: false, error: "Kode dan nama periode penggajian wajib diisi." };
+      }
+      if (!input.startDate || !input.endDate || input.endDate < input.startDate) {
+        return { ok: false, error: "Rentang tanggal cut-off tidak valid." };
+      }
+      const existing = data.payrollPeriods || [];
+      const isEdit = Boolean(input.id && existing.some((p) => p.id === input.id));
+      const item: PayrollPeriod = {
+        ...input,
+        id: input.id || "per-" + Date.now(),
+        kode: cleanKode,
+        nama: cleanName,
+        lokasiId: input.lokasiId || "",
+        catatan: (input.catatan || "").trim(),
+      };
+      persist((prev) => {
+        const list = prev.payrollPeriods || [];
+        return {
+          ...prev,
+          payrollPeriods: isEdit
+            ? list.map((p) => (p.id === item.id ? item : p))
+            : [item, ...list],
+          auditLogs: withAudit(
+            prev,
+            "Payroll",
+            isEdit ? "Ubah Periode Penggajian" : "Buat Periode Penggajian",
+            item.nama,
+            `Cut-off ${item.startDate} s/d ${item.endDate} • Bayar ${item.payDate}`
+          ),
+        };
+      });
+      showToast(`Periode penggajian "${item.nama}" disimpan.`);
+      return { ok: true };
+    },
+    [data.payrollPeriods, persist, showToast]
+  );
+
+  const deletePayrollPeriod = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const list = data.payrollPeriods || [];
+      if (list.length <= 1) {
+        return { ok: false, error: "Minimal harus ada 1 periode penggajian." };
+      }
+      const target = list.find((p) => p.id === id);
+      if (!target) return { ok: false, error: "Periode tidak ditemukan." };
+      if (target.status === "Terkunci" || target.status === "Dibayar") {
+        return { ok: false, error: "Periode yang sudah Terkunci atau Dibayar tidak dapat dihapus." };
+      }
+      persist((prev) => {
+        const nextList = (prev.payrollPeriods || []).filter((p) => p.id !== id);
+        return {
+          ...prev,
+          payrollPeriods: nextList,
+          activePayrollPeriodId:
+            prev.activePayrollPeriodId === id ? nextList[0]?.id : prev.activePayrollPeriodId,
+          auditLogs: withAudit(prev, "Payroll", "Hapus Periode Penggajian", target.nama, `Kode ${target.kode}`),
+        };
+      });
+      showToast(`Periode "${target.nama}" dihapus.`);
+      return { ok: true };
+    },
+    [data.payrollPeriods, persist, showToast]
+  );
+
+  const setActivePayrollPeriod = useCallback(
+    (id: string) => {
+      const target = (data.payrollPeriods || []).find((p) => p.id === id);
+      if (!target) return;
+      const isLocked = target.status === "Terkunci" || target.status === "Dibayar";
+      persist((prev) => ({
+        ...prev,
+        activePayrollPeriodId: id,
+        settings: {
+          ...prev.settings,
+          payrollLocked: isLocked,
+          payrollLockedBy: isLocked ? target.lockedBy || prev.session?.name || "Admin" : "",
+          payrollLockedAt: isLocked ? target.lockedAt || "" : "",
+        },
+      }));
+      showToast(`Periode aktif diubah ke "${target.nama}".`);
+    },
+    [data.payrollPeriods, persist, showToast]
+  );
+
+  const updatePayrollPeriodStatus = useCallback(
+    (id: string, status: PayrollPeriodStatus): { ok: boolean; error?: string } => {
+      const target = (data.payrollPeriods || []).find((p) => p.id === id);
+      if (!target) return { ok: false, error: "Periode tidak ditemukan." };
+      const ts = makeTimestamp();
+      persist((prev) => {
+        const actor = prev.session?.name || "Finance";
+        const isLocked = status === "Terkunci" || status === "Dibayar";
+        const isCurrentActive = (prev.activePayrollPeriodId || "per-2026-12-all") === id;
+        return {
+          ...prev,
+          payrollPeriods: (prev.payrollPeriods || []).map((p) =>
+            p.id === id
+              ? {
+                  ...p,
+                  status,
+                  lockedBy: isLocked ? p.lockedBy || actor : undefined,
+                  lockedAt: isLocked ? p.lockedAt || ts : undefined,
+                  paidAt: status === "Dibayar" ? ts : p.paidAt,
+                }
+              : p
+          ),
+          settings: isCurrentActive
+            ? {
+                ...prev.settings,
+                payrollLocked: isLocked,
+                payrollLockedBy: isLocked ? actor : "",
+                payrollLockedAt: isLocked ? ts : "",
+              }
+            : prev.settings,
+          auditLogs: withAudit(
+            prev,
+            "Payroll",
+            `Ubah Status Periode -> ${status}`,
+            target.nama,
+            `Cut-off ${target.startDate} s/d ${target.endDate}`
+          ),
+        };
+      });
+      showToast(`Status periode "${target.nama}" diubah ke ${status}.`);
+      return { ok: true };
+    },
+    [data.payrollPeriods, persist, showToast]
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -2358,6 +3097,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         applyBulkDeduction,
         saveSingleDeduction,
         applySelectedDeductions,
+        copyRoutineDeductionsFromPrevMonth,
+        cleanupDuplicateBpjsDeductions,
         togglePayrollLock,
         updateSettings,
         addBank,
@@ -2386,6 +3127,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         approveUccByMitra,
         reopenUccToDraft,
         issueInvoiceFromUcc,
+        updateLocationShifts,
+        saveSalaryComponent,
+        deleteSalaryComponent,
+        saveSalaryStructure,
+        deleteSalaryStructure,
+        assignEmployeesToStructure,
+        savePayrollPeriod,
+        deletePayrollPeriod,
+        setActivePayrollPeriod,
+        updatePayrollPeriodStatus,
       }}
     >
       {children}

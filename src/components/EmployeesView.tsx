@@ -127,6 +127,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       ibuKandung: String(fd.get("ibuKandung")),
       tglJoin: String(fd.get("tglJoin")),
       lokasiId: String(fd.get("lokasiId")),
+      salaryStructureId: String(fd.get("salaryStructureId") || "") || undefined,
       workRuleId: String(fd.get("workRuleId") || "") || undefined,
       defaultShiftId: String(fd.get("defaultShiftId") || "") || undefined,
       bank: String(fd.get("bank")),
@@ -451,8 +452,22 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                   const chosenLoc = data.locations.find((l) => l.id === addLokasiId);
                   const defRule = resolveLocationDefaultWorkRule(data.workRules, chosenLoc);
                   const locShifts = getShiftsForLocation(data.shifts, chosenLoc);
+                  const locStructures = (data.salaryStructures || []).filter(
+                    (s) => s.active && (!s.lokasiId || s.lokasiId === addLokasiId)
+                  );
                   return (
                     <>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Struktur Gaji (Tunjangan &amp; BPJS Otomatis)</label>
+                        <Select name="salaryStructureId" defaultValue="" className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
+                          <option value="">Ikuti Struktur Default Perusahaan</option>
+                          {locStructures.map((st) => (
+                            <option key={st.id} value={st.id}>
+                              {st.nama} ({fmtRp(st.dailyRate)}/hr)
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
                       <div>
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Skema Kerja &amp; Upah</label>
                         <Select name="workRuleId" defaultValue="" className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
