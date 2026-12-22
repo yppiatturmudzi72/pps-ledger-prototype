@@ -221,15 +221,18 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
     );
 
     if (showPricing) {
+      const finalCsvTotal =
+        liveCalc.pph23Enabled && liveCalc.pph23Nominal > 0
+          ? liveCalc.netPayableAfterPph23
+          : liveCalc.grandTotal;
       rows.push([]);
       rows.push(["", "RINGKASAN UCC", "", "", "", "", "", "", "", "", "", "Subtotal Biaya Langsung", liveCalc.subtotalDirectCost]);
       rows.push(["", "", "", "", "", "", "", "", "", "", "", "Management Fee", liveCalc.managementFeeNominal]);
       rows.push(["", "", "", "", "", "", "", "", "", "", "", `PPN (${liveCalc.ppnMode === "none" ? 0 : liveCalc.ppnPercent}%)`, liveCalc.ppnNominal]);
-      rows.push(["", "", "", "", "", "", "", "", "", "", "", "GRAND TOTAL TAGIHAN", liveCalc.grandTotal]);
       if (liveCalc.pph23Enabled && liveCalc.pph23Nominal > 0) {
-        rows.push(["", "", "", "", "", "", "", "", "", "", "", `Info Pot. PPh 23 (${liveCalc.pph23Percent}%)`, liveCalc.pph23Nominal]);
-        rows.push(["", "", "", "", "", "", "", "", "", "", "", "Net Dibayar Mitra", liveCalc.netPayableAfterPph23]);
+        rows.push(["", "", "", "", "", "", "", "", "", "", "", `Potongan PPh 23 (${liveCalc.pph23Percent}%)`, -liveCalc.pph23Nominal]);
       }
+      rows.push(["", "", "", "", "", "", "", "", "", "", "", "GRAND TOTAL TAGIHAN", finalCsvTotal]);
     }
 
     downloadCsv(`UCC_${activeLoc.kode}_${periode}.csv`, headers, rows);
@@ -463,10 +466,17 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
               {showPricing ? (
                 <>
                   <div className="text-xl sm:text-2xl font-bold tabular text-brand mt-1.5 truncate">
-                    {fmtRp(liveCalc.grandTotal)}
+                    {fmtRp(
+                      liveCalc.pph23Enabled && liveCalc.pph23Nominal > 0
+                        ? liveCalc.netPayableAfterPph23
+                        : liveCalc.grandTotal
+                    )}
                   </div>
                   <div className="text-xs text-slate-500 mt-1 tabular">
-                    Termasuk Fee &amp; PPN ({liveCalc.ppnMode === "none" ? "0%" : `${liveCalc.ppnPercent}%`})
+                    Termasuk Fee, PPN ({liveCalc.ppnMode === "none" ? "0%" : `${liveCalc.ppnPercent}%`})
+                    {liveCalc.pph23Enabled && liveCalc.pph23Nominal > 0
+                      ? ` & PPh 23 (${liveCalc.pph23Percent}%)`
+                      : ""}
                   </div>
                 </>
               ) : (
@@ -917,25 +927,28 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                   <div className="font-semibold tabular text-slate-900">{fmtRp(liveCalc.ppnNominal)}</div>
                 </div>
 
-                <div className="py-3 flex items-center justify-between gap-3 bg-brand/5 px-3 rounded border border-brand/20">
-                  <span className="font-bold text-base text-brand">Grand Total Tagihan (UCC)</span>
-                  <span className="font-bold text-lg tabular text-brand">{fmtRp(liveCalc.grandTotal)}</span>
-                </div>
-
                 {liveCalc.pph23Enabled && liveCalc.pph23Nominal > 0 && (
-                  <div className="pt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                    <span>
-                      Informasi Potongan PPh 23 ({liveCalc.pph23Percent}% atas Management Fee):{" "}
-                      <strong className="tabular text-slate-800">- {fmtRp(liveCalc.pph23Nominal)}</strong>
-                    </span>
-                    <span>
-                      Net Dibayar Mitra:{" "}
-                      <strong className="tabular text-slate-900 text-[13px]">
-                        {fmtRp(liveCalc.netPayableAfterPph23)}
-                      </strong>
-                    </span>
+                  <div className="py-2.5 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-medium text-slate-900">Potongan PPh Pasal 23</div>
+                      <div className="text-xs text-slate-500 tabular">
+                        {liveCalc.pph23Percent}% atas Management Fee ({fmtRp(liveCalc.managementFeeNominal)})
+                      </div>
+                    </div>
+                    <div className="font-semibold tabular text-red-700">- {fmtRp(liveCalc.pph23Nominal)}</div>
                   </div>
                 )}
+
+                <div className="py-3 flex items-center justify-between gap-3 bg-brand/5 px-3 rounded border border-brand/20">
+                  <span className="font-bold text-base text-brand">Grand Total Tagihan (UCC)</span>
+                  <span className="font-bold text-lg tabular text-brand">
+                    {fmtRp(
+                      liveCalc.pph23Enabled && liveCalc.pph23Nominal > 0
+                        ? liveCalc.netPayableAfterPph23
+                        : liveCalc.grandTotal
+                    )}
+                  </span>
+                </div>
               </div>
             </div>
           )}

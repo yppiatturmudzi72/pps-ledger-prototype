@@ -828,22 +828,16 @@ export function UccBuilderModal({ location, onClose, onSave }: UccBuilderModalPr
                     </span>
                     <span className="tabular text-slate-900">{fmtRp(simResult.ppn)}</span>
                   </div>
-                  <div className="flex justify-between gap-2 pt-2 border-t border-slate-300 text-[13px] font-bold text-brand">
-                    <span>Estimasi Tagihan</span>
-                    <span className="tabular">{fmtRp(simResult.grandTotal)}</span>
-                  </div>
                   {cfg.pph23Enabled && simResult.pph23 > 0 && (
-                    <div className="pt-1.5 border-t border-dashed border-slate-300 space-y-1 text-[11px] text-slate-600">
-                      <div className="flex justify-between gap-2">
-                        <span>Info Pot. PPh 23 ({cfg.pph23Percent}% Fee)</span>
-                        <span className="tabular">- {fmtRp(simResult.pph23)}</span>
-                      </div>
-                      <div className="flex justify-between gap-2 font-semibold text-slate-800">
-                        <span>Net Dibayar Mitra</span>
-                        <span className="tabular">{fmtRp(simResult.netPayable)}</span>
-                      </div>
+                    <div className="flex justify-between gap-2 text-slate-600">
+                      <span>Potongan PPh 23 ({cfg.pph23Percent}% Fee)</span>
+                      <span className="tabular text-red-700">- {fmtRp(simResult.pph23)}</span>
                     </div>
                   )}
+                  <div className="flex justify-between gap-2 pt-2 border-t border-slate-300 text-[13px] font-bold text-brand">
+                    <span>Grand Total Tagihan</span>
+                    <span className="tabular">{fmtRp(simResult.netPayable)}</span>
+                  </div>
                 </div>
               </div>
             </div>

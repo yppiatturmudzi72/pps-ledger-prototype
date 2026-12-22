@@ -262,7 +262,7 @@ export function DashboardView() {
           todayHadir,
           openDisputes,
           hariEfektif: calc.totalHariEfektif,
-          billingTotal: calc.grandTotal,
+          billingTotal: calc.netPayableAfterPph23 ?? calc.grandTotal,
           step,
           stageLabel,
           stageNote,

@@ -2591,7 +2591,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             "UCC & Billing",
             "Setujui & Kunci UCC",
             `${targetLoc.nama} (${periode})`,
-            `Disetujui oleh ${actor} • Total ${snapshot.totalHariEfektif} hari efektif • Nilai ${fmtRp(snapshot.grandTotal)}`
+            `Disetujui oleh ${actor} • Total ${snapshot.totalHariEfektif} hari efektif • Nilai ${fmtRp(snapshot.netPayableAfterPph23 ?? snapshot.grandTotal)}`
           ),
         };
       });

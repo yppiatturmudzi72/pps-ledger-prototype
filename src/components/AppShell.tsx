@@ -324,7 +324,7 @@ export function AppShell() {
       ? EMP_TITLES[empTab]
       : isMitra
         ? MITRA_TITLES[mitraTab]
-        : PAGE_TITLES[effectivePage] || "HRIS & Koperasi";
+        : PAGE_TITLES[effectivePage] || "HRIS";
 
   const logoSrc = resolveCompanyLogo(data.settings.companyLogo);
 
@@ -342,7 +342,7 @@ export function AppShell() {
             className="w-10 h-10 object-contain shrink-0 select-none"
           />
           <div className="min-w-0">
-            <div className="font-bold text-[15px] text-slate-900 truncate leading-tight">HRIS &amp; Koperasi</div>
+            <div className="font-bold text-[15px] text-slate-900 truncate leading-tight">HRIS</div>
             <div className="text-xs text-slate-500 truncate mt-0.5">{data.settings.companyName}</div>
           </div>
         </div>

@@ -66,7 +66,7 @@ export function LoginView() {
               <h1 className="text-base font-bold tracking-tight text-slate-900">
                 {data.settings.companyName}
               </h1>
-              <p className="text-[13px] text-slate-500">Sistem HRIS, Absensi, Payroll &amp; Koperasi</p>
+              <p className="text-[13px] text-slate-500">Sistem HRIS (Human Resource Information System)</p>
             </div>
           </div>
 

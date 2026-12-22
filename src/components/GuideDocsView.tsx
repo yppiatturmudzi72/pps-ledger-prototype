@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   ChevronDown,
@@ -19,175 +19,411 @@ import { ErdDiagram, WireframeScreenPreview, type WireframeScreenId } from "./Gu
 
 interface GuideModule {
   id: string;
-  number: string;
   title: string;
   summary: string;
-  roleSummary: string;
-  roles: Role[];
   screenId: WireframeScreenId;
   screenCaption: string;
   steps: string[];
   tips: string[];
+  requiresMitra?: boolean;
 }
 
-const GUIDE_MODULES: GuideModule[] = [
-  {
-    id: "akses-branding",
-    number: "01",
-    title: "Masuk Aplikasi & Identitas Perusahaan (White-Label)",
-    summary: "Cara masuk sesuai peran serta cara mengganti logo, kop surat, NPWP, dan rekening invoice di Pengaturan.",
-    roleSummary: "Semua Peran · Pengaturan oleh Admin Perusahaan",
-    roles: ["super_admin", "korlap", "finance", "mitra", "employee"],
-    screenId: "login",
-    screenCaption: "Pratinjau Layar Masuk (Tampilan Ponsel) — Logo dan nama perusahaan otomatis mengikuti Pengaturan.",
-    steps: [
-      "Buka halaman masuk aplikasi. Karyawan memilih tab Karyawan (NIK 16 digit), sedangkan Admin Perusahaan, Korlap/HR, Admin Keuangan, dan PIC Mitra memilih tab Admin / PIC Mitra.",
-      "Masukkan NIK atau username beserta kata sandi, lalu klik Masuk ke Sistem. Sistem otomatis membuka menu sesuai hak akses akun.",
-      "Khusus Admin Perusahaan: buka menu Pengaturan → Umum & Mode Bisnis untuk mengunggah logo perusahaan (PNG/JPG/WebP/SVG), memilih mode bisnis (Internal / Outsourcing / Hybrid), serta melengkapi profil Kop Surat, NPWP/PKP, dan Rekening Invoice.",
-      "Begitu logo atau profil disimpan, seluruh halaman Login, Sidebar, Slip Gaji, Berita Acara UCC, Proforma Invoice, Surat Kasbon, dan Dokumen Sistem langsung ikut berubah tanpa perlu ubah kode.",
-    ],
-    tips: [
-      "Semua kolom profil selain Nama Perusahaan bersifat opsional — kolom yang dikosongkan tidak akan tercetak pada Kop Surat.",
-      "Jika perusahaan berstatus Non-PKP, matikan centang PKP agar baris Faktur Pajak otomatis disembunyikan pada Surat Serah Terima.",
-    ],
+const ROLE_META: Record<Role, { label: string; subtitle: string; searchHint: string }> = {
+  employee: {
+    label: "Karyawan",
+    subtitle: "Panduan khusus Karyawan untuk absen foto & GPS, cek shift/riwayat, slip gaji, dan pengajuan kasbon.",
+    searchHint: "Cari panduan karyawan (absen, shift, izin, slip gaji, kasbon)...",
   },
-  {
-    id: "dashboard-monitoring",
-    number: "02",
-    title: "Dashboard Operasional & Antrean Persetujuan",
-    summary: "Memantau kehadiran harian, tren 7 hari, antrean izin/lembur, status kasbon, dan progres UCC dari satu layar.",
-    roleSummary: "Admin Perusahaan · Korlap / HR · Admin Keuangan",
-    roles: ["super_admin", "korlap", "finance"],
-    screenId: "dashboard",
-    screenCaption: "Pratinjau Dashboard Operasional (Tampilan Desktop) — 4 ringkasan utama, grafik tren 7 hari, dan daftar aksi cepat.",
-    steps: [
-      "Periksa 4 kartu ringkasan di bagian atas untuk melihat jumlah karyawan hadir, terlambat, izin/cuti, serta pengajuan yang menunggu tindakan.",
-      "Gunakan filter lokasi atau periode aktif bila ingin fokus memantau unit tertentu.",
-      "Tindak lanjuti antrean pengajuan (izin, lembur, tukar shift, koreksi absensi, atau kasbon) langsung dari daftar antrean.",
-      "Gunakan menu Audit Log (khusus Admin Perusahaan) untuk memeriksa riwayat perubahan data dan siapa yang melakukan persetujuan.",
-    ],
-    tips: [
-      "Korlap hanya melihat data dan antrean sesuai lokasi penempatan yang ditugaskan kepadanya.",
-      "Pastikan seluruh koreksi absensi dan pengajuan lembur selesai diverifikasi sebelum Admin Keuangan mengunci periode payroll.",
-    ],
+  korlap: {
+    label: "Korlap / Admin HR",
+    subtitle: "Panduan khusus Korlap / Admin HR untuk absensi lapangan, ACC koreksi/izin, roster shift, dan data tim.",
+    searchHint: "Cari panduan korlap (absensi, koreksi, izin, shift, karyawan)...",
   },
-  {
-    id: "absensi-gps",
-    number: "03",
-    title: "Absensi Foto Selfie, Geofence GPS & Izin / Lembur",
-    summary: "Panduan karyawan melakukan Check-In/Check-Out di radius lokasi kerja serta mengajukan izin, cuti, atau lembur.",
-    roleSummary: "Karyawan · Verifikasi oleh Korlap / HR",
-    roles: ["super_admin", "korlap", "employee"],
-    screenId: "absen_hp",
-    screenCaption: "Pratinjau Absensi Foto GPS (Tampilan Ponsel) — Validasi jarak geofence, kamera depan, dan jam masuk/pulang.",
-    steps: [
-      "Buka menu Absen di Portal Karyawan, pastikan izin lokasi (GPS) dan kamera pada browser HP aktif.",
-      "Periksa status radius lokasi di bawah jam. Jika berada dalam radius lokasi kerja, tombol Check-In aktif dan siap ditekan.",
-      "Ambil foto selfie untuk Check-In saat mulai kerja dan Check-Out saat selesai shift. Sistem otomatis mencatat jam, koordinat GPS, jarak dari titik lokasi, serta keterlambatan.",
-      "Jika sakit, izin, cuti, lembur, atau ingin tukar shift, ajukan melalui menu pengajuan di Portal Karyawan agar tercatat resmi dan dapat disetujui Korlap/HR.",
-    ],
-    tips: [
-      "Karyawan dapat mencetak rekap riwayat absensi bulanan ke format PDF langsung dari menu Riwayat/Profil.",
-      "Korlap tetap dapat melakukan input batch harian dan koreksi manual dengan alasan yang tercatat di log.",
-    ],
+  finance: {
+    label: "Admin Keuangan",
+    subtitle: "Panduan khusus Admin Keuangan untuk pencairan kasbon, penggajian, potongan anti-dobel BPJS, dan invoice.",
+    searchHint: "Cari panduan keuangan (kasbon, payroll, BPJS, transfer, invoice)...",
   },
-  {
-    id: "karyawan-penempatan",
-    number: "04",
-    title: "Data Master Karyawan, Rekening & Penempatan",
-    summary: "Menambah karyawan baru, mengatur penempatan lokasi, struktur gaji, rekening transfer, serta status aktif/resign.",
-    roleSummary: "Admin Perusahaan · Korlap / HR",
-    roles: ["super_admin", "korlap"],
-    screenId: "karyawan",
-    screenCaption: "Pratinjau Daftar Karyawan (Tampilan Desktop) — Pencarian NIK/nama, filter lokasi, struktur gaji, dan status.",
-    steps: [
-      "Buka menu Karyawan, gunakan kolom pencarian nama/NIK atau filter Lokasi dan Status untuk menemukan personel.",
-      "Klik + Tambah Karyawan untuk mendaftarkan personel baru lengkap dengan NIK 16 digit (dipakai login), lokasi penempatan, struktur gaji, bank, dan nomor rekening.",
-      "Jika ada penyesuaian tarif khusus per individu, gunakan kolom override tarif pada profil karyawan tanpa mengganggu karyawan lain.",
-      "Untuk karyawan yang sudah berhenti bekerja, ubah status menjadi Resign/Nonaktif — jangan dihapus agar riwayat absensi, slip gaji, dan kasbon tetap aman untuk audit.",
-    ],
-    tips: [
-      "Gunakan tombol Ekspor CSV untuk mengunduh daftar karyawan aktif sesuai filter yang sedang dipilih.",
-    ],
+  mitra: {
+    label: "PIC Mitra",
+    subtitle: "Panduan khusus PIC Mitra untuk verifikasi kehadiran personel, sanggahan, ACC UCC, dan cetak dokumen tagihan.",
+    searchHint: "Cari panduan mitra (kehadiran, sanggahan, ACC UCC, invoice)...",
   },
-  {
-    id: "shift-roster",
-    number: "05",
-    title: "Manajemen Shift, Roster Mingguan & Skema Upah",
-    summary: "Mengatur shift pagi/siang/malam (lintas hari), aturan keterlambatan, dan penjadwalan roster per lokasi.",
-    roleSummary: "Admin Perusahaan · Korlap / HR",
-    roles: ["super_admin", "korlap"],
-    screenId: "shift",
-    screenCaption: "Pratinjau Shift & Roster (Tampilan Desktop) — Definisi shift lintas hari, toleransi telat, dan jadwal personel.",
-    steps: [
-      "Buka menu Shift & Jadwal untuk membuat atau mengubah definisi shift (misal Shift Pagi 08:00–16:00 atau Shift Malam 20:00–08:00 lintas hari).",
-      "Atur skema kerja (Blok Harian atau Per Jam), toleransi keterlambatan (grace period), dan formula denda bila diberlakukan.",
-      "Susun roster jadwal karyawan pada kalender mingguan/harian agar perhitungan keterlambatan dan upah pada absensi GPS akurat.",
-      "Tinjau pengajuan Tukar Shift dari karyawan dan setujui jika penggantinya sesuai jadwal operasional.",
-    ],
-    tips: [
-      "Aktifkan penanda lintas hari untuk shift malam yang jam pulangnya jatuh pada tanggal berikutnya.",
-    ],
+  super_admin: {
+    label: "Admin Perusahaan",
+    subtitle: "Panduan khusus Admin Perusahaan untuk pengaturan logo/mode bisnis, struktur gaji, kontrol payroll, dan Dokumen Sistem.",
+    searchHint: "Cari panduan admin (logo, mode bisnis, geofence, struktur gaji, kunci payroll)...",
   },
-  {
-    id: "payroll-potongan",
-    number: "06",
-    title: "Payroll, Potongan Anti-Dobel BPJS & Slip Gaji Resmi",
-    summary: "Mengelola periode gaji, potongan rutin/manual, proteksi anti-dobel BPJS, penguncian periode, dan cetak Slip Gaji.",
-    roleSummary: "Admin Perusahaan · Admin Keuangan · Slip oleh Karyawan",
-    roles: ["super_admin", "finance", "employee"],
-    screenId: "payroll",
-    screenCaption: "Pratinjau Payroll & Potongan (Tampilan Desktop) — Rekap gaji kotor, potongan rutin/kasbon, dan cetak slip PDF.",
-    steps: [
-      "Buka menu Payroll & Potongan, pilih periode gaji aktif (bulanan, 2 mingguan, atau mingguan).",
-      "Tambahkan potongan rutin (misal Admin Bank atau iuran lain). Jika komponen BPJS sudah tercakup pada Struktur Gaji karyawan, sistem otomatis mencegah pemotongan BPJS ganda.",
-      "Periksa kolom Kasbon — seluruh pinjaman Koperasi yang berstatus Dicairkan pada periode berjalan otomatis masuk ke potongan tanpa input ulang.",
-      "Setelah seluruh angka diverifikasi, klik Kunci & Terbitkan Slip agar status slip karyawan berubah dari Estimasi Berjalan menjadi Final / Resmi, lalu unduh CSV transfer bank.",
-    ],
-    tips: [
-      "Karyawan dapat membuka dan mencetak Slip Gaji dalam format PDF langsung dari menu Slip pada Portal Karyawan.",
-      "Jika ditemukan revisi mendesak setelah periode dikunci, hanya Admin Perusahaan yang berwenang membuka kembali kunci periode.",
-    ],
-  },
-  {
-    id: "koperasi-kasbon",
-    number: "07",
-    title: "Koperasi Kasbon, Pencairan & Surat Perjanjian Resmi",
-    summary: "Alur pengajuan kasbon karyawan berbasis limit gaji berjalan, verifikasi Keuangan, upload bukti transfer, dan cetak surat.",
-    roleSummary: "Karyawan · Admin Keuangan · Admin Perusahaan",
-    roles: ["super_admin", "finance", "employee"],
-    screenId: "kasbon",
-    screenCaption: "Pratinjau Koperasi Kasbon (Dual Ponsel) — Pengajuan karyawan di kiri dan verifikasi/pencairan Keuangan di kanan.",
-    steps: [
-      "Karyawan membuka tab Kasbon untuk melihat sisa limit otomatis (berdasarkan persentase gaji kotor berjalan yang diatur di Pengaturan).",
-      "Isi nominal sesuai kelipatan yang berlaku dan kirim pengajuan. Status awal adalah Menunggu dan langsung tampil pada antrean Admin Keuangan.",
-      "Admin Keuangan memeriksa ajuan, mengubah status ke Diproses, lalu mencairkan dana dengan mengunggah bukti transfer. Sistem otomatis menyinkronkan potongan kasbon ke Payroll.",
-      "Cetak Surat Pengajuan & Perjanjian Kasbon (berkop perusahaan) dari tombol Cetak Surat untuk ditandatangani sebagai arsip resmi.",
-    ],
-    tips: [
-      "Admin Perusahaan dapat mengatur tanggal buka–tutup Koperasi, batas maksimal persen gaji, atau melakukan override buka/tutup manual di Pengaturan → Koperasi & Bank.",
-    ],
-  },
-  {
-    id: "ucc-mitra-invoice",
-    number: "08",
-    title: "Portal PIC Mitra, Kontrak SLA & Proforma Invoice",
-    summary: "Alur pengiriman Berita Acara Kehadiran (UCC), sanggahan PIC Mitra, klausul SLA fleksibel, hingga cetak Proforma Invoice & Serah Terima.",
-    roleSummary: "Admin Perusahaan · Admin Keuangan · PIC Mitra",
-    roles: ["super_admin", "finance", "mitra"],
-    screenId: "ucc_mitra",
-    screenCaption: "Pratinjau Portal PIC Mitra & UCC/Invoice (Tampilan Desktop) — Verifikasi kehadiran, sanggahan, ACC, dan cetak dokumen.",
-    steps: [
-      "Admin Perusahaan mengatur formula billing dan klausul SLA khusus per mitra pada menu Pengaturan → Perusahaan & Geofence → Atur UCC & SLA.",
-      "Di akhir periode, vendor mengirim draf UCC ke PIC Mitra. PIC Mitra login ke Portal Mitra untuk memeriksa rincian kehadiran per personel.",
-      "Jika ada selisih jam/hari kerja, PIC Mitra dapat mengirim Sanggahan langsung pada sistem; vendor merespons dan menyelesaikan sanggahan sebelum persetujuan.",
-      "Setelah sesuai, PIC Mitra klik Setujui UCC (ACC). Admin Keuangan kemudian dapat menerbitkan Proforma Invoice dan mencetak paket lengkap: Berita Acara UCC, Proforma Invoice, serta Surat Serah Terima Dokumen (A4 PDF).",
-    ],
-    tips: [
-      "Jika perusahaan beroperasi murni internal tanpa klien outsourcing, ubah Mode Bisnis ke Perusahaan Langsung di Pengaturan agar menu UCC & Mitra disembunyikan otomatis.",
-    ],
-  },
-];
+};
+
+const ROLE_GUIDES: Record<Role, GuideModule[]> = {
+  employee: [
+    {
+      id: "emp-login-profil",
+      title: "Masuk Portal Karyawan & Cek Profil Akun",
+      summary: "Cara masuk menggunakan NIK 16 digit, memeriksa data pribadi, rekening pencairan, serta mengganti kata sandi.",
+      screenId: "login",
+      screenCaption: "Pratinjau Halaman Masuk — Pilih tab Karyawan (NIK) lalu masukkan 16 digit NIK dan kata sandi Anda.",
+      steps: [
+        "Buka halaman masuk aplikasi dan pastikan tab Karyawan (NIK) aktif.",
+        "Ketik NIK KTP Anda (tepat 16 digit angka) dan kata sandi, lalu ketuk tombol Masuk.",
+        "Untuk memeriksa biodata, lokasi penempatan, atau rekening transfer gaji, buka tab Profil di navigasi bawah.",
+        "Ganti kata sandi secara berkala melalui menu Profil agar akun dan slip gaji Anda tetap aman.",
+      ],
+      tips: [
+        "Jika lupa kata sandi, hubungi Korlap atau Admin Perusahaan untuk reset akses.",
+        "Segera lapor ke Korlap/Admin jika nomor rekening pada profil berbeda dengan rekening aktif Anda.",
+      ],
+    },
+    {
+      id: "emp-absen-gps",
+      title: "Absensi Foto Selfie & Geofence GPS",
+      summary: "Langkah Check-In saat mulai kerja dan Check-Out saat pulang dengan verifikasi lokasi serta kamera depan.",
+      screenId: "absen_hp",
+      screenCaption: "Pratinjau Absensi Foto GPS — Pastikan berada di dalam radius lokasi sebelum menekan tombol absen.",
+      steps: [
+        "Ketuk tombol Absen di tengah navigasi bawah dan izinkan akses Kamera serta Lokasi (GPS) saat diminta browser.",
+        "Pastikan indikator jarak menampilkan status berada di dalam radius lokasi kerja Anda.",
+        "Ambil foto selfie yang jelas lalu tekan Check-In saat masuk kerja, dan ulangi Check-Out saat shift selesai.",
+        "Jam masuk, jam pulang, titik koordinat, dan bukti foto otomatis tercatat pada riwayat absensi Anda.",
+      ],
+      tips: [
+        "Aktifkan GPS berakurasi tinggi pada ponsel agar jarak terbaca cepat dan tepat.",
+        "Jika terjadi kendala jaringan atau lupa absen pulang, ajukan koreksi dari tab Riwayat Absen agar segera ditinjau Korlap.",
+      ],
+    },
+    {
+      id: "emp-dashboard-riwayat-izin",
+      title: "Dashboard Ringkas, Pengingat Shift & Pengajuan Izin / Lembur",
+      summary: "Memantau jam masuk/pulang hari ini, jadwal shift besok, 5 riwayat terakhir, serta mengajukan izin, sakit, cuti, atau lembur.",
+      screenId: "shift",
+      screenCaption: "Pratinjau Jadwal & Riwayat — Ketuk baris riwayat di Dashboard untuk membuka seluruh riwayat absensi Anda.",
+      steps: [
+        "Buka tab Dashboard untuk melihat kotak kehadiran hari ini, pengingat shift hari ini dan besok, serta 5 riwayat absensi terbaru.",
+        "Ketuk salah satu baris riwayat atau tombol Semua Riwayat untuk masuk ke daftar riwayat kehadiran lengkap sekaligus mencetak rekap PDF.",
+        "Untuk mengajukan Izin, Sakit, Cuti, Lembur, atau Tukar Shift, buka menu pengajuan di tab Absen, isi tanggal serta alasan, lalu kirim.",
+        "Pantau status persetujuan (Menunggu / Disetujui / Ditolak) langsung dari Dashboard atau halaman Riwayat.",
+      ],
+      tips: [
+        "Pengajuan lembur yang disetujui Korlap otomatis dihitung masuk ke upah lembur pada periode gaji berjalan.",
+      ],
+    },
+    {
+      id: "emp-slip-gaji",
+      title: "Melihat & Mencetak Slip Gaji PDF",
+      summary: "Memeriksa estimasi maupun slip gaji resmi periode berjalan, rincian tunjangan, potongan, dan unduh/cetak PDF.",
+      screenId: "payroll",
+      screenCaption: "Pratinjau Slip Gaji — Rincian hari hadir, upah pokok, lembur, tunjangan, potongan kasbon, dan gaji bersih.",
+      steps: [
+        "Buka tab Slip dari navigasi bawah atau ketuk kartu Ringkasan Gaji pada Dashboard Anda.",
+        "Periksa rincian hari kerja, jam lembur, tunjangan, denda keterlambatan (bila ada), serta potongan rutin dan kasbon.",
+        "Perhatikan label status slip: Estimasi Berjalan berarti periode masih berjalan, sedangkan Final / Resmi berarti payroll sudah dikunci.",
+        "Ketuk tombol Cetak / PDF untuk menyimpan atau mencetak slip gaji resmi Anda.",
+      ],
+      tips: [
+        "Jika ada selisih hari kerja pada slip berstatus Estimasi, segera ajukan koreksi absensi sebelum periode dikunci.",
+      ],
+    },
+    {
+      id: "emp-kasbon",
+      title: "Mengajukan Kasbon Koperasi & Cetak Surat",
+      summary: "Mengecek jadwal buka-tutup Koperasi, sisa limit otomatis dari gaji berjalan, hingga memantau pencairan dana.",
+      screenId: "kasbon",
+      screenCaption: "Pratinjau Pengajuan Kasbon — Limit dihitung otomatis dari gaji berjalan dan langsung terhubung ke potongan slip.",
+      steps: [
+        "Buka tab Kasbon untuk melihat status Koperasi (Buka/Tutup) dan sisa limit pinjaman yang tersedia bagi Anda.",
+        "Masukkan nominal kasbon sesuai batas minimal dan kelipatan yang berlaku, tambahkan catatan keperluan, lalu kirim pengajuan.",
+        "Pantau status ajuan Anda mulai dari Menunggu, Diproses, hingga Dicairkan beserta bukti transfer dari Admin Keuangan.",
+        "Gunakan tombol Cetak Surat untuk mencetak Surat Pengajuan atau Surat Perjanjian Kasbon sebagai arsip Anda.",
+      ],
+      tips: [
+        "Kasbon yang sudah berstatus Dicairkan akan otomatis terpotong di slip gaji bulan berjalan sesuai nominal kewajiban.",
+      ],
+    },
+  ],
+
+  korlap: [
+    {
+      id: "korlap-dashboard",
+      title: "Dashboard Lapangan & Pantau Kehadiran Tim",
+      summary: "Memantau jumlah hadir hari ini, karyawan belum absen/terlambat, dan antrean persetujuan pada lokasi tugas Anda.",
+      screenId: "dashboard",
+      screenCaption: "Pratinjau Dashboard Operasional — Ringkasan kehadiran tim hari ini dan daftar persetujuan cepat.",
+      steps: [
+        "Periksa 4 kartu ringkasan di bagian atas: Hadir Hari Ini, Perlu Dicek (belum absen & telat), Antrean ACC, serta status unit/mitra.",
+        "Tinjau daftar Status Absensi Tim Hari Ini untuk memastikan seluruh personel sudah Check-In sesuai jadwal shift-nya.",
+        "Gunakan tombol Setujui atau Tolak langsung pada blok Antrean Persetujuan untuk memproses koreksi dan izin/lembur secara cepat.",
+      ],
+      tips: [
+        "Seluruh data di akun Korlap otomatis terfokus pada lokasi penempatan yang menjadi tanggung jawab Anda.",
+      ],
+    },
+    {
+      id: "korlap-absensi-koreksi",
+      title: "Input Absensi Harian & ACC Koreksi / Izin / Lembur",
+      summary: "Mencatat kehadiran batch harian, memverifikasi foto GPS karyawan, dan menyetujui pengajuan koreksi maupun lembur.",
+      screenId: "absen_hp",
+      screenCaption: "Pratinjau Absensi & Verifikasi — Pantau jam masuk/pulang, bukti selfie GPS, dan status kehadiran tim.",
+      steps: [
+        "Buka menu Absensi & Shift lalu pilih sub-tab Input Absen untuk mencatat atau memperbarui status hadir, libur, sakit, izin, atau alpa secara cepat.",
+        "Buka sub-tab Koreksi & Izin untuk memeriksa alasan pengajuan koreksi absensi, izin/sakit/cuti, serta lembur dari anggota tim.",
+        "Klik Setujui bila valid, atau klik Tolak sambil menuliskan alasan penolakan agar karyawan mengetahui tindak lanjutnya.",
+        "Gunakan sub-tab Laporan untuk meninjau rekap bulanan dan mengekspor daftar kehadiran tim.",
+      ],
+      tips: [
+        "Pastikan seluruh antrean koreksi dan lembur tuntas sebelum Admin Keuangan mengunci periode payroll.",
+      ],
+    },
+    {
+      id: "korlap-karyawan",
+      title: "Mengelola Data Karyawan di Lokasi Tugas",
+      summary: "Mendaftarkan personel baru, memperbarui biodata dan rekening, serta mengubah status cuti/resign tanpa menghapus riwayat.",
+      screenId: "karyawan",
+      screenCaption: "Pratinjau Daftar Karyawan — Cari berdasarkan nama atau NIK 16 digit dan kelola status personel lokasi Anda.",
+      steps: [
+        "Buka menu Data Karyawan untuk melihat seluruh personel pada lokasi penempatan Anda.",
+        "Klik + Tambah Karyawan untuk mendaftarkan anggota baru lengkap dengan NIK 16 digit, nomor HP, rekening bank, dan shift bawaan.",
+        "Gunakan tombol edit pada baris karyawan jika ada pembaruan nomor HP, rekening, atau status kerja (Aktif / Cuti / Resign).",
+        "Gunakan tombol Ekspor CSV bila membutuhkan rekap daftar personel lapangan.",
+      ],
+      tips: [
+        "Jangan menghapus data karyawan yang berhenti; cukup ubah statusnya menjadi Resign/Nonaktif agar histori absen dan gaji tetap terjaga.",
+      ],
+    },
+    {
+      id: "korlap-shift",
+      title: "Menyusun Roster Shift & Persetujuan Tukar Shift",
+      summary: "Mengatur jadwal shift pagi, siang, dan malam lintas hari agar perhitungan telat serta upah tim akurat.",
+      screenId: "shift",
+      screenCaption: "Pratinjau Shift & Roster — Atur jadwal harian personel dan tinjau pengajuan tukar shift.",
+      steps: [
+        "Buka menu Absensi & Shift → sub-tab Jadwal Shift untuk melihat susunan roster mingguan seluruh personel di lokasi Anda.",
+        "Tetapkan shift Pagi, Siang, Malam (lintas hari), atau Libur pada tiap tanggal kerja karyawan.",
+        "Tinjau pengajuan Tukar Shift dari karyawan dan pastikan penggantian jadwal tidak mengosongkan pos kerja sebelum menyetujui.",
+      ],
+      tips: [
+        "Jadwal shift yang rapi memastikan sistem menghitung menit keterlambatan dan pengingat shift di aplikasi karyawan dengan akurat.",
+      ],
+    },
+    {
+      id: "korlap-ucc-mitra",
+      title: "Pengajuan Rekap UCC & Tanggapan Sanggahan Mitra",
+      summary: "Menyiapkan Berita Acara Kehadiran (UCC) untuk PIC Mitra serta menanggapi catatan sanggahan dari lapangan.",
+      screenId: "ucc_mitra",
+      screenCaption: "Pratinjau UCC Mitra — Kirim draf kehadiran ke PIC Mitra dan selesaikan sanggahan sebelum ACC.",
+      requiresMitra: true,
+      steps: [
+        "Buka menu UCC & Invoice Mitra menjelang akhir periode untuk memeriksa total hari efektif, jam kerja, dan lembur tim Anda.",
+        "Pastikan seluruh absensi dan lembur sudah final, lalu kirim draf UCC agar dapat diperiksa oleh PIC Mitra.",
+        "Jika PIC Mitra mengirimkan Sanggahan terkait selisih absen personel, buka tab Sanggahan, lakukan pengecekan lapangan, lalu kirim tanggapan penyelesaian.",
+        "Setelah PIC Mitra menekan Setujui (ACC), Admin Keuangan dapat langsung menerbitkan invoice resmi.",
+      ],
+      tips: [
+        "Pantau kotak Progress dengan Mitra di Dashboard Korlap agar tidak ada sanggahan yang terlewat.",
+      ],
+    },
+  ],
+
+  finance: [
+    {
+      id: "fin-dashboard",
+      title: "Dashboard Keuangan & Prioritas Harian",
+      summary: "Memantau antrean kasbon, total gaji bersih, status kunci periode payroll, serta kesiapan penagihan mitra.",
+      screenId: "dashboard",
+      screenCaption: "Pratinjau Dashboard Keuangan — Antrean kasbon langsung bisa diproses dan rekap payroll per lokasi tersedia dalam satu tampilan.",
+      steps: [
+        "Periksa 4 kartu utama di bagian atas: Antrean Kasbon, Gaji Bersih & status kunci periode, Kasbon Cair, serta kesiapan UCC/Potongan.",
+        "Proses atau cairkan antrean kasbon langsung dari blok Antrean Kasbon tanpa harus berpindah banyak halaman.",
+        "Tinjau tabel Ringkasan Payroll per Lokasi dan ketuk baris lokasi untuk langsung membuka rincian penggajian atau penagihannya.",
+      ],
+      tips: [
+        "Jika perusahaan memiliki mitra aktif, pantau juga blok Progress dengan Mitra untuk melihat UCC yang sudah di-ACC dan siap dibuatkan invoice.",
+      ],
+    },
+    {
+      id: "fin-kasbon",
+      title: "Verifikasi, Pencairan Kasbon & Surat Perjanjian",
+      summary: "Memproses pengajuan kasbon karyawan, mengunggah bukti transfer pencairan, dan mencetak surat resmi.",
+      screenId: "kasbon",
+      screenCaption: "Pratinjau Koperasi Kasbon — Verifikasi ajuan, cairkan dana dengan bukti transfer, dan sinkron otomatis ke slip gaji.",
+      steps: [
+        "Buka menu Koperasi Kasbon lalu filter status Menunggu untuk memeriksa ajuan baru beserta sisa limit karyawan.",
+        "Klik Proses untuk menandai ajuan sedang diverifikasi/disiapkan, atau Tolak dengan catatan alasan bila tidak memenuhi syarat.",
+        "Setelah transfer dilakukan, klik Cairkan dan unggah bukti transfer. Sistem otomatis memasukkan baris potongan Kasbon ke Payroll periode berjalan.",
+        "Cetak Surat Pengajuan (arsip) dan Surat Perjanjian Pinjaman (berkop resmi & kolom meterai) untuk ditandatangani kedua pihak.",
+      ],
+      tips: [
+        "Pencairan kasbon tidak dapat dilakukan apabila periode payroll bulan berjalan sudah dikunci.",
+      ],
+    },
+    {
+      id: "fin-payroll",
+      title: "Penggajian (Payroll), Anti-Dobel BPJS & CSV Bank",
+      summary: "Memverifikasi gaji kotor/bersih seluruh lokasi, mengelola potongan rutin tanpa dobel BPJS, dan menyiapkan transfer gaji.",
+      screenId: "payroll",
+      screenCaption: "Pratinjau Payroll & Potongan — Cek gaji bersih, kelola potongan rutin, cetak slip PDF, dan unduh CSV transfer bank.",
+      steps: [
+        "Buka menu Payroll & Gaji untuk memeriksa rekap upah pokok, lembur, tunjangan, denda telat, potongan rutin, dan potongan kasbon.",
+        "Gunakan sub-tab Potongan untuk menambahkan potongan massal atau individual. Sistem otomatis mencegah potongan BPJS ganda bila sudah aktif di Struktur Gaji.",
+        "Buka pratinjau Slip Gaji untuk memastikan rincian angka sebelum periode dikunci, lalu unduh CSV Transfer Bank sesuai rekening karyawan.",
+        "Koordinasikan dengan Admin Perusahaan untuk penguncian periode agar seluruh slip resmi diterbitkan.",
+      ],
+      tips: [
+        "Periksa juga menu Audit Log untuk memastikan setiap perubahan potongan dan pencairan kasbon tercatat rapi.",
+      ],
+    },
+    {
+      id: "fin-ucc-invoice",
+      title: "Penerbitan Proforma Invoice & Surat Tanda Terima Mitra",
+      summary: "Menerbitkan invoice dari UCC yang telah di-ACC Mitra, memastikan urutan PPN & PPh 23, serta mencetak paket dokumen A4.",
+      screenId: "ucc_mitra",
+      screenCaption: "Pratinjau Invoice & Tanda Terima Mitra — Urutan DPP, PPN, potongan PPh 23, hingga Grand Total siap cetak A4.",
+      requiresMitra: true,
+      steps: [
+        "Buka menu UCC & Invoice Mitra dan pilih lokasi mitra yang status UCC-nya sudah Disetujui (ACC) oleh PIC Mitra.",
+        "Periksa ringkasan tagihan mulai dari Subtotal Biaya Langsung, Management Fee, DPP, PPN, Potongan PPh Pasal 23, hingga Grand Total Tagihan.",
+        "Klik Terbitkan Proforma Invoice untuk mengunci nomor invoice resmi periode berjalan.",
+        "Buka tab Dokumen untuk mencetak paket lengkap A4: Berita Acara UCC, Proforma Invoice, serta Surat Tanda Terima Berkas (dengan nilai Grand Total setelah PPh 23).",
+      ],
+      tips: [
+        "Gunakan fitur Ekspor CSV pada tab Validasi UCC apabila tim AP Mitra meminta lampiran spreadsheet.",
+      ],
+    },
+  ],
+
+  mitra: [
+    {
+      id: "mitra-ringkasan",
+      title: "Masuk Portal PIC Mitra & Ringkasan Penempatan",
+      summary: "Cara masuk menggunakan akun PIC Mitra serta memantau ringkasan jumlah personel aktif dan status UCC bulan berjalan.",
+      screenId: "login",
+      screenCaption: "Pratinjau Halaman Masuk — Pilih tab Admin / PIC Mitra lalu masukkan username dan kata sandi PIC Mitra Anda.",
+      steps: [
+        "Buka halaman masuk, pilih tab Admin / PIC Mitra, lalu masukkan username dan kata sandi yang diberikan vendor.",
+        "Pada tab Ringkasan Mitra, pantau total personel aktif, akumulasi hari efektif, jam kerja, jam lembur disetujui, serta status tahapan UCC.",
+        "Periksa apakah seluruh kehadiran periode berjalan sudah siap untuk tahap validasi dan persetujuan.",
+      ],
+      tips: [
+        "Akun PIC Mitra hanya menampilkan data penempatan milik perusahaan Anda saja secara terisolasi.",
+      ],
+    },
+    {
+      id: "mitra-kehadiran",
+      title: "Verifikasi Kehadiran, Foto Selfie & Jarak GPS Personel",
+      summary: "Memeriksa catatan absensi harian tiap personel, bukti foto Check-In/Check-Out, dan kesesuaian lokasi penempatan.",
+      screenId: "absen_hp",
+      screenCaption: "Pratinjau Verifikasi Kehadiran — Pastikan jam masuk, pulang, lembur, dan bukti foto GPS personel sesuai catatan site.",
+      steps: [
+        "Buka menu Verifikasi Kehadiran untuk melihat log kehadiran personel penempatan Anda berdasarkan tanggal atau nama.",
+        "Periksa jam masuk, jam pulang, durasi kerja, menit keterlambatan, dan lembur yang tercatat.",
+        "Bila diaktifkan oleh vendor, ketuk ikon bukti foto/GPS untuk memeriksa foto selfie dan jarak absen terhadap titik lokasi.",
+      ],
+      tips: [
+        "Data NIK personel ditampilkan tersamar sebagian demi menjaga privasi data pribadi karyawan.",
+      ],
+    },
+    {
+      id: "mitra-validasi-sanggah",
+      title: "Validasi UCC & Mengirim Sanggahan / Revisi",
+      summary: "Memeriksa rekap man-days dan rincian biaya UCC, serta mengirim catatan sanggahan resmi jika ada ketidaksesuaian.",
+      screenId: "ucc_mitra",
+      screenCaption: "Pratinjau Validasi UCC & Sanggahan — Kirim catatan selisih per personel/tanggal agar segera direvisi vendor.",
+      steps: [
+        "Buka menu Validasi UCC untuk memeriksa rekap hari penuh, setengah hari, hari efektif, lembur, dan rincian biaya (bila ditampilkan vendor).",
+        "Jika ditemukan selisih hari kerja atau lembur personel tertentu, buka menu Sanggahan.",
+        "Pilih nama personel (atau Umum), tanggal terkait, tuliskan catatan koreksi yang diminta, lalu kirim.",
+        "Pantau tanggapan vendor pada daftar sanggahan hingga seluruh catatan berstatus Selesai sebelum melakukan persetujuan.",
+      ],
+      tips: [
+        "Mengirim sanggahan otomatis mengubah status UCC menjadi Perlu Revisi sehingga invoice belum dapat diterbitkan sebelum diselesaikan.",
+      ],
+    },
+    {
+      id: "mitra-acc-dokumen",
+      title: "Persetujuan (ACC) UCC & Cetak Dokumen Tagihan",
+      summary: "Menyetujui Berita Acara Kehadiran (UCC) untuk mengunci angka tagihan dan mencetak Berita Acara, Invoice, serta Tanda Terima.",
+      screenId: "ucc_mitra",
+      screenCaption: "Pratinjau Dokumen Resmi — Berita Acara UCC, Proforma Invoice, dan Surat Serah Terima siap cetak A4 PDF.",
+      steps: [
+        "Setelah seluruh data kehadiran dan sanggahan sesuai, tekan tombol Setujui (ACC) UCC pada menu Ringkasan atau Validasi UCC.",
+        "Sistem otomatis mengunci snapshot angka periode tersebut beserta nama Anda dan waktu persetujuan.",
+        "Buka menu Dokumen & Invoice untuk membuka pratinjau dan mencetak Berita Acara UCC, Proforma Invoice, serta Surat Tanda Terima Dokumen ke PDF A4.",
+        "Gunakan tombol Ekspor CSV bila bagian keuangan/AP Anda membutuhkan lampiran rekap dalam format Excel/CSV.",
+      ],
+      tips: [
+        "Nilai Tagihan pada Surat Tanda Terima dan Proforma Invoice sudah menampilkan Grand Total bersih setelah potongan PPh Pasal 23.",
+      ],
+    },
+  ],
+
+  super_admin: [
+    {
+      id: "adm-branding-mode",
+      title: "Identitas Perusahaan (White-Label), Logo & Mode Bisnis",
+      summary: "Mengganti logo, nama perusahaan, kop surat, status PKP/NPWP, rekening invoice, serta memilih mode Internal / Outsourcing / Hybrid.",
+      screenId: "login",
+      screenCaption: "Pratinjau White-Label — Logo dan profil perusahaan di Pengaturan otomatis diterapkan ke Login, Sidebar, dan seluruh cetakan PDF.",
+      steps: [
+        "Buka menu Pengaturan → Umum & Mode Bisnis untuk mengubah Nama Perusahaan dan mengunggah Logo Perusahaan (PNG/JPG/WebP/SVG).",
+        "Pilih Mode Operasional sesuai model bisnis: Perusahaan Langsung (tanpa menu Mitra/UCC), Khusus Outsourcing, atau Hybrid.",
+        "Lengkapi Kop Surat (Alamat, Kota, Telepon, Email), NPWP, status PKP, dan Rekening Penerima Invoice. Kolom yang dikosongkan otomatis tidak dicetak.",
+        "Simpan perubahan dan periksa hasilnya pada pratinjau cetakan Slip Gaji, Berita Acara, Invoice, dan Dokumen Sistem.",
+      ],
+      tips: [
+        "Jika status PKP dimatikan, baris Faktur Pajak PPN otomatis tidak muncul pada daftar kelengkapan Surat Tanda Terima.",
+        "Gunakan mode Perusahaan Langsung bila klien tidak memiliki layanan outsourcing agar seluruh menu dan progress mitra tersembunyi rapi.",
+      ],
+    },
+    {
+      id: "adm-lokasi-struktur",
+      title: "Lokasi Geofence, Aturan Kerja & Struktur Gaji Anti-Dobel",
+      summary: "Menentukan titik koordinat radius GPS, tipe unit (Internal/Mitra), aturan keterlambatan, dan paket komponen gaji.",
+      screenId: "karyawan",
+      screenCaption: "Pratinjau Master Penempatan & Struktur Gaji — Satukan tarif harian, lembur, denda telat, dan komponen BPJS secara konsisten.",
+      steps: [
+        "Buka menu Pengaturan → Lokasi & Geofence untuk menambah lokasi kerja, mengatur koordinat latitude/longitude, radius meter, dan tipe unit (Internal atau Mitra).",
+        "Atur definisi Shift (termasuk shift malam lintas hari) serta Skema Upah (Blok Harian atau Per Jam) berikut toleransi dan denda keterlambatan.",
+        "Buka menu Payroll & Gaji → Struktur Gaji untuk menyusun paket tunjangan dan potongan BPJS agar sistem otomatis mencegah pemotongan BPJS ganda.",
+        "Hubungkan setiap karyawan ke lokasi penempatan dan struktur gaji yang sesuai di menu Data Karyawan.",
+      ],
+      tips: [
+        "Anda tetap dapat melakukan override tarif khusus pada profil individu karyawan tanpa mengubah struktur gaji karyawan lain.",
+      ],
+    },
+    {
+      id: "adm-koperasi-mitra-sla",
+      title: "Pengaturan Koperasi Kasbon, Akun PIC Mitra & Formula UCC/SLA",
+      summary: "Mengatur jadwal buka-tutup dan limit kasbon, mengelola akun PIC Mitra, serta menyusun komponen billing dan klausul SLA per kontrak.",
+      screenId: "ucc_mitra",
+      screenCaption: "Pratinjau Pengaturan UCC & SLA Mitra — Kustom tarif billing, Management Fee, PPN, PPh 23, dan klausul SLA tiap mitra.",
+      steps: [
+        "Buka menu Pengaturan → Koperasi & Bank untuk menetapkan tanggal buka–tutup pengajuan kasbon, batas persentase limit gaji, kelipatan nominal, biaya admin, atau override buka/tutup manual.",
+        "Pada mode Outsourcing/Hybrid, klik Atur UCC & SLA pada masing-masing lokasi mitra untuk menetapkan tarif harian billing, lembur, komponen biaya, Management Fee, PPN, PPh 23, nomor kontrak, TOP, dan klausul SLA.",
+        "Kelola akun login PIC Mitra pada Pengaturan → Akun PIC Mitra agar setiap klien hanya dapat mengakses unit miliknya.",
+      ],
+      tips: [
+        "Gunakan panel simulasi di jendela UCC Builder untuk memverifikasi urutan DPP, PPN, potongan PPh 23, hingga Grand Total sebelum disimpan.",
+      ],
+    },
+    {
+      id: "adm-monitoring-audit",
+      title: "Dashboard Eksekutif, Kunci Periode Payroll & Audit Log",
+      summary: "Memantau analitik kehadiran dan upah lintas lokasi, progress seluruh mitra, membuka/mengunci periode gaji, dan memeriksa Audit Log.",
+      screenId: "dashboard",
+      screenCaption: "Pratinjau Dashboard Eksekutif — Grafik tren harian, komposisi payroll, progress mitra, dan antrean tindakan cepat.",
+      steps: [
+        "Pantau Dashboard untuk melihat grafik tren kehadiran/upah harian, komposisi payroll (Gaji Bersih vs Kasbon vs Potongan), beban per lokasi, dan blok Progress dengan Mitra.",
+        "Gunakan tombol filter Lokasi di atas Dashboard untuk cross-filter data ke satu unit tertentu (blok Progress Mitra otomatis tersembunyi bila memilih unit internal).",
+        "Di akhir periode, lakukan Kunci Periode pada menu Payroll & Gaji agar seluruh slip gaji berubah menjadi Final / Resmi dan data absensi/kasbon terkunci aman.",
+        "Buka menu Audit Log kapan saja untuk melacak riwayat perubahan pengaturan, persetujuan koreksi, pencairan kasbon, dan ACC UCC.",
+      ],
+      tips: [
+        "Hanya Admin Perusahaan yang berwenang membuka kembali kunci periode payroll jika terjadi revisi mendesak.",
+        "Gunakan tab Dokumen Sistem di atas untuk melihat dan mencetak Blueprint, 4 Diagram ERD, serta 8 SS Layar ke PDF multi-halaman.",
+      ],
+    },
+  ],
+};
 
 interface BlueprintScreenSpec {
   number: string;
@@ -309,28 +545,52 @@ export function GuideDocsView() {
   const { data } = useApp();
   const role: Role = data.session?.role || "employee";
   const isCompanyAdmin = role === "super_admin";
+  const businessMode = data.settings.businessMode || "hybrid";
+  const outsourcingEnabled = businessMode !== "direct";
+  const roleMeta = ROLE_META[role];
+
+  // Cek apakah peran saat ini memiliki cakupan mitra aktif (untuk menyembunyikan modul UCC bila tidak ada mitra)
+  const hasMitraContext = useMemo(() => {
+    if (!outsourcingEnabled) return false;
+    if (role === "korlap") {
+      const loc = data.locations.find((l) => l.id === data.session?.lokasiId);
+      return Boolean(loc && loc.active && (businessMode === "outsourcing" || (loc.unitType || "mitra") === "mitra"));
+    }
+    return data.locations.some(
+      (l) => l.active && (businessMode === "outsourcing" || (l.unitType || "mitra") === "mitra")
+    );
+  }, [outsourcingEnabled, role, data.locations, data.session?.lokasiId, businessMode]);
+
+  const baseRoleModules = useMemo(() => {
+    return (ROLE_GUIDES[role] || []).filter((m) => !m.requiresMitra || hasMitraContext);
+  }, [role, hasMitraContext]);
 
   const [activeTab, setActiveTab] = useState<"panduan" | "dokumen">("panduan");
   const effectiveTab = isCompanyAdmin ? activeTab : "panduan";
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [expandedIds, setExpandedIds] = useState<string[]>(() => {
-    const firstForRole = GUIDE_MODULES.find((m) => m.roles.includes(role));
-    return firstForRole ? [firstForRole.id] : [];
-  });
+  const [expandedIds, setExpandedIds] = useState<string[]>(() =>
+    baseRoleModules[0] ? [baseRoleModules[0].id] : []
+  );
+
+  // Reset pencarian & buka modul pertama saat berpindah peran
+  useEffect(() => {
+    setSearchQuery("");
+    setActiveTab("panduan");
+    setExpandedIds(baseRoleModules[0] ? [baseRoleModules[0].id] : []);
+  }, [role, baseRoleModules]);
 
   const roleModules = useMemo(() => {
-    const allowed = GUIDE_MODULES.filter((m) => m.roles.includes(role));
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return allowed;
-    return allowed.filter(
+    if (!q) return baseRoleModules;
+    return baseRoleModules.filter(
       (m) =>
         m.title.toLowerCase().includes(q) ||
         m.summary.toLowerCase().includes(q) ||
         m.steps.some((s) => s.toLowerCase().includes(q)) ||
         m.tips.some((t) => t.toLowerCase().includes(q))
     );
-  }, [role, searchQuery]);
+  }, [baseRoleModules, searchQuery]);
 
   const allExpanded =
     roleModules.length > 0 && roleModules.every((m) => expandedIds.includes(m.id));
@@ -364,12 +624,12 @@ export function GuideDocsView() {
           <div className="min-w-0">
             <h2 className="font-semibold text-base sm:text-lg tracking-tight text-slate-900 flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-brand shrink-0" />
-              Panduan Penggunaan &amp; Dokumen Sistem
+              {isCompanyAdmin
+                ? "Panduan Admin Perusahaan & Dokumen Sistem"
+                : `Panduan Penggunaan — ${roleMeta.label}`}
             </h2>
             <p className="text-[13px] text-slate-500 mt-0.5 leading-relaxed">
-              {isCompanyAdmin
-                ? "Panduan operasional interaktif per modul beserta Dokumen Blueprint, Diagram ERD, dan Pratinjau Layar yang siap dicetak PDF."
-                : "Panduan langkah demi langkah sesuai peran Anda, lengkap dengan contoh tampilan layar."}
+              {roleMeta.subtitle}
             </p>
           </div>
           {isCompanyAdmin && effectiveTab === "dokumen" && (
@@ -396,7 +656,7 @@ export function GuideDocsView() {
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" />
-              Panduan Penggunaan ({GUIDE_MODULES.length} Modul)
+              Panduan Admin ({baseRoleModules.length} Topik)
             </button>
             <button
               type="button"
@@ -414,7 +674,7 @@ export function GuideDocsView() {
         )}
       </div>
 
-      {/* TAB 1: PANDUAN PENGGUNAAN INTERAKTIF */}
+      {/* TAB 1: PANDUAN PENGGUNAAN KHUSUS PERAN AKTIF */}
       {effectiveTab === "panduan" && (
         <div className="space-y-3">
           {/* Search & Expand/Collapse All Bar */}
@@ -425,7 +685,7 @@ export function GuideDocsView() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari panduan (misal: logo, kasbon, absen, BPJS, UCC)..."
+                placeholder={roleMeta.searchHint}
                 className="w-full pl-9 pr-3 py-2 rounded-md border border-slate-200 bg-white text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-brand"
               />
             </div>
@@ -445,8 +705,9 @@ export function GuideDocsView() {
             </div>
           ) : (
             <div className="space-y-3">
-              {roleModules.map((mod) => {
+              {roleModules.map((mod, index) => {
                 const isOpen = expandedIds.includes(mod.id);
+                const numLabel = String(index + 1).padStart(2, "0");
                 return (
                   <div
                     key={mod.id}
@@ -456,7 +717,7 @@ export function GuideDocsView() {
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-baseline gap-2.5">
                           <span className="text-xs font-bold text-brand tabular shrink-0">
-                            {mod.number}.
+                            {numLabel}.
                           </span>
                           <h3 className="font-semibold text-[15px] text-slate-900 leading-snug">
                             {mod.title}
@@ -466,7 +727,7 @@ export function GuideDocsView() {
                           {mod.summary}
                         </p>
                         <div className="text-xs text-slate-400 pl-6 pt-0.5">
-                          {mod.roleSummary} · {mod.steps.length} langkah · Termasuk pratinjau layar
+                          Khusus {roleMeta.label} &middot; {mod.steps.length} langkah &middot; Termasuk pratinjau layar
                         </div>
                       </div>
 

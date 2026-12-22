@@ -44,6 +44,8 @@ export function UccDocumentPrintModal({
   const companyCity = settings.companyCity?.trim();
   const isPkp = settings.isPkp !== false;
   const showPrice = !isMitraRole || config.showPricingToMitra;
+  const finalGrandTotal =
+    calc.pph23Enabled && calc.pph23Nominal > 0 ? calc.netPayableAfterPph23 : calc.grandTotal;
 
   const nomorUcc = record?.nomorUcc || makeDefaultUccNumber(location.kode, calc.periode);
   const nomorInv = record?.invoiceNumber || makeDefaultInvoiceNumber(location.kode, calc.periode);
@@ -214,7 +216,7 @@ export function UccDocumentPrintModal({
                 </table>
               </div>
 
-              <p className="text-xs text-slate-700 leading-relaxed">
+              <p className="text-xs text-slate-700 leading-relaxed text-justify">
                 Pada periode <strong>{fmtMonthId(calc.periode)}</strong>, bersama ini disampaikan rekapitulasi
                 kehadiran, jam kerja, lembur tervalidasi{showPrice ? ", serta perhitungan biaya jasa tenaga kerja (Unit Cost Calculation)" : ""}{" "}
                 untuk penempatan personel <strong>{companyName}</strong> di <strong>{location.nama}</strong> dengan
@@ -339,14 +341,24 @@ export function UccDocumentPrintModal({
                           <td className="py-2 px-3 text-right tabular font-medium">{fmtRp(calc.ppnNominal)}</td>
                         </tr>
                       )}
+                      {calc.pph23Enabled && calc.pph23Nominal > 0 && (
+                        <tr>
+                          <td className="py-2 px-3">
+                            Potongan PPh Pasal 23 ({calc.pph23Percent}% atas Management Fee)
+                          </td>
+                          <td className="py-2 px-3 text-right tabular font-medium text-red-700">
+                            - {fmtRp(calc.pph23Nominal)}
+                          </td>
+                        </tr>
+                      )}
                       <tr className="bg-slate-100 font-bold text-slate-900 text-[13px]">
-                        <td className="py-2.5 px-3">Total Nilai UCC (Dasar Penagihan Invoice)</td>
-                        <td className="py-2.5 px-3 text-right tabular">{fmtRp(calc.grandTotal)}</td>
+                        <td className="py-2.5 px-3">Grand Total Tagihan (UCC)</td>
+                        <td className="py-2.5 px-3 text-right tabular">{fmtRp(finalGrandTotal)}</td>
                       </tr>
                     </tbody>
                   </table>
                   <div className="text-xs text-slate-700">
-                    Terbilang: <em className="font-semibold">{terbilang(calc.grandTotal)}</em>
+                    Terbilang: <em className="font-semibold">{terbilang(finalGrandTotal)}</em>
                   </div>
                 </div>
               )}
@@ -433,7 +445,7 @@ export function UccDocumentPrintModal({
                 </div>
               )}
 
-              <p className="text-xs text-slate-700 leading-relaxed">
+              <p className="text-xs text-slate-700 leading-relaxed text-justify">
                 Demikian Berita Acara ini dibuat dengan sebenar-benarnya untuk dipergunakan sebagai dasar verifikasi
                 bersama dan penerbitan tagihan periode <strong>{fmtMonthId(calc.periode)}</strong>.
               </p>
@@ -603,7 +615,7 @@ export function UccDocumentPrintModal({
                 <div className="space-y-3 text-xs">
                   <div className="p-3.5 rounded border border-slate-300 bg-slate-50/70 space-y-1">
                     <div className="font-semibold text-slate-900">Terbilang:</div>
-                    <div className="italic text-slate-800 leading-relaxed">{terbilang(calc.grandTotal)}</div>
+                    <div className="italic text-slate-800 leading-relaxed">{terbilang(finalGrandTotal)}</div>
                   </div>
 
                   {hasBankInfo && (
@@ -661,22 +673,18 @@ export function UccDocumentPrintModal({
                       <span className="tabular font-medium">{fmtRp(calc.ppnNominal)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between pt-2 border-t border-slate-300 text-sm font-bold text-slate-900">
-                    <span>Grand Total Tagihan</span>
-                    <span className="tabular">{fmtRp(calc.grandTotal)}</span>
-                  </div>
                   {calc.pph23Enabled && calc.pph23Nominal > 0 && (
-                    <div className="pt-2 border-t border-dashed border-slate-300 space-y-1 text-[11px] text-slate-600">
-                      <div className="flex justify-between">
-                        <span>Estimasi Potongan PPh 23 ({calc.pph23Percent}% × Fee)</span>
-                        <span className="tabular">- {fmtRp(calc.pph23Nominal)}</span>
-                      </div>
-                      <div className="flex justify-between font-semibold text-slate-900 text-xs">
-                        <span>Net Dibayar Mitra</span>
-                        <span className="tabular">{fmtRp(calc.netPayableAfterPph23)}</span>
-                      </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">
+                        Potongan PPh Pasal 23 ({calc.pph23Percent}% × Fee)
+                      </span>
+                      <span className="tabular font-medium text-red-700">- {fmtRp(calc.pph23Nominal)}</span>
                     </div>
                   )}
+                  <div className="flex justify-between pt-2 border-t border-slate-300 text-sm font-bold text-slate-900">
+                    <span>Grand Total Tagihan</span>
+                    <span className="tabular">{fmtRp(finalGrandTotal)}</span>
+                  </div>
                 </div>
               </div>
 
@@ -753,15 +761,15 @@ export function UccDocumentPrintModal({
                         label="Nilai Tagihan"
                         value={
                           <div>
-                            <strong className="tabular text-[13px]">{fmtRp(calc.grandTotal)}</strong>
+                            <strong className="tabular text-[13px]">{fmtRp(finalGrandTotal)}</strong>
                             {calc.pph23Enabled && calc.pph23Nominal > 0 && (
                               <span className="text-slate-600 tabular">
                                 {" "}
-                                (Net setelah PPh 23 {calc.pph23Percent}%: {fmtRp(calc.netPayableAfterPph23)})
+                                (Grand Total setelah potongan PPh 23 {calc.pph23Percent}%)
                               </span>
                             )}
                             <div className="text-[11px] italic text-slate-600 mt-0.5">
-                              Terbilang: {terbilang(calc.grandTotal)}
+                              Terbilang: {terbilang(finalGrandTotal)}
                             </div>
                           </div>
                         }
@@ -779,7 +787,7 @@ export function UccDocumentPrintModal({
                 </table>
               </div>
 
-              <p className="text-xs text-slate-700 leading-relaxed">
+              <p className="text-xs text-slate-700 leading-relaxed text-justify">
                 Dengan hormat, bersama surat ini <strong>{companyName}</strong> menyerahkan kelengkapan berkas
                 penagihan jasa tenaga kerja periode <strong>{fmtMonthId(calc.periode)}</strong> untuk penempatan{" "}
                 <strong>{location.nama}</strong> dengan rincian dokumen sebagai berikut:
@@ -822,7 +830,7 @@ export function UccDocumentPrintModal({
                 </table>
               </div>
 
-              <div className="p-3 rounded border border-slate-300 bg-slate-50/70 text-[11px] text-slate-700 leading-relaxed">
+              <div className="p-3 rounded border border-slate-300 bg-slate-50/70 text-[11px] text-slate-700 leading-relaxed text-justify">
                 <strong>Catatan Jatuh Tempo (TOP):</strong> Tanggal penerimaan, tanda tangan, serta stempel resmi
                 bagian Keuangan / AP Mitra pada surat tanda terima ini menjadi bukti sah kelengkapan berkas dan dasar
                 dimulainya perhitungan jatuh tempo pembayaran{" "}

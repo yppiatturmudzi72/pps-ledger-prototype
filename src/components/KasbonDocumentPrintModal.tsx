@@ -94,7 +94,7 @@ export function KasbonDocumentPrintModal({
           ================================================================ */}
           {!isAgreement && (
             <div className="space-y-4">
-              <p className="text-xs text-slate-700 leading-relaxed">
+              <p className="text-xs text-slate-700 leading-relaxed text-justify">
                 Dengan hormat, saya yang bertanda tangan di bawah ini mengajukan permohonan pinjaman sementara
                 (kasbon) kepada Bagian Keuangan &amp; Koperasi <strong>{companyName}</strong> dengan data identitas
                 dan rincian pengajuan sebagai berikut:
@@ -186,7 +186,7 @@ export function KasbonDocumentPrintModal({
                 <div className="font-semibold text-xs uppercase tracking-wide text-slate-900">
                   C. Pernyataan Pemohon
                 </div>
-                <p>
+                <p className="text-justify">
                   Saya menyatakan bahwa pengajuan kasbon ini dibuat dengan sebenar-benarnya dan bersedia mengikuti
                   proses verifikasi kehadiran serta ketentuan pemotongan gaji otomatis pada periode{" "}
                   <strong>{fmtMonthId(loan.periode)}</strong> apabila permohonan ini disetujui (ACC). Surat pengajuan
@@ -257,7 +257,7 @@ export function KasbonDocumentPrintModal({
           ================================================================ */}
           {isAgreement && (
             <div className="space-y-4">
-              <p className="text-xs text-slate-700 leading-relaxed">
+              <p className="text-xs text-slate-700 leading-relaxed text-justify">
                 Pada hari ini, tanggal <strong>{fmtDateId(TODAY_DATE)}</strong>, telah dibuat dan disepakati Surat
                 Perjanjian Pinjaman / Kasbon Karyawan (ref. pengajuan <strong>{loan.kode}</strong>) oleh dan antara
                 para pihak di bawah ini:
@@ -346,7 +346,7 @@ export function KasbonDocumentPrintModal({
               </div>
 
               {/* Pasal-Pasal Perjanjian */}
-              <div className="space-y-2.5 text-xs text-slate-700 leading-relaxed">
+              <div className="space-y-2.5 text-xs text-slate-700 leading-relaxed text-justify">
                 <div>
                   <strong className="text-slate-900">Pasal 1 — Pokok &amp; Pencairan Pinjaman:</strong> PIHAK PERTAMA
                   memberikan fasilitas kasbon kepada PIHAK KEDUA sebesar <strong>{fmtRp(loan.nominal)}</strong> (
