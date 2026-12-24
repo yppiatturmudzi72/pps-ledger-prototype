@@ -649,11 +649,19 @@ export function AbsensiView({
                               <span className="text-[10px] text-teal-700 font-semibold">Roster</span>
                             )}
                           </div>
-                          <select
+                          <Select
+                            compact
+                            menuMinWidth={152}
                             disabled={readOnly}
                             value={currentVal}
                             onChange={(ev) => setShiftAssignment(e.id, iso, ev.target.value)}
-                            className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs font-medium text-slate-800 disabled:bg-slate-100"
+                            className={`w-full rounded-md border text-xs font-medium tabular ${
+                              info.isOff
+                                ? "bg-slate-100 text-slate-500 border-slate-200"
+                                : info.source === "roster"
+                                ? "bg-teal-50/70 text-brand border-teal-200"
+                                : "bg-white text-slate-800 border-slate-300"
+                            }`}
                           >
                             {shiftOpts.map((sh) => (
                               <option key={sh.id} value={sh.id}>
@@ -661,7 +669,7 @@ export function AbsensiView({
                               </option>
                             ))}
                             <option value="LIBUR">LIBUR</option>
-                          </select>
+                          </Select>
                         </div>
                       );
                     })}
@@ -715,11 +723,13 @@ export function AbsensiView({
                         const isToday = iso === TODAY_DATE;
                         return (
                           <td key={iso} className={`py-2 px-1.5 ${isToday ? "bg-brand/[0.03]" : ""}`}>
-                            <select
+                            <Select
+                              compact
+                              menuMinWidth={136}
                               disabled={readOnly}
                               value={currentVal}
                               onChange={(ev) => setShiftAssignment(e.id, iso, ev.target.value)}
-                              className={`w-full px-1.5 py-1.5 rounded border text-xs font-medium tabular cursor-pointer disabled:opacity-60 ${
+                              className={`w-full rounded-md border text-xs font-medium tabular ${
                                 info.isOff
                                   ? "bg-slate-100 text-slate-500 border-slate-200"
                                   : info.source === "roster"
@@ -733,7 +743,7 @@ export function AbsensiView({
                                 </option>
                               ))}
                               <option value="LIBUR">LIBUR</option>
-                            </select>
+                            </Select>
                           </td>
                         );
                       })}

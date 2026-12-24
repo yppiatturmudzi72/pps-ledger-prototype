@@ -37,6 +37,8 @@ export default function Select({
   onChange,
   name,
   disabled,
+  compact = false,
+  menuMinWidth = 150,
   className = "",
   children,
 }: {
@@ -45,6 +47,8 @@ export default function Select({
   onChange?: (e: { target: { value: string } }) => void;
   name?: string;
   disabled?: boolean;
+  compact?: boolean;
+  menuMinWidth?: number;
   className?: string;
   required?: boolean;
   children?: ReactNode;
@@ -55,7 +59,13 @@ export default function Select({
   const selected = options.find((o) => o.value === cur) ?? options[0];
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
-  const [rect, setRect] = useState<{ left: number; top: number; width: number; up: boolean } | null>(null);
+  const [rect, setRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    up: boolean;
+    isCompact: boolean;
+  } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
@@ -63,7 +73,17 @@ export default function Select({
     const r = box.current?.getBoundingClientRect();
     if (!r) return;
     const room = window.innerHeight - r.bottom;
-    setRect({ left: r.left, top: room < 240 && r.top > room ? r.top : r.bottom, width: r.width, up: room < 240 && r.top > room });
+    const vw = window.innerWidth;
+    const menuW = Math.min(Math.max(r.width, menuMinWidth), Math.max(120, vw - 16));
+    const left = Math.max(8, Math.min(r.left, vw - menuW - 8));
+    const isCompact = compact || Boolean(box.current?.closest(".compact-controls"));
+    setRect({
+      left,
+      top: room < 240 && r.top > room ? r.top : r.bottom,
+      width: menuW,
+      up: room < 240 && r.top > room,
+      isCompact,
+    });
   };
 
   useLayoutEffect(() => {
@@ -118,10 +138,13 @@ export default function Select({
     }
   };
 
+  const hasCustomBg = /\bbg-/.test(className);
+  const hasCustomRadius = /\brounded(?:-[a-z0-9[\]]+)?\b/.test(className);
+
   return (
     <div
       ref={box}
-      className={`field-box relative bg-white ${disabled ? "opacity-60 cursor-not-allowed bg-slate-100" : "cursor-pointer"} ${className} !py-0 !px-0 ${open ? "!border-brand shadow-[0_0_0_3px_rgb(15_45_82/0.12)]" : ""}`}
+      className={`field-box relative ${compact ? "compact-controls" : ""} ${!hasCustomRadius ? "rounded-md" : ""} ${!hasCustomBg ? "bg-white" : ""} ${disabled ? "opacity-60 cursor-not-allowed bg-slate-100" : "cursor-pointer"} ${className} !py-0 !px-0 ${open ? "!border-brand shadow-[0_0_0_3px_rgb(15_45_82/0.12)]" : ""}`}
     >
       {name && <input type="hidden" name={name} value={cur} />}
       <button
@@ -131,10 +154,10 @@ export default function Select({
         onKeyDown={onKey}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="field-inner w-full flex items-center justify-between gap-2 text-left bg-transparent border-0 outline-none cursor-[inherit]"
+        className="field-inner w-full flex items-center justify-between gap-1.5 text-left bg-transparent border-0 outline-none cursor-[inherit]"
       >
         <span className="truncate">{selected?.label ?? ""}</span>
-        <ChevronDown className={`w-4 h-4 shrink-0 text-slate-500 transition-transform ${open ? "rotate-180" : ""}`} />
+        <ChevronDown className={`${compact ? "w-3.5 h-3.5" : "w-4 h-4"} shrink-0 text-slate-500 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && rect &&
         createPortal(
@@ -144,10 +167,10 @@ export default function Select({
             style={{
               position: "fixed",
               left: rect.left,
-              width: Math.max(rect.width, 150),
+              width: rect.width,
               ...(rect.up ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.top + 4 }),
             }}
-            className="field-list z-[80] max-h-64 overflow-y-auto bg-white border border-slate-300 rounded-md shadow-lg py-1"
+            className={`field-list ${rect.isCompact ? "compact-controls" : ""} z-[80] max-h-64 overflow-y-auto bg-white border border-slate-300 rounded-md shadow-md py-1`}
           >
             {options.map((o, i) => (
               <div
@@ -156,12 +179,12 @@ export default function Select({
                 aria-selected={o.value === cur}
                 onMouseEnter={() => setHi(i)}
                 onClick={() => pick(o)}
-                className={`field-option flex items-center justify-between gap-2 cursor-pointer ${
-                  o.disabled ? "text-slate-500 cursor-not-allowed" : ""
-                } ${i === hi ? "bg-slate-100" : ""} ${o.value === cur ? "font-semibold text-brand" : "text-slate-800"}`}
+                className={`field-option flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                  o.disabled ? "text-slate-400 cursor-not-allowed" : ""
+                } ${o.value === cur ? "bg-brand/[0.06] font-semibold text-brand" : i === hi ? "bg-slate-100 text-slate-900" : "text-slate-800"}`}
               >
                 <span className="truncate">{o.label}</span>
-                {o.value === cur && <Check className="w-3.5 h-3.5 shrink-0" />}
+                {o.value === cur && <Check className="w-3.5 h-3.5 shrink-0 text-brand" />}
               </div>
             ))}
           </div>,
