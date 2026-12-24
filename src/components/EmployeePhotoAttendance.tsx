@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { TODAY_DATE, calcAutoShiftDuration, fmtDateId, fmtRp, haversineMeters } from "@/lib/seed";
+import { CURRENT_PERIOD, TODAY_DATE, calcAutoShiftDuration, fmtDateId, fmtMonthId, fmtRp, haversineMeters } from "@/lib/seed";
 import type { AttendanceRecord, Employee, LocationItem } from "@/lib/types";
 import {
   calcDailyWageByRule,
@@ -643,7 +643,7 @@ export function EmployeePhotoAttendance({
       {locked && (
         <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center gap-2">
           <Lock className="w-4 h-4 shrink-0" />
-          Periode Desember 2026 sudah dikunci oleh Admin. Input absen selfie dinonaktifkan sementara.
+          Periode {fmtMonthId(CURRENT_PERIOD)} sudah dikunci oleh Admin. Input absen selfie dinonaktifkan sementara.
         </div>
       )}
 

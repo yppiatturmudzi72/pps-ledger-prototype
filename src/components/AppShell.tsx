@@ -27,7 +27,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { DEFAULT_COMPANY_LOGO, resolveCompanyLogo } from "@/lib/seed";
+import { CURRENT_PERIOD, DEFAULT_COMPANY_LOGO, fmtMonthId, resolveCompanyLogo } from "@/lib/seed";
 import { LoginView } from "./LoginView";
 import { DashboardView } from "./DashboardView";
 import { EmployeesView } from "./EmployeesView";
@@ -430,14 +430,24 @@ export function AppShell() {
                 }`}
               >
                 {data.settings.payrollLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{data.settings.payrollLocked ? "Periode Terkunci" : "Desember 2026"}</span>
-                <span className="sm:hidden">{data.settings.payrollLocked ? "Kunci" : "Des 26"}</span>
+                <span className="hidden sm:inline">
+                  {data.settings.payrollLocked ? "Periode Terkunci" : fmtMonthId(CURRENT_PERIOD)}
+                </span>
+                <span className="sm:hidden">
+                  {data.settings.payrollLocked
+                    ? "Kunci"
+                    : `${fmtMonthId(CURRENT_PERIOD).slice(0, 3)} ${CURRENT_PERIOD.slice(2, 4)}`}
+                </span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-white/15 text-white border-white/30 lg:bg-slate-100 lg:text-slate-700 lg:border-slate-200">
                 <FileCheck2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Portal Mitra &middot; Des 2026</span>
-                <span className="sm:hidden">Des 26</span>
+                <span className="hidden sm:inline">
+                  Portal Mitra &middot; {fmtMonthId(CURRENT_PERIOD)}
+                </span>
+                <span className="sm:hidden">
+                  {fmtMonthId(CURRENT_PERIOD).slice(0, 3)} {CURRENT_PERIOD.slice(2, 4)}
+                </span>
               </span>
             )}
 

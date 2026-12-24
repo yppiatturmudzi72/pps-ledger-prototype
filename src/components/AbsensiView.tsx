@@ -16,10 +16,12 @@ import {
   Copy,
   CalendarClock,
   ArrowRight,
+  Search,
   Sparkles,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { TODAY_DATE, addDaysIso, downloadCsv, fmtDateId, fmtRp } from "@/lib/seed";
+import { CURRENT_PERIOD, TODAY_DATE, addDaysIso, fmtDateId, fmtMonthId, fmtRp, getWeekMondayIso } from "@/lib/seed";
+import { downloadExcel } from "@/lib/excel";
 import type { AttendanceRecord, WorkRule } from "@/lib/types";
 import {
   calcLatePenalty,
@@ -105,7 +107,7 @@ export function AbsensiView({
   );
   const [dStr, setDStr] = useState(initialDate || TODAY_DATE);
   const [locId, setLocId] = useState(isKorlap ? session.lokasiId || "loc-1" : initialLokasi || scopedLocs[0]?.id || "loc-1");
-  const [rosterMonday, setRosterMonday] = useState("2026-12-14");
+  const [rosterMonday, setRosterMonday] = useState(() => getWeekMondayIso(TODAY_DATE));
 
   // Local draft map for batch attendance
   const [draft, setDraft] = useState<
@@ -119,7 +121,7 @@ export function AbsensiView({
 
   // Laporan state
   const [lapPreset, setLapPreset] = useState<"hari_ini" | "minggu_ini" | "bulan_ini" | "custom">("bulan_ini");
-  const [lapDari, setLapDari] = useState("2026-12-01");
+  const [lapDari, setLapDari] = useState(`${CURRENT_PERIOD}-01`);
   const [lapSampai, setLapSampai] = useState(TODAY_DATE);
   const [lapLokasi, setLapLokasi] = useState(isKorlap ? session.lokasiId || "loc-1" : "");
   const [lapSearch, setLapSearch] = useState("");
@@ -224,13 +226,13 @@ export function AbsensiView({
   };
 
   // Laporan filtering
-  let lapStart = "2026-12-01";
+  let lapStart = `${CURRENT_PERIOD}-01`;
   let lapEnd = TODAY_DATE;
   if (lapPreset === "hari_ini") {
     lapStart = TODAY_DATE;
     lapEnd = TODAY_DATE;
   } else if (lapPreset === "minggu_ini") {
-    lapStart = "2026-12-10";
+    lapStart = getWeekMondayIso(TODAY_DATE);
     lapEnd = TODAY_DATE;
   } else if (lapPreset === "custom") {
     lapStart = lapDari;
@@ -285,7 +287,7 @@ export function AbsensiView({
         <div className="space-y-3.5">
           {locked && (
             <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center gap-2">
-              <Lock className="w-4 h-4 shrink-0" /> Periode Desember 2026 terkunci. Input absensi dinonaktifkan.
+              <Lock className="w-4 h-4 shrink-0" /> Periode {fmtMonthId(CURRENT_PERIOD)} terkunci. Input absensi dinonaktifkan.
             </div>
           )}
 
@@ -957,9 +959,14 @@ export function AbsensiView({
             <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500">Izin / Sakit / Alpa</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{lapRows.filter((r) => ["Izin", "Sakit", "Cuti", "Alpa"].includes(r.status)).length}</div></div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 text-[13px]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto">
+          <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 space-y-3 text-[13px]">
+            {/* Baris 1: Segmented rentang waktu + info ringkas & aksi Export Excel */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pb-3 border-b border-slate-100">
+              <div
+                role="group"
+                aria-label="Rentang waktu laporan absensi"
+                className="grid grid-cols-4 sm:inline-flex items-center p-1 rounded-lg bg-slate-100 gap-1 w-full sm:w-auto"
+              >
                 {(
                   [
                     ["hari_ini", "Hari Ini"],
@@ -970,69 +977,173 @@ export function AbsensiView({
                 ).map(([id, label]) => (
                   <button
                     key={id}
+                    type="button"
                     onClick={() => setLapPreset(id)}
-                    className={`px-3 py-1.5 rounded-md border font-medium shrink-0 cursor-pointer ${
-                      lapPreset === id ? "bg-brand text-white border-brand" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    className={`px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-md text-xs sm:text-[13px] font-medium whitespace-nowrap text-center transition cursor-pointer ${
+                      lapPreset === id
+                        ? "bg-brand text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900 hover:bg-white/80"
                     }`}
                   >
                     {label}
                   </button>
                 ))}
               </div>
-              <button
-                onClick={() => {
-                  const csvRows = lapRows.map((a) => {
-                    const e = data.employees.find((x) => x.id === a.karyawanId);
-                    const l = data.locations.find((x) => x.id === a.lokasiId);
-                    return [
-                      a.tanggal,
-                      e?.nik || "",
-                      e?.nama || "",
-                      l?.nama || "",
-                      a.shiftName || "",
-                      a.status,
-                      a.durasiJam,
-                      a.overtimeHours || 0,
-                      a.nominalLembur || 0,
-                      a.lateMinutes || 0,
-                      a.nominalDendaTelat || 0,
-                      a.nominalUpah,
-                      a.catatan,
-                    ];
-                  });
-                  downloadCsv(
-                    `laporan_absensi_${lapStart}_sd_${lapEnd}.csv`,
-                    ["Tanggal", "NIK", "Nama", "Lokasi", "Shift", "Status", "Jam", "Lembur_Jam", "Upah_Lembur", "Telat_Mnt", "Denda_Telat", "Upah_Bersih", "Catatan"],
-                    csvRows
-                  );
-                  showToast("File laporan CSV berhasil diunduh.");
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" /> Export CSV
-              </button>
-            </div>
-            {lapPreset === "custom" && (
-              <div className="grid grid-cols-2 gap-2.5 max-w-sm">
-                <div className="min-w-0 overflow-hidden">
-                  <input type="date" value={lapDari} onChange={(e) => setLapDari(e.target.value)} className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 tabular bg-white" />
-                </div>
-                <div className="min-w-0 overflow-hidden">
-                  <input type="date" value={lapSampai} onChange={(e) => setLapSampai(e.target.value)} className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 tabular bg-white" />
-                </div>
+
+              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                <span className="hidden md:inline text-xs text-slate-500 tabular whitespace-nowrap">
+                  {fmtDateId(lapStart)} &ndash; {fmtDateId(lapEnd)} &middot; {lapRows.length} catatan
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const excelRows = lapRows.map((a) => {
+                        const e = data.employees.find((x) => x.id === a.karyawanId);
+                        const l = data.locations.find((x) => x.id === a.lokasiId);
+                        return [
+                          a.tanggal,
+                          e?.nik || "",
+                          e?.nama || "",
+                          l?.nama || "",
+                          a.shiftName || "",
+                          a.status,
+                          a.durasiJam,
+                          a.overtimeHours || 0,
+                          a.nominalLembur || 0,
+                          a.lateMinutes || 0,
+                          a.nominalDendaTelat || 0,
+                          a.nominalUpah,
+                          a.catatan,
+                        ];
+                      });
+                      await downloadExcel({
+                        filename: `laporan_absensi_${lapStart}_sd_${lapEnd}.xlsx`,
+                        sheetName: "Laporan Absensi",
+                        title: `Laporan Rekap Absensi (${fmtDateId(lapStart)} s.d. ${fmtDateId(lapEnd)})`,
+                        subtitle: data.settings.companyName,
+                        columns: [
+                          { header: "Tanggal", kind: "date" },
+                          { header: "NIK", kind: "text" },
+                          { header: "Nama", kind: "text" },
+                          { header: "Lokasi", kind: "text" },
+                          { header: "Shift", kind: "text" },
+                          { header: "Status", kind: "text", align: "center" },
+                          { header: "Jam", kind: "decimal" },
+                          { header: "Lembur (Jam)", kind: "decimal" },
+                          { header: "Upah Lembur (Rp)", kind: "currency" },
+                          { header: "Telat (Mnt)", kind: "integer" },
+                          { header: "Denda Telat (Rp)", kind: "currency" },
+                          { header: "Upah Bersih (Rp)", kind: "currency" },
+                          { header: "Catatan", kind: "text" },
+                        ],
+                        rows: excelRows,
+                      });
+                      showToast("File laporan Excel (.xlsx) berhasil diunduh.");
+                    } catch {
+                      showToast("Gagal membuat file Excel. Coba ulangi.");
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto px-3.5 py-2 rounded-md border border-slate-300 bg-white text-[13px] font-semibold text-slate-700 hover:border-brand hover:text-brand hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" /> Export Excel
+                </button>
               </div>
-            )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-lg">
-              <Select disabled={isKorlap} value={lapLokasi} onChange={(e) => setLapLokasi(e.target.value)} className="px-3 py-2 rounded-md border border-slate-300 bg-white">
-                <option value="">Semua Lokasi</option>
-                {scopedLocs.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
-              </Select>
-              <input type="text" value={lapSearch} onChange={(e) => setLapSearch(e.target.value)} placeholder="Cari nama / NIK..." className="px-3 py-2 rounded-md border border-slate-300" />
+            </div>
+
+            {/* Baris 2: Filter lokasi, pencarian, dan rentang tanggal custom (penuh lebar & selaras) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+              {lapPreset === "custom" && (
+                <div className="sm:col-span-2 lg:col-span-5 grid grid-cols-2 gap-2 min-w-0">
+                  <div className="min-w-0 overflow-hidden">
+                    <input
+                      type="date"
+                      aria-label="Tanggal mulai"
+                      value={lapDari}
+                      onChange={(e) => setLapDari(e.target.value)}
+                      className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 tabular bg-white"
+                    />
+                  </div>
+                  <div className="min-w-0 overflow-hidden">
+                    <input
+                      type="date"
+                      aria-label="Tanggal selesai"
+                      value={lapSampai}
+                      onChange={(e) => setLapSampai(e.target.value)}
+                      className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 tabular bg-white"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className={lapPreset === "custom" ? "sm:col-span-1 lg:col-span-3 min-w-0" : "sm:col-span-1 lg:col-span-4 min-w-0"}>
+                <Select
+                  disabled={isKorlap}
+                  value={lapLokasi}
+                  onChange={(e) => setLapLokasi(e.target.value)}
+                  className="w-full border border-slate-300 bg-white"
+                >
+                  <option value="">Semua Lokasi</option>
+                  {scopedLocs.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.nama}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div className={`relative min-w-0 ${lapPreset === "custom" ? "sm:col-span-1 lg:col-span-4" : "sm:col-span-1 lg:col-span-8"}`}>
+                <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={lapSearch}
+                  onChange={(e) => setLapSearch(e.target.value)}
+                  placeholder="Cari nama atau NIK karyawan..."
+                  className="w-full pl-9 pr-8 py-2 rounded-md border border-slate-300 bg-white"
+                />
+                {lapSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setLapSearch("")}
+                    aria-label="Hapus pencarian"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Info periode ringkas pada mobile/tablet kecil */}
+            <div className="md:hidden flex items-center justify-between gap-2 text-xs text-slate-500 tabular pt-0.5">
+              <span>
+                {fmtDateId(lapStart)} &ndash; {fmtDateId(lapEnd)}
+              </span>
+              <span>{lapRows.length} catatan</span>
             </div>
           </div>
 
           <div className="space-y-2.5">
-            {pgLap.rows.map((r) => {
+            {pgLap.rows.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-lg p-6 text-center space-y-2">
+                <div className="text-sm font-medium text-slate-700">
+                  Tidak ada catatan absensi yang sesuai dengan filter.
+                </div>
+                {(lapSearch || (!isKorlap && lapLokasi)) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLapSearch("");
+                      if (!isKorlap) setLapLokasi("");
+                    }}
+                    className="inline-flex items-center px-3 py-1.5 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Reset Filter
+                  </button>
+                )}
+              </div>
+            ) : (
+              pgLap.rows.map((r) => {
               const emp = data.employees.find((e) => e.id === r.karyawanId);
               const l = data.locations.find((x) => x.id === r.lokasiId);
               return (
@@ -1073,7 +1184,8 @@ export function AbsensiView({
                   </div>
                 </div>
               );
-            })}
+              })
+            )}
           </div>
           <Pager p={pgLap.pager} />
         </div>

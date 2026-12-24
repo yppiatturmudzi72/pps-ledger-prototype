@@ -3,7 +3,7 @@
 import React from "react";
 import { Printer, X, MessageSquare, MapPin, Clock, Camera } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { DEFAULT_COMPANY_LOGO, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary, resolveCompanyLogo, terbilang } from "@/lib/seed";
+import { CURRENT_PERIOD, DEFAULT_COMPANY_LOGO, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary, resolveCompanyLogo, terbilang } from "@/lib/seed";
 import { resolveEmployeeWorkRule } from "@/lib/workRules";
 import type { AttendanceRecord, Employee, LoanRequest, LocationItem } from "@/lib/types";
 
@@ -64,7 +64,7 @@ export function SlipGajiModal() {
     >
       <div className="bg-white border border-slate-200 rounded-lg w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 no-print shrink-0">
-          <div className="font-semibold text-base text-slate-900 truncate">Slip Gaji — Desember 2026</div>
+          <div className="font-semibold text-base text-slate-900 truncate">Slip Gaji — {fmtMonthId(CURRENT_PERIOD)}</div>
           <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={() => window.print()}
@@ -99,7 +99,7 @@ export function SlipGajiModal() {
               </div>
             </div>
             <div className="text-right shrink-0">
-              <div className="font-semibold text-sm text-slate-900">Desember 2026</div>
+              <div className="font-semibold text-sm text-slate-900">{fmtMonthId(CURRENT_PERIOD)}</div>
               <span
                 className={`inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
                   data.settings.payrollLocked

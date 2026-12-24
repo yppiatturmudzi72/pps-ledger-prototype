@@ -184,7 +184,7 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
         "Buka menu Data Karyawan untuk melihat seluruh personel pada lokasi penempatan Anda.",
         "Klik + Tambah Karyawan untuk mendaftarkan anggota baru lengkap dengan NIK 16 digit, nomor HP, rekening bank, dan shift bawaan.",
         "Gunakan tombol edit pada baris karyawan jika ada pembaruan nomor HP, rekening, atau status kerja (Aktif / Cuti / Resign).",
-        "Gunakan tombol Ekspor CSV bila membutuhkan rekap daftar personel lapangan.",
+        "Gunakan tombol Export Excel bila membutuhkan rekap daftar personel lapangan dalam format .xlsx.",
       ],
       tips: [
         "Jangan menghapus data karyawan yang berhenti; cukup ubah statusnya menjadi Resign/Nonaktif agar histori absen dan gaji tetap terjaga.",
@@ -258,14 +258,14 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
     },
     {
       id: "fin-payroll",
-      title: "Penggajian (Payroll), Anti-Dobel BPJS & CSV Bank",
+      title: "Penggajian (Payroll), Anti-Dobel BPJS & Excel Bank",
       summary: "Memverifikasi gaji kotor/bersih seluruh lokasi, mengelola potongan rutin tanpa dobel BPJS, dan menyiapkan transfer gaji.",
       screenId: "payroll",
-      screenCaption: "Pratinjau Payroll & Potongan — Cek gaji bersih, kelola potongan rutin, cetak slip PDF, dan unduh CSV transfer bank.",
+      screenCaption: "Pratinjau Payroll & Potongan — Cek gaji bersih, kelola potongan rutin, cetak slip PDF, dan unduh Excel transfer bank.",
       steps: [
         "Buka menu Payroll & Gaji untuk memeriksa rekap upah pokok, lembur, tunjangan, denda telat, potongan rutin, dan potongan kasbon.",
         "Gunakan sub-tab Potongan untuk menambahkan potongan massal atau individual. Sistem otomatis mencegah potongan BPJS ganda bila sudah aktif di Struktur Gaji.",
-        "Buka pratinjau Slip Gaji untuk memastikan rincian angka sebelum periode dikunci, lalu unduh CSV Transfer Bank sesuai rekening karyawan.",
+        "Buka pratinjau Slip Gaji untuk memastikan rincian angka sebelum periode dikunci, lalu unduh Excel Transfer Bank (.xlsx) sesuai rekening karyawan.",
         "Koordinasikan dengan Admin Perusahaan untuk penguncian periode agar seluruh slip resmi diterbitkan.",
       ],
       tips: [
@@ -286,7 +286,7 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
         "Buka tab Dokumen untuk mencetak paket lengkap A4: Berita Acara UCC, Proforma Invoice, serta Surat Tanda Terima Berkas (dengan nilai Grand Total setelah PPh 23).",
       ],
       tips: [
-        "Gunakan fitur Ekspor CSV pada tab Validasi UCC apabila tim AP Mitra meminta lampiran spreadsheet.",
+        "Gunakan fitur Unduh Lampiran Excel pada tab Validasi UCC apabila tim AP Mitra meminta lampiran spreadsheet (.xlsx).",
       ],
     },
   ],
@@ -348,7 +348,7 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
         "Setelah seluruh data kehadiran dan sanggahan sesuai, tekan tombol Setujui (ACC) UCC pada menu Ringkasan atau Validasi UCC.",
         "Sistem otomatis mengunci snapshot angka periode tersebut beserta nama Anda dan waktu persetujuan.",
         "Buka menu Dokumen & Invoice untuk membuka pratinjau dan mencetak Berita Acara UCC, Proforma Invoice, serta Surat Tanda Terima Dokumen ke PDF A4.",
-        "Gunakan tombol Ekspor CSV bila bagian keuangan/AP Anda membutuhkan lampiran rekap dalam format Excel/CSV.",
+        "Gunakan tombol Unduh Lampiran Excel bila bagian keuangan/AP Anda membutuhkan lampiran rekap dalam format Excel (.xlsx).",
       ],
       tips: [
         "Nilai Tagihan pada Surat Tanda Terima dan Proforma Invoice sudah menampilkan Grand Total bersih setelah potongan PPh Pasal 23.",
@@ -359,10 +359,10 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
   super_admin: [
     {
       id: "adm-branding-mode",
-      title: "Identitas Perusahaan (White-Label), Logo & Mode Bisnis",
+      title: "Identitas Perusahaan, Logo & Mode Operasional",
       summary: "Mengganti logo, nama perusahaan, kop surat, status PKP/NPWP, rekening invoice, serta memilih mode Internal / Outsourcing / Hybrid.",
       screenId: "login",
-      screenCaption: "Pratinjau White-Label — Logo dan profil perusahaan di Pengaturan otomatis diterapkan ke Login, Sidebar, dan seluruh cetakan PDF.",
+      screenCaption: "Pratinjau Halaman Masuk — Logo dan profil perusahaan di Pengaturan otomatis diterapkan ke Login, Sidebar, dan seluruh cetakan PDF.",
       steps: [
         "Buka menu Pengaturan → Umum & Mode Bisnis untuk mengubah Nama Perusahaan dan mengunggah Logo Perusahaan (PNG/JPG/WebP/SVG).",
         "Pilih Mode Operasional sesuai model bisnis: Perusahaan Langsung (tanpa menu Mitra/UCC), Khusus Outsourcing, atau Hybrid.",
@@ -371,7 +371,7 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       ],
       tips: [
         "Jika status PKP dimatikan, baris Faktur Pajak PPN otomatis tidak muncul pada daftar kelengkapan Surat Tanda Terima.",
-        "Gunakan mode Perusahaan Langsung bila klien tidak memiliki layanan outsourcing agar seluruh menu dan progress mitra tersembunyi rapi.",
+        "Gunakan mode Perusahaan Langsung bila perusahaan tidak memiliki layanan outsourcing agar seluruh menu dan progress mitra tersembunyi rapi.",
       ],
     },
     {
@@ -412,13 +412,13 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       screenId: "dashboard",
       screenCaption: "Pratinjau Dashboard Eksekutif — Grafik tren harian, komposisi payroll, progress mitra, dan antrean tindakan cepat.",
       steps: [
-        "Pantau Dashboard untuk melihat grafik tren kehadiran/upah harian, komposisi payroll (Gaji Bersih vs Kasbon vs Potongan), beban per lokasi, dan blok Progress dengan Mitra.",
+        "Pantau Dashboard untuk melihat grafik tren kehadiran/upah harian, komposisi payroll (Gaji Bersih vs Kasbon vs Potongan), beban per lokasi, dan blok Progress dengan Mitra, serta unduh Laporan Lengkap Excel Multi-Sheet (.xlsx) langsung dari Dashboard atau Payroll.",
         "Gunakan tombol filter Lokasi di atas Dashboard untuk cross-filter data ke satu unit tertentu (blok Progress Mitra otomatis tersembunyi bila memilih unit internal).",
-        "Di akhir periode, lakukan Kunci Periode pada menu Payroll & Gaji agar seluruh slip gaji berubah menjadi Final / Resmi dan data absensi/kasbon terkunci aman.",
-        "Buka menu Audit Log kapan saja untuk melacak riwayat perubahan pengaturan, persetujuan koreksi, pencairan kasbon, dan ACC UCC.",
+        "Di akhir periode, lakukan Kunci Periode pada menu Payroll & Gaji (tersedia opsi Backup ZIP & Kunci Periode sekaligus) agar seluruh slip gaji berubah menjadi Final / Resmi dan arsip cadangan tersimpan aman.",
+        "Buka menu Pengaturan → Backup & Restore untuk mengunduh paket cadangan ZIP lengkap (termasuk Laporan Excel multi-sheet berumus) atau memulihkan data secara manual dari file ZIP terverifikasi, serta pantau Audit Log untuk seluruh riwayat tindakan.",
       ],
       tips: [
-        "Hanya Admin Perusahaan yang berwenang membuka kembali kunci periode payroll jika terjadi revisi mendesak.",
+        "Hanya Admin Perusahaan yang berwenang membuka kembali kunci periode payroll maupun menjalankan Restore manual dari file Backup ZIP.",
         "Gunakan tab Dokumen Sistem di atas untuk melihat dan mencetak Blueprint, 4 Diagram ERD, serta 8 SS Layar ke PDF multi-halaman.",
       ],
     },
@@ -437,15 +437,15 @@ interface BlueprintScreenSpec {
 const BLUEPRINT_SCREENS: BlueprintScreenSpec[] = [
   {
     number: "3.1",
-    title: "Halaman Masuk (White-Label Login)",
+    title: "Halaman Masuk Aplikasi",
     subtitle: "Layar autentikasi tunggal untuk Karyawan (NIK 16 digit) maupun staf operasional, PIC Mitra, dan Admin Perusahaan.",
     screenId: "login",
     caption: "Gambar 5. Pratinjau halaman masuk (tampilan ponsel)",
     bullets: [
-      "Menampilkan logo dan nama perusahaan aktif secara dinamis dari Pengaturan (siap Jual Lepas & Multi-Perusahaan).",
+      "Menampilkan logo dan nama perusahaan secara dinamis sesuai konfigurasi pada menu Pengaturan.",
       "Memisahkan tab Karyawan (validasi NIK 16 digit) dan tab Admin / PIC Mitra agar kesalahan input berkurang.",
       "Tombol lihat kata sandi sementara dan pesan gagal masuk yang seragam demi keamanan akun.",
-      "Pada fase Multi-Tenant SaaS dengan subdomain (misal ptmaju.produkanda.id), identitas perusahaan terdeteksi otomatis dari alamat domain.",
+      "Mendukung akses melalui domain resmi perusahaan dengan koneksi aman (HTTPS).",
     ],
   },
   {
@@ -484,7 +484,7 @@ const BLUEPRINT_SCREENS: BlueprintScreenSpec[] = [
       "Pencarian cepat berdasarkan nama atau NIK 16 digit, dilengkapi filter lokasi penempatan dan status kerja.",
       "Setiap karyawan terhubung ke satu lokasi penempatan dan satu Struktur Gaji (dengan opsi override tarif bila perlu).",
       "Karyawan yang resign/nonaktif tidak dihapus agar jejak absensi, slip gaji, dan potongan tetap utuh.",
-      "Mendukung ekspor daftar karyawan ke CSV untuk kebutuhan pelaporan administrasi.",
+      "Mendukung impor dan ekspor daftar karyawan dalam format Excel (.xlsx) dengan format teks otomatis untuk NIK & rekening.",
     ],
   },
   {
@@ -510,7 +510,7 @@ const BLUEPRINT_SCREENS: BlueprintScreenSpec[] = [
       "Proteksi Anti-Dobel BPJS: jika BPJS sudah aktif pada Struktur Gaji, potongan BPJS manual otomatis dicegah atau dapat dibersihkan satu klik.",
       "Kasbon yang dicairkan Koperasi otomatis masuk sebagai baris potongan sistem pada periode terkait.",
       "Fitur Kunci Periode mengubah status slip dari Estimasi Berjalan menjadi Final / Resmi dan mengunci edit data.",
-      "Menyediakan ekspor CSV transfer bank dan cetak Slip Gaji PDF individual.",
+      "Menyediakan ekspor Excel (.xlsx) transfer bank dan cetak Slip Gaji PDF individual.",
     ],
   },
   {
@@ -826,7 +826,7 @@ export function GuideDocsView() {
                 { id: "doc-bab-2", label: "2. 4 Diagram ERD" },
                 { id: "doc-bab-3", label: "3. 8 SS Layar" },
                 { id: "doc-bab-4", label: "4. Peta Peran" },
-                { id: "doc-bab-5", label: "5. Arsitektur & Peta Jalan" },
+                { id: "doc-bab-5", label: "5. Operasional & Pemeliharaan" },
               ].map((sec) => (
                 <button
                   key={sec.id}
@@ -873,22 +873,22 @@ export function GuideDocsView() {
 
               <div className="pt-2 pb-4 border-b-2 border-brand">
                 <div className="text-xs font-bold uppercase tracking-wider text-brand">
-                  Dokumen Blueprint &amp; Arsitektur Sistem
+                  Dokumentasi Resmi Sistem
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight mt-1">
                   ERD dan Pratinjau Layar Aplikasi
                 </h1>
                 <p className="text-sm text-slate-600 mt-1">
-                  Sistem HRIS, Absensi GPS, Payroll, Koperasi Kasbon &amp; Penagihan Mitra (Siap Jual Lepas White-Label &amp; Multi-Perusahaan)
+                  Sistem HRIS (Human Resource Information System), Absensi GPS, Payroll, Koperasi Kasbon &amp; Penagihan Mitra
                 </p>
               </div>
 
               <div className="space-y-1 text-[13px]">
                 <div>
-                  <strong>Versi Dokumen:</strong> 1.0 (Rancangan Aktif &amp; Peta Jalan Produksi)
+                  <strong>Versi Dokumen:</strong> 1.0 (Dokumentasi Aktif)
                 </div>
                 <div>
-                  <strong>Cakupan Isi:</strong> 4 Diagram ERD (25 entitas data), 8 Pratinjau Layar Utama, Peta Navigasi 6 Peran, dan Peta Jalan Produksi
+                  <strong>Cakupan Isi:</strong> 4 Diagram ERD (25 entitas data), 8 Pratinjau Layar Utama, Peta Hak Akses 5 Peran, dan Ketentuan Pemeliharaan
                 </div>
               </div>
 
@@ -896,10 +896,10 @@ export function GuideDocsView() {
                 <div className="font-bold text-slate-900">Daftar Isi</div>
                 <ol className="list-decimal pl-5 space-y-0.5 text-slate-700">
                   <li>Cara membaca dokumen dan notasi ERD</li>
-                  <li>ERD (Entity Relationship Diagram) dan aturan database wajib</li>
+                  <li>ERD (Entity Relationship Diagram) dan aturan integritas database</li>
                   <li>Pratinjau / SS layar utama (8 alur inti)</li>
                   <li>Peta navigasi dan hak akses per peran</li>
-                  <li>Catatan arsitektur, skema jual lepas, dan peta jalan produksi</li>
+                  <li>Ketentuan operasional, keamanan, dan pemeliharaan sistem</li>
                 </ol>
               </div>
             </section>
@@ -950,9 +950,9 @@ export function GuideDocsView() {
               </div>
 
               <div className="space-y-1.5 text-xs text-slate-700">
-                <h3 className="font-bold text-sm text-slate-900">1.2 Catatan Multi-Perusahaan &amp; White-Label</h3>
+                <h3 className="font-bold text-sm text-slate-900">1.2 Catatan Struktur &amp; Isolasi Data Perusahaan</h3>
                 <p>
-                  Seluruh tabel operasional (kecuali <code className="font-mono text-[11px]">plans</code> dan <code className="font-mono text-[11px]">tenants</code>) dirancang memiliki kolom <code className="font-mono text-[11px]">tenant_id</code>. Pada instalasi <strong>Jual Lepas</strong>, satu instalasi menyimpan satu perusahaan aktif. Pada fase <strong>SaaS Multi-Perusahaan</strong>, skema database yang sama langsung mendukung puluhan perusahaan secara terisolasi tanpa perlu merombak ulang tabel.
+                  Seluruh tabel operasional (kecuali <code className="font-mono text-[11px]">plans</code> dan <code className="font-mono text-[11px]">tenants</code>) menyertakan penanda identitas perusahaan (<code className="font-mono text-[11px]">tenant_id</code>). Struktur ini menjaga agar setiap catatan karyawan, absensi, payroll, kasbon, dan dokumen penagihan selalu terisolasi rapi, akurat, serta aman untuk audit.
                 </p>
               </div>
             </section>
@@ -962,21 +962,21 @@ export function GuideDocsView() {
               <div>
                 <h2 className="text-lg font-bold text-brand">2. ERD (Entity Relationship Diagram)</h2>
                 <p className="mt-1 text-slate-700">
-                  Struktur data dibagi menjadi 4 kelompok utama agar mudah dibaca: (1) Platform &amp; Akun, (2) Lokasi, Karyawan &amp; Struktur Gaji, (3) Shift, Absensi GPS &amp; Izin, serta (4) Payroll, Koperasi Kasbon &amp; Penagihan UCC/Invoice.
+                  Struktur data dibagi menjadi 4 kelompok utama agar mudah dibaca: (1) Profil Perusahaan &amp; Akun, (2) Lokasi, Karyawan &amp; Struktur Gaji, (3) Shift, Absensi GPS &amp; Izin, serta (4) Payroll, Koperasi Kasbon &amp; Penagihan UCC/Invoice.
                 </p>
               </div>
 
               {/* ERD 1 */}
               <div className="space-y-2.5 print-avoid-break">
-                <h3 className="font-bold text-slate-900">2.1 ERD 1: Platform Multi-Perusahaan, Akun, Peran &amp; Audit</h3>
+                <h3 className="font-bold text-slate-900">2.1 ERD 1: Profil Perusahaan, Akun, Peran &amp; Audit Log</h3>
                 <p className="text-xs text-slate-600">
-                  Mengatur profil perusahaan (tenant), paket langganan (jika SaaS), logo &amp; pengaturan perusahaan, akun pengguna, peran, dan jejak audit aktivitas.
+                  Mengatur profil perusahaan, logo &amp; konfigurasi operasional, akun pengguna, pembagian peran, dan jejak audit aktivitas sistem.
                 </p>
                 <ErdDiagram variant={1} />
-                <div className="text-[11px] text-slate-500 italic text-center">Gambar 1. ERD platform, perusahaan, akun &amp; audit log</div>
+                <div className="text-[11px] text-slate-500 italic text-center">Gambar 1. ERD profil perusahaan, akun &amp; audit log</div>
                 <ul className="list-disc pl-5 text-xs text-slate-700 space-y-1">
-                  <li><strong>tenants.kode_perusahaan</strong> bersifat unik secara global dan dipakai untuk pemisahan subdomain atau login multi-perusahaan.</li>
-                  <li><strong>company_settings</strong> menyimpan logo kustom, kop surat, status PKP/NPWP, rekening invoice, mode bisnis, dan aturan Koperasi per perusahaan.</li>
+                  <li><strong>tenants.kode_perusahaan</strong> merupakan kode identitas unik perusahaan pada sistem.</li>
+                  <li><strong>company_settings</strong> menyimpan logo kustom, kop surat, status PKP/NPWP, rekening invoice, mode bisnis, dan aturan Koperasi.</li>
                   <li><strong>audit_logs</strong> mencatat setiap aksi penting (kunci payroll, cairkan kasbon, ubah pengaturan, ACC UCC) beserta pelaku dan waktunya.</li>
                 </ul>
               </div>
@@ -1000,13 +1000,13 @@ export function GuideDocsView() {
               <div className="space-y-2.5 print-avoid-break">
                 <h3 className="font-bold text-slate-900">2.3 ERD 3: Shift, Jadwal Roster, Absensi GPS, Koreksi &amp; Izin</h3>
                 <p className="text-xs text-slate-600">
-                  Tabel <code className="font-mono text-[11px]">attendances</code> merupakan tabel transaksi terpadat sehingga memerlukan indeks gabungan berbasis <code className="font-mono text-[11px]">tenant_id</code> dan tanggal.
+                  Tabel <code className="font-mono text-[11px]">attendances</code> merupakan tabel transaksi terpadat sehingga dilengkapi indeks gabungan berbasis identitas perusahaan dan tanggal.
                 </p>
                 <ErdDiagram variant={3} />
                 <div className="text-[11px] text-slate-500 italic text-center">Gambar 3. ERD shift, absensi GPS, koreksi &amp; izin/lembur</div>
                 <ul className="list-disc pl-5 text-xs text-slate-700 space-y-1">
                   <li>Setiap karyawan memiliki maksimal 1 baris catatan absensi utama per tanggal kerja, termasuk foto selfie, jarak GPS, dan kalkulasi denda/lembur.</li>
-                  <li>Foto selfie absensi pada fase produksi disimpan di object storage (Cloud Storage / S3 / R2); database hanya menyimpan URL ringkasnya.</li>
+                  <li>Foto selfie absensi dikelola pada penyimpanan file terpisah (object storage); database hanya menyimpan tautan referensinya agar kinerja tetap ringan.</li>
                   <li>Koreksi manual HR/Korlap tersimpan terpisah di <strong>attendance_corrections</strong> agar perubahan status selalu memiliki alasan dan jejak persetujuan.</li>
                 </ul>
               </div>
@@ -1039,8 +1039,8 @@ export function GuideDocsView() {
                     </thead>
                     <tbody className="divide-y divide-slate-200">
                       {[
-                        { t: "tenants", k: "kode_perusahaan", d: "Kode perusahaan/subdomain tidak boleh kembar di seluruh platform." },
-                        { t: "users", k: "tenant_id + username", d: "Username unik di dalam satu perusahaan; perusahaan berbeda boleh memakai username sama." },
+                        { t: "tenants", k: "kode_perusahaan", d: "Kode identitas perusahaan bersifat unik." },
+                        { t: "users", k: "tenant_id + username", d: "Username unik dan tidak boleh ganda di dalam lingkungan perusahaan." },
                         { t: "employees", k: "tenant_id + nik", d: "Mencegah duplikasi NIK 16 digit dalam perusahaan yang sama." },
                         { t: "attendances", k: "tenant_id + employee_id + tanggal", d: "Satu catatan absensi utama per karyawan per hari." },
                         { t: "shift_schedules", k: "tenant_id + employee_id + tanggal", d: "Satu penugasan shift utama per karyawan per hari." },
@@ -1056,7 +1056,7 @@ export function GuideDocsView() {
                   </table>
                 </div>
                 <div className="text-xs text-slate-600 space-y-1">
-                  <div><strong>Konvensi Tipe Data Produksi:</strong> Gunakan UUID/BigInt untuk ID, <code className="font-mono">BIGINT</code> rupiah (hindari float) untuk nominal uang, <code className="font-mono">DECIMAL(10,7)</code> untuk koordinat GPS, serta <code className="font-mono">TIMESTAMP WITH TIME ZONE</code> (UTC) yang ditampilkan sesuai zona waktu perusahaan (WIB/WITA/WIT).</div>
+                  <div><strong>Konvensi Tipe Data:</strong> Menggunakan UUID/BigInt untuk identitas baris, <code className="font-mono">BIGINT</code> rupiah (bukan float) untuk akurasi nominal uang, <code className="font-mono">DECIMAL(10,7)</code> untuk koordinat GPS, serta <code className="font-mono">TIMESTAMP WITH TIME ZONE</code> (UTC) yang dikonversi otomatis ke zona waktu operasional perusahaan (WIB/WITA/WIT).</div>
                 </div>
               </div>
             </section>
@@ -1066,7 +1066,7 @@ export function GuideDocsView() {
               <div>
                 <h2 className="text-lg font-bold text-brand">3. Pratinjau / SS Layar Utama</h2>
                 <p className="mt-1 text-slate-700">
-                  Delapan layar berikut merangkum alur lengkap dari login white-label, dashboard manajemen, absensi GPS ponsel, pengelolaan karyawan &amp; shift, penggajian, Koperasi kasbon, hingga verifikasi UCC dan Proforma Invoice oleh PIC Mitra.
+                  Delapan layar berikut merangkum alur lengkap dari halaman masuk, dashboard manajemen, absensi GPS ponsel, pengelolaan karyawan &amp; shift, penggajian, Koperasi kasbon, hingga verifikasi UCC dan Proforma Invoice oleh PIC Mitra.
                 </p>
               </div>
 
@@ -1103,7 +1103,7 @@ export function GuideDocsView() {
               <div>
                 <h2 className="text-lg font-bold text-brand">4. Peta Navigasi &amp; Hak Akses per Peran</h2>
                 <p className="mt-1 text-slate-700">
-                  Tabel di bawah memisahkan secara tegas peran <strong>Super Admin Platform</strong> (milik pemilik produk saat menjalankan SaaS banyak perusahaan) dan <strong>Admin Perusahaan</strong> (admin tertinggi pada masing-masing perusahaan klien). Tanda &ldquo;–&rdquo; berarti menu tidak ditampilkan.
+                  Tabel di bawah menunjukkan cakupan menu dan kewenangan masing-masing peran pengguna di dalam perusahaan agar setiap tugas operasional berjalan tertib dan terisolasi sesuai tanggung jawabnya. Tanda &ldquo;–&rdquo; berarti menu tidak ditampilkan.
                 </p>
               </div>
 
@@ -1112,7 +1112,6 @@ export function GuideDocsView() {
                   <thead>
                     <tr className="bg-brand text-white">
                       <th className="py-2 px-2.5">Menu / Modul</th>
-                      <th className="py-2 px-2.5">Super Admin Platform (SaaS)</th>
                       <th className="py-2 px-2.5">Admin Perusahaan</th>
                       <th className="py-2 px-2.5">Korlap / HR</th>
                       <th className="py-2 px-2.5">Admin Keuangan</th>
@@ -1122,26 +1121,24 @@ export function GuideDocsView() {
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {[
-                      ["Panel Tenant & Paket", "Semua perusahaan", "–", "–", "–", "–", "–"],
-                      ["Dashboard", "Statistik platform", "Semua lokasi", "Lokasi tugas", "Keuangan & Payroll", "Ringkas site mitra", "Beranda pribadi"],
-                      ["Karyawan", "–", "Kelola semua", "Kelola lokasi", "Lihat data", "Daftar tim site", "Profil sendiri"],
-                      ["Absensi & Koreksi", "–", "Kelola & ACC", "Input & koreksi", "Lihat rekap", "Verifikasi UCC", "Absen GPS & riwayat"],
-                      ["Shift & Jadwal", "–", "Kelola semua", "Kelola roster", "–", "–", "Lihat & tukar shift"],
-                      ["Payroll & Slip", "–", "Kelola & kunci", "–", "Proses & ekspor", "–", "Lihat & cetak slip"],
-                      ["Koperasi Kasbon", "–", "Atur & override", "–", "Proses & cairkan", "–", "Ajukan & pantau"],
-                      ["UCC, SLA & Invoice", "–", "Atur SLA & pantau", "Kirim draf UCC", "Terbit Invoice", "Sanggah & ACC", "–"],
-                      ["Pengaturan & Logo", "Pengaturan global", "Kelola penuh", "–", "–", "–", "–"],
-                      ["Audit Log", "Semua tenant", "Perusahaan sendiri", "–", "–", "–", "–"],
-                      ["Panduan & Dokumen", "Lengkap", "Panduan + Blueprint", "Panduan peran", "Panduan peran", "Panduan peran", "Panduan karyawan"],
+                      ["Dashboard", "Semua lokasi", "Lokasi tugas", "Keuangan & Payroll", "Ringkas site mitra", "Beranda pribadi"],
+                      ["Karyawan", "Kelola semua", "Kelola lokasi", "Lihat data", "Daftar tim site", "Profil sendiri"],
+                      ["Absensi & Koreksi", "Kelola & ACC", "Input & koreksi", "Lihat rekap", "Verifikasi UCC", "Absen GPS & riwayat"],
+                      ["Shift & Jadwal", "Kelola semua", "Kelola roster", "–", "–", "Lihat & tukar shift"],
+                      ["Payroll & Slip", "Kelola & kunci", "–", "Proses & ekspor", "–", "Lihat & cetak slip"],
+                      ["Koperasi Kasbon", "Atur & override", "–", "Proses & cairkan", "–", "Ajukan & pantau"],
+                      ["UCC, SLA & Invoice", "Atur SLA & pantau", "Kirim draf UCC", "Terbit Invoice", "Sanggah & ACC", "–"],
+                      ["Pengaturan & Logo", "Kelola penuh", "–", "–", "–", "–"],
+                      ["Audit Log", "Semua aktivitas", "–", "Lihat riwayat", "–", "–"],
+                      ["Panduan & Dokumen", "Panduan + Dokumen", "Panduan peran", "Panduan peran", "Panduan peran", "Panduan karyawan"],
                     ].map((row) => (
                       <tr key={row[0]}>
                         <td className="py-2 px-2.5 font-semibold text-slate-900 whitespace-nowrap">{row[0]}</td>
-                        <td className="py-2 px-2.5 text-slate-600">{row[1]}</td>
-                        <td className="py-2 px-2.5 text-slate-800 font-medium">{row[2]}</td>
+                        <td className="py-2 px-2.5 text-slate-800 font-medium">{row[1]}</td>
+                        <td className="py-2 px-2.5 text-slate-700">{row[2]}</td>
                         <td className="py-2 px-2.5 text-slate-700">{row[3]}</td>
                         <td className="py-2 px-2.5 text-slate-700">{row[4]}</td>
                         <td className="py-2 px-2.5 text-slate-700">{row[5]}</td>
-                        <td className="py-2 px-2.5 text-slate-700">{row[6]}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1152,36 +1149,46 @@ export function GuideDocsView() {
             {/* BAB 5 */}
             <section id="doc-bab-5" className="pt-6 border-t border-slate-200 space-y-4 print-avoid-break">
               <div>
-                <h2 className="text-lg font-bold text-brand">5. Catatan Arsitektur &amp; Peta Jalan Produksi</h2>
+                <h2 className="text-lg font-bold text-brand">5. Ketentuan Operasional, Keamanan &amp; Pemeliharaan Sistem</h2>
                 <p className="mt-1 text-slate-700">
-                  Aplikasi dibangun dengan pola <strong>satu kode inti (white-label)</strong> sehingga dapat langsung dipakai untuk model <strong>Jual Lepas</strong> ke satu klien hari ini, maupun dikembangkan menjadi layanan <strong>Berlangganan (SaaS Multi-Perusahaan)</strong> di masa depan.
+                  Ringkasan pedoman penggunaan, pengelolaan data, dan pengamanan sistem untuk mendukung operasional harian {data.settings.companyName} secara konsisten dan siap audit.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                 <div className="p-3.5 rounded-md border border-slate-200 space-y-1.5">
-                  <div className="font-bold text-slate-900">Fase A — Siap Jual Lepas White-Label (Aktif)</div>
+                  <div className="font-bold text-slate-900">5.1 Keamanan Akses &amp; Jejak Audit</div>
                   <ul className="list-disc pl-4 text-slate-700 space-y-1">
-                    <li>Logo, nama perusahaan, kop surat, status PKP/NPWP, dan rekening invoice diganti langsung dari menu Pengaturan tanpa mengubah kode program.</li>
-                    <li>Mode bisnis dapat disesuaikan (Internal, Outsourcing, atau Hybrid) dan peran tertinggi di sisi klien berlabel <strong>Admin Perusahaan</strong>.</li>
-                    <li>Klausul SLA per mitra dan format surat korporasi Indonesia siap cetak A4 PDF.</li>
+                    <li>Setiap pengguna wajib menggunakan akun dan kata sandi masing-masing sesuai peran; dilarang berbagi akses lintas divisi.</li>
+                    <li>Fitur penguncian periode payroll memastikan angka slip gaji final tidak berubah tanpa otorisasi Admin Perusahaan.</li>
+                    <li>Seluruh aktivitas penting tercatat pada menu <strong>Audit Log</strong> beserta pelaku, waktu, dan rincian perubahan.</li>
                   </ul>
                 </div>
 
                 <div className="p-3.5 rounded-md border border-slate-200 space-y-1.5">
-                  <div className="font-bold text-slate-900">Fase B — Database Cloud, Storage &amp; Custom Domain</div>
+                  <div className="font-bold text-slate-900">5.2 Retensi Data &amp; Pengarsipan Lampiran</div>
                   <ul className="list-disc pl-4 text-slate-700 space-y-1">
-                    <li>Migrasi penyimpanan dari prototipe browser ke Database Cloud (PostgreSQL / Supabase / Firestore) agar sinkron lintas HP karyawan, laptop HR, dan Keuangan.</li>
-                    <li>Penyimpanan foto selfie absensi dan bukti transfer di Object Storage dengan retensi otomatis 12 bulan.</li>
-                    <li>Pemasangan custom domain klien (misal <code className="font-mono">hris.namaklien.co.id</code>) dengan sertifikat HTTPS otomatis.</li>
+                    <li>Data karyawan yang berhenti bekerja ditandai <strong>Resign / Nonaktif</strong> tanpa dihapus agar histori absensi, slip gaji, dan kasbon tetap utuh.</li>
+                    <li>Foto selfie absensi dan bukti transfer pencairan kasbon dikelola dengan masa simpan sesuai kebijakan internal perusahaan (rekomendasi minimal 12 bulan).</li>
+                    <li>Dokumen resmi (Slip Gaji, Surat Kasbon, Berita Acara UCC, Invoice, dan Surat Tanda Terima) dapat dicetak ke format PDF kapan saja.</li>
                   </ul>
                 </div>
 
-                <div className="p-3.5 rounded-md border border-slate-200 space-y-1.5 md:col-span-2">
-                  <div className="font-bold text-slate-900">Fase C — Aktivasi Multi-Perusahaan (SaaS) &amp; Panel Super Admin Platform</div>
+                <div className="p-3.5 rounded-md border border-slate-200 space-y-1.5">
+                  <div className="font-bold text-slate-900">5.3 Pencadangan Data &amp; Kesinambungan</div>
                   <ul className="list-disc pl-4 text-slate-700 space-y-1">
-                    <li>Mengaktifkan isolasi data <code className="font-mono">tenant_id</code> pada setiap tabel sesuai ERD Bab 2 sehingga banyak perusahaan berlangganan dapat berjalan di satu server utama.</li>
-                    <li>Menambahkan Panel <strong>Super Admin Platform</strong> khusus pemilik produk untuk membuat akun perusahaan baru, mengatur paket kuota karyawan, memantau masa aktif langganan, dan mode dukungan berjejak audit.</li>
+                    <li>Tersedia fitur <strong>Backup Data (ZIP) &amp; Restore Manual</strong> pada menu <strong>Pengaturan → Backup &amp; Restore</strong> yang membungkus seluruh basis data aplikasi, checksum integritas, dan opsi arsip <strong>Laporan Lengkap Excel Multi-Sheet (.xlsx)</strong> berumus aktif (termasuk seluruh Invoice per Mitra).</li>
+                    <li>Saat penutupan periode di menu <strong>Payroll &amp; Gaji</strong>, sistem menyediakan opsi <strong>Backup ZIP &amp; Kunci Periode</strong> agar arsip tutup buku bulanan otomatis tersimpan secara konsisten.</li>
+                    <li>Proses Restore manual hanya dapat dilakukan oleh <strong>Admin Perusahaan</strong> dengan pratinjau perbandingan data, verifikasi checksum, opsi unduh backup pengaman, serta konfirmasi eksplisit.</li>
+                  </ul>
+                </div>
+
+                <div className="p-3.5 rounded-md border border-slate-200 space-y-1.5">
+                  <div className="font-bold text-slate-900">5.4 Pengelolaan Identitas &amp; Dokumen Resmi</div>
+                  <ul className="list-disc pl-4 text-slate-700 space-y-1">
+                    <li>Perubahan logo, kop surat, status PKP/NPWP, rekening bank invoice, dan aturan Koperasi dapat dikelola langsung melalui menu <strong>Pengaturan</strong>.</li>
+                    <li>Klausul SLA dan parameter penagihan setiap lokasi mitra diperbarui secara berkala sesuai kontrak kerja sama (PKS/PO) yang berlaku.</li>
+                    <li>Setiap revisi kebijakan operasional disarankan dicatat dan disosialisasikan kepada seluruh peran terkait.</li>
                   </ul>
                 </div>
               </div>

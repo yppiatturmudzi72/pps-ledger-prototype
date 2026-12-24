@@ -407,6 +407,8 @@ export interface AppSettings {
   payrollLocked: boolean;
   payrollLockedBy: string;
   payrollLockedAt: string;
+  lastBackupAt?: string;
+  lastBackupFile?: string;
 }
 
 export interface AuditLog {

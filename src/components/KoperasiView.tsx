@@ -5,7 +5,8 @@ import Pager, { usePaged } from "./Pager";
 import React, { useEffect, useState } from "react";
 import { Download, FileSignature, FileText, MessageSquare, Plus, Printer, X } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { CURRENT_PERIOD, downloadCsv, fmtDateId, fmtRp, getPayrollSummary } from "@/lib/seed";
+import { CURRENT_PERIOD, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
+import { downloadExcel } from "@/lib/excel";
 import type { LoanRequest } from "@/lib/types";
 import { ProofModal, StatusBadge, WhatsAppModal } from "./ui";
 import { KasbonDocumentPrintModal, type KasbonDocMode } from "./KasbonDocumentPrintModal";
@@ -87,18 +88,41 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
 
         <div className="grid grid-cols-2 lg:flex items-center gap-2 shrink-0">
           <button
-            onClick={() => {
-              const sorted = [...filtered].sort((a, b) => a.bank.localeCompare(b.bank));
-              downloadCsv(
-                `daftar_transfer_kasbon_${CURRENT_PERIOD}.csv`,
-                ["Bank", "No Rekening", "Nama", "Nominal", "Kode", "Status", "Tanggal"],
-                sorted.map((l) => [l.bank, l.noRek, data.employees.find((e) => e.id === l.karyawanId)?.nama || "", l.diterima, l.kode, l.status, l.tanggal])
-              );
-              showToast("Daftar transfer kasbon per bank diunduh.");
+            onClick={async () => {
+              try {
+                const sorted = [...filtered].sort((a, b) => a.bank.localeCompare(b.bank));
+                await downloadExcel({
+                  filename: `daftar_transfer_kasbon_${CURRENT_PERIOD}.xlsx`,
+                  sheetName: "Transfer Kasbon",
+                  title: `Daftar Transfer Kasbon — ${CURRENT_PERIOD}`,
+                  subtitle: `${data.settings.companyName} • Diekspor pada ${fmtDateId(new Date().toISOString().slice(0, 10))}`,
+                  columns: [
+                    { header: "Bank", kind: "text" },
+                    { header: "No Rekening", kind: "text" },
+                    { header: "Nama", kind: "text" },
+                    { header: "Nominal", kind: "currency" },
+                    { header: "Kode", kind: "text" },
+                    { header: "Status", kind: "text", align: "center" },
+                    { header: "Tanggal", kind: "date" },
+                  ],
+                  rows: sorted.map((l) => [
+                    l.bank,
+                    l.noRek,
+                    data.employees.find((e) => e.id === l.karyawanId)?.nama || "",
+                    l.diterima,
+                    l.kode,
+                    l.status,
+                    l.tanggal,
+                  ]),
+                });
+                showToast("Daftar transfer kasbon Excel (.xlsx) berhasil diunduh.");
+              } catch {
+                showToast("Gagal membuat file Excel. Coba ulangi.");
+              }
             }}
             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-4 h-4" /> Export Bank
+            <Download className="w-4 h-4" /> Export Excel
           </button>
           <button
             disabled={locked}
@@ -291,7 +315,7 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
               <label className="block text-[13px] font-medium text-slate-700 mb-1.5">Unggah Bukti Transfer (Opsional di Demo)</label>
               <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setProofFileName(e.target.files?.[0]?.name || "")} className="w-full px-2.5 py-2 rounded-md border border-slate-300 text-[13px]" />
             </div>
-            <div className="text-xs text-slate-500 leading-relaxed">Auto-sync: otomatis menambahkan potongan <strong className="text-slate-700">Kasbon Koperasi</strong> di payroll Desember 2026.</div>
+            <div className="text-xs text-slate-500 leading-relaxed">Auto-sync: otomatis menambahkan potongan <strong className="text-slate-700">Kasbon Koperasi</strong> di payroll {fmtMonthId(disburseLoanObj.periode || CURRENT_PERIOD)}.</div>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button
                 type="button"

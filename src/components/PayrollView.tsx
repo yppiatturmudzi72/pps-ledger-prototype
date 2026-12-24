@@ -5,9 +5,11 @@ import Pager, { usePaged } from "./Pager";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Archive,
   CheckSquare,
   Copy,
   Download,
+  FileSpreadsheet,
   Lock,
   Printer,
   RefreshCw,
@@ -16,9 +18,13 @@ import {
   Square,
   Unlock,
   Users,
+  X,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { CURRENT_PERIOD, downloadCsv, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
+import { CURRENT_PERIOD, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
+import { downloadExcel } from "@/lib/excel";
+import { downloadFullExcelReport } from "@/lib/fullReportExcel";
+import { downloadBackupZip, formatBytes } from "@/lib/backupZip";
 import {
   getPreviousMonthStr,
   getStructureBpjsInfo,
@@ -40,12 +46,16 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   const {
     data,
     togglePayrollLock,
+    recordBackupDownloaded,
     applySelectedDeductions,
     copyRoutineDeductionsFromPrevMonth,
     cleanupDuplicateBpjsDeductions,
     setSlipEmpId,
     showToast,
   } = useApp();
+  const [lockConfirmOpen, setLockConfirmOpen] = useState(false);
+  const [lockBackupBusy, setLockBackupBusy] = useState(false);
+  const [fullReportBusy, setFullReportBusy] = useState(false);
   const session = data.session!;
   const periods = data.payrollPeriods || [];
   const activePeriod = resolveActivePayrollPeriod(data);
@@ -382,41 +392,92 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
             </div>
             <div className="grid grid-cols-2 lg:flex items-center gap-2 shrink-0">
               <button
-                onClick={() => {
-                  const sorted = [...rows].sort((a, b) => a.emp.bank.localeCompare(b.emp.bank));
-                  downloadCsv(
-                    `payroll_siap_transfer_${currentPeriodObj?.kode || CURRENT_PERIOD}.csv`,
-                    ["Bank", "No Rekening", "Nama", "NIK", "Lokasi", "Struktur Gaji", "Hadir", "Jam", "Jam Lembur", "Upah Pokok", "Upah Lembur", "Tunjangan Struktur", "Gaji Kotor", "Denda Telat", "Pot. Struktur", "Pot. Lain", "Kasbon", "Gaji Bersih"],
-                    sorted.map(({ emp, sum }) => [
-                      emp.bank,
-                      emp.noRek,
-                      emp.nama,
-                      emp.nik,
-                      data.locations.find((l) => l.id === emp.lokasiId)?.nama || "",
-                      sum.structureName || "",
-                      sum.hadir,
-                      sum.totalJam,
-                      sum.totalJamLembur,
-                      sum.upahPokok,
-                      sum.upahLembur,
-                      sum.tunjanganTotal,
-                      sum.gajiKotor,
-                      sum.dendaTelat,
-                      sum.potonganStrukturTotal,
-                      sum.potNonKasbon,
-                      sum.potKasbon,
-                      sum.gajiBersih,
-                    ])
-                  );
-                  showToast("Export payroll siap-transfer berhasil diunduh.");
+                onClick={async () => {
+                  try {
+                    const sorted = [...rows].sort((a, b) => a.emp.bank.localeCompare(b.emp.bank));
+                    const periodKode = currentPeriodObj?.kode || CURRENT_PERIOD;
+                    await downloadExcel({
+                      filename: `payroll_siap_transfer_${periodKode}.xlsx`,
+                      sheetName: "Payroll Transfer",
+                      title: `Payroll Siap Transfer — ${fmtMonthId(periodKode)}`,
+                      subtitle: `${data.settings.companyName}${currentPeriodObj ? ` • Cut-off ${fmtDateId(currentPeriodObj.startDate)} s.d. ${fmtDateId(currentPeriodObj.endDate)}` : ""}`,
+                      columns: [
+                        { header: "Bank", kind: "text" },
+                        { header: "No Rekening", kind: "text" },
+                        { header: "Nama", kind: "text" },
+                        { header: "NIK", kind: "text" },
+                        { header: "Lokasi", kind: "text" },
+                        { header: "Struktur Gaji", kind: "text" },
+                        { header: "Hadir", kind: "integer" },
+                        { header: "Jam", kind: "decimal" },
+                        { header: "Jam Lembur", kind: "decimal" },
+                        { header: "Upah Pokok", kind: "currency" },
+                        { header: "Upah Lembur", kind: "currency" },
+                        { header: "Tunjangan Struktur", kind: "currency" },
+                        { header: "Gaji Kotor", kind: "currency" },
+                        { header: "Denda Telat", kind: "currency" },
+                        { header: "Pot. Struktur", kind: "currency" },
+                        { header: "Pot. Lain", kind: "currency" },
+                        { header: "Kasbon", kind: "currency" },
+                        { header: "Gaji Bersih", kind: "currency" },
+                      ],
+                      rows: sorted.map(({ emp, sum }) => [
+                        emp.bank,
+                        emp.noRek,
+                        emp.nama,
+                        emp.nik,
+                        data.locations.find((l) => l.id === emp.lokasiId)?.nama || "",
+                        sum.structureName || "",
+                        sum.hadir,
+                        sum.totalJam,
+                        sum.totalJamLembur,
+                        sum.upahPokok,
+                        sum.upahLembur,
+                        sum.tunjanganTotal,
+                        sum.gajiKotor,
+                        sum.dendaTelat,
+                        sum.potonganStrukturTotal,
+                        sum.potNonKasbon,
+                        sum.potKasbon,
+                        sum.gajiBersih,
+                      ]),
+                    });
+                    showToast("Export payroll Excel (.xlsx) siap-transfer berhasil diunduh.");
+                  } catch {
+                    showToast("Gagal membuat file Excel. Coba ulangi.");
+                  }
                 }}
                 className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap"
               >
-                <Download className="w-4 h-4" /> Export Bank
+                <Download className="w-4 h-4" /> Export Excel
+              </button>
+              <button
+                type="button"
+                disabled={fullReportBusy}
+                onClick={async () => {
+                  setFullReportBusy(true);
+                  try {
+                    const periodKode = currentPeriodObj?.kode || CURRENT_PERIOD;
+                    const res = await downloadFullExcelReport(data, {
+                      periode: periodKode,
+                      periodId: currentPeriodObj?.id,
+                    });
+                    showToast(`Laporan Lengkap Excel (${res.sheetCount} sheet berumus) berhasil diunduh.`);
+                  } catch {
+                    showToast("Gagal membuat Laporan Lengkap Excel. Coba ulangi.");
+                  } finally {
+                    setFullReportBusy(false);
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 bg-white font-medium text-slate-800 hover:border-brand hover:text-brand disabled:opacity-55 cursor-pointer whitespace-nowrap"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                {fullReportBusy ? "Menyusun..." : "Laporan Lengkap"}
               </button>
               {!locked ? (
                 <button
-                  onClick={() => togglePayrollLock(true)}
+                  type="button"
+                  onClick={() => setLockConfirmOpen(true)}
                   className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
                 >
                   <Lock className="w-4 h-4" /> Kunci Periode
@@ -1049,6 +1110,99 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               </div>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI KUNCI PERIODE + OPSI BACKUP ZIP OTOMATIS */}
+      {lockConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none"
+          onClick={(e) => e.target === e.currentTarget && !lockBackupBusy && setLockConfirmOpen(false)}
+        >
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md overflow-hidden text-sm">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Lock className="w-4 h-4 text-brand shrink-0" />
+                <h3 className="font-semibold text-base text-slate-900 truncate">
+                  Kunci Periode Payroll
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={lockBackupBusy}
+                onClick={() => setLockConfirmOpen(false)}
+                aria-label="Tutup"
+                className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3.5 text-[13px] text-slate-600 leading-relaxed">
+              <p>
+                Mengunci periode <strong className="text-slate-900">{currentPeriodObj?.nama || fmtMonthId(CURRENT_PERIOD)}</strong> akan menonaktifkan perubahan absensi, potongan, dan pengajuan kasbon, lalu menerbitkan <strong className="text-slate-900">Slip Gaji Resmi</strong>.
+              </p>
+              <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-700 flex items-start gap-2">
+                <Archive className="w-4 h-4 text-brand shrink-0 mt-0.5" />
+                <span>
+                  Disarankan mengunduh <strong className="text-slate-900">Backup ZIP + Laporan Lengkap Excel</strong> sekaligus sebelum mengunci agar perusahaan memiliki arsip tutup buku bulanan yang siap dipulihkan kapan saja.
+                </span>
+              </div>
+            </div>
+
+            <div className="px-4 sm:px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={lockBackupBusy}
+                onClick={async () => {
+                  setLockBackupBusy(true);
+                  try {
+                    const periodKode = currentPeriodObj?.kode || CURRENT_PERIOD;
+                    const res = await downloadBackupZip(data, {
+                      includeExcelReport: true,
+                      periode: periodKode,
+                      periodId: currentPeriodObj?.id,
+                    });
+                    recordBackupDownloaded(
+                      res.filename,
+                      `Arsip tutup periode ${periodKode} (${formatBytes(res.sizeBytes)})`
+                    );
+                    togglePayrollLock(true);
+                    setLockConfirmOpen(false);
+                  } catch {
+                    showToast("Gagal membuat Backup ZIP sebelum mengunci periode.");
+                  } finally {
+                    setLockBackupBusy(false);
+                  }
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover disabled:opacity-55 cursor-pointer"
+              >
+                <Archive className="w-4 h-4" />
+                {lockBackupBusy ? "Menyiapkan Backup ZIP & Mengunci..." : "Backup ZIP & Kunci Periode"}
+              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={lockBackupBusy}
+                  onClick={() => {
+                    togglePayrollLock(true);
+                    setLockConfirmOpen(false);
+                  }}
+                  className="px-3 py-2 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                >
+                  Kunci Tanpa Backup
+                </button>
+                <button
+                  type="button"
+                  disabled={lockBackupBusy}
+                  onClick={() => setLockConfirmOpen(false)}
+                  className="px-3 py-2 rounded-md border border-slate-200 bg-white text-slate-500 text-xs font-medium hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

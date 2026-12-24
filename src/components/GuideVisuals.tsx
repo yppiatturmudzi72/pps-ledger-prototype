@@ -139,7 +139,7 @@ export function ErdDiagram({ variant }: { variant: 1 | 2 | 3 | 4 }) {
   if (variant === 1) {
     return (
       <div className="border border-slate-200 rounded-md bg-white p-3 overflow-x-auto print:overflow-visible">
-        <svg viewBox="0 0 760 405" className="w-full min-w-[600px] h-auto block" role="img" aria-label="ERD 1 Platform Multi-Perusahaan dan Akun">
+        <svg viewBox="0 0 760 405" className="w-full min-w-[600px] h-auto block" role="img" aria-label="ERD 1 Profil Perusahaan, Akun dan Audit Log">
           {/* Edges */}
           <ErdEdge x1={195} y1={52} x2={280} y2={52} startLabel="1" endLabel="N" />
           <ErdEdge x1={105} y1={118} x2={105} y2={164} startLabel="1" endLabel="N" />
@@ -688,7 +688,7 @@ export function WireframeScreenPreview({
   if (screenId === "login") {
     return (
       <div className="py-2">
-        <PhoneFrame title="Halaman Masuk (White-Label)">
+        <PhoneFrame title="Halaman Masuk">
           <div className="flex flex-col items-center text-center space-y-1 pt-1">
             <img
               src={logoSrc}
@@ -699,7 +699,7 @@ export function WireframeScreenPreview({
               className="w-10 h-10 object-contain"
             />
             <div className="font-bold text-xs text-slate-900 leading-tight">{companyName}</div>
-            <div className="text-[9.5px] text-slate-500">Sistem HRIS, Absensi, Payroll &amp; Koperasi</div>
+            <div className="text-[9.5px] text-slate-500">Sistem HRIS (Human Resource Information System)</div>
           </div>
           <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-100 rounded border border-slate-200 text-center text-[10px]">
             <div className="bg-white text-brand font-semibold py-1 rounded">Karyawan (NIK)</div>
@@ -835,7 +835,7 @@ export function WireframeScreenPreview({
           <div className="font-bold text-slate-900 text-xs">Data Master Karyawan (11)</div>
           <div className="flex items-center gap-1.5">
             <span className="px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 font-medium text-[10px]">
-              Ekspor CSV
+              Export Excel
             </span>
             <span className="px-2 py-1 rounded bg-brand text-white font-semibold text-[10px]">
               + Tambah Karyawan
@@ -960,7 +960,7 @@ export function WireframeScreenPreview({
           </div>
           <div className="flex items-center gap-1.5">
             <span className="px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 text-[10px] font-medium">
-              Ekspor CSV Bank
+              Export Excel
             </span>
             <span className="px-2 py-1 rounded bg-brand text-white text-[10px] font-semibold">
               Kunci &amp; Terbitkan Slip

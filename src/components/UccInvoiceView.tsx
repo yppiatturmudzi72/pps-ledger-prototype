@@ -27,7 +27,8 @@ import { StatusBadge } from "./ui";
 import { UccBuilderModal } from "./UccBuilderModal";
 import { UccDocumentPrintModal } from "./UccDocumentPrintModal";
 import { useApp } from "@/lib/store";
-import { CURRENT_PERIOD, TODAY_DATE, downloadCsv, fmtDateId, fmtMonthId, fmtRp } from "@/lib/seed";
+import { CURRENT_PERIOD, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp } from "@/lib/seed";
+import { downloadExcel, type ExcelColumnSpec } from "@/lib/excel";
 import type { AttendanceRecord } from "@/lib/types";
 import {
   UCC_CALC_TYPE_LABELS,
@@ -161,36 +162,36 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
   const nomorUcc = uccRecord?.nomorUcc || makeDefaultUccNumber(activeLoc.kode, periode);
   const nomorInv = uccRecord?.invoiceNumber || "";
 
-  const handleExportCsv = () => {
-    const headers = showPricing
+  const handleExportExcel = async () => {
+    const columns: ExcelColumnSpec[] = showPricing
       ? [
-          "No",
-          "Nama Personel",
-          "NIK",
-          "Hari Hadir",
-          "Hari Penuh",
-          "Setengah Hari",
-          "Hari Efektif",
-          "Jam Kerja",
-          "Jam Lembur Disetujui",
-          "Upah Dasar Billing (Rp)",
-          "Billing Lembur (Rp)",
-          "Komponen Kustom (Rp)",
-          "Total Biaya Langsung (Rp)",
+          { header: "No", kind: "integer" },
+          { header: "Nama Personel", kind: "text" },
+          { header: "NIK", kind: "text" },
+          { header: "Hari Hadir", kind: "integer" },
+          { header: "Hari Penuh", kind: "integer" },
+          { header: "Setengah Hari", kind: "integer" },
+          { header: "Hari Efektif", kind: "decimal" },
+          { header: "Jam Kerja", kind: "decimal" },
+          { header: "Jam Lembur Disetujui", kind: "decimal" },
+          { header: "Upah Dasar Billing (Rp)", kind: "currency" },
+          { header: "Billing Lembur (Rp)", kind: "currency" },
+          { header: "Komponen Kustom (Rp)", kind: "currency" },
+          { header: "Total Biaya Langsung (Rp)", kind: "currency" },
         ]
       : [
-          "No",
-          "Nama Personel",
-          "NIK",
-          "Hari Hadir",
-          "Hari Penuh",
-          "Setengah Hari",
-          "Hari Efektif",
-          "Jam Kerja",
-          "Jam Lembur Disetujui",
+          { header: "No", kind: "integer" },
+          { header: "Nama Personel", kind: "text" },
+          { header: "NIK", kind: "text" },
+          { header: "Hari Hadir", kind: "integer" },
+          { header: "Hari Penuh", kind: "integer" },
+          { header: "Setengah Hari", kind: "integer" },
+          { header: "Hari Efektif", kind: "decimal" },
+          { header: "Jam Kerja", kind: "decimal" },
+          { header: "Jam Lembur Disetujui", kind: "decimal" },
         ];
 
-    const rows = liveCalc.lines.map((l, i) =>
+    const rows: (string | number)[][] = liveCalc.lines.map((l, i) =>
       showPricing
         ? [
             i + 1,
@@ -220,23 +221,43 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
           ]
     );
 
+    const highlightRows: number[] = [];
+    const totalRows: number[] = [];
     if (showPricing) {
-      const finalCsvTotal =
+      const finalExcelTotal =
         liveCalc.pph23Enabled && liveCalc.pph23Nominal > 0
           ? liveCalc.netPayableAfterPph23
           : liveCalc.grandTotal;
       rows.push([]);
+      highlightRows.push(rows.length);
       rows.push(["", "RINGKASAN UCC", "", "", "", "", "", "", "", "", "", "Subtotal Biaya Langsung", liveCalc.subtotalDirectCost]);
+      highlightRows.push(rows.length);
       rows.push(["", "", "", "", "", "", "", "", "", "", "", "Management Fee", liveCalc.managementFeeNominal]);
+      highlightRows.push(rows.length);
       rows.push(["", "", "", "", "", "", "", "", "", "", "", `PPN (${liveCalc.ppnMode === "none" ? 0 : liveCalc.ppnPercent}%)`, liveCalc.ppnNominal]);
       if (liveCalc.pph23Enabled && liveCalc.pph23Nominal > 0) {
+        highlightRows.push(rows.length);
         rows.push(["", "", "", "", "", "", "", "", "", "", "", `Potongan PPh 23 (${liveCalc.pph23Percent}%)`, -liveCalc.pph23Nominal]);
       }
-      rows.push(["", "", "", "", "", "", "", "", "", "", "", "GRAND TOTAL TAGIHAN", finalCsvTotal]);
+      totalRows.push(rows.length);
+      rows.push(["", "", "", "", "", "", "", "", "", "", "", "GRAND TOTAL TAGIHAN", finalExcelTotal]);
     }
 
-    downloadCsv(`UCC_${activeLoc.kode}_${periode}.csv`, headers, rows);
-    showToast(`Lampiran CSV ${activeLoc.nama} (${periode}) diunduh.`);
+    try {
+      await downloadExcel({
+        filename: `UCC_${activeLoc.kode}_${periode}.xlsx`,
+        sheetName: `UCC ${activeLoc.kode}`,
+        title: `Lampiran Rekap UCC — ${activeLoc.nama}`,
+        subtitle: `Periode ${fmtMonthId(periode)} • No. UCC: ${nomorUcc}`,
+        columns,
+        rows,
+        highlightRows,
+        totalRows,
+      });
+      showToast(`Lampiran Excel (.xlsx) ${activeLoc.nama} (${periode}) diunduh.`);
+    } catch {
+      showToast("Gagal membuat file Excel. Coba ulangi.");
+    }
   };
 
   const handleSubmitDispute = (e: React.FormEvent) => {
@@ -756,7 +777,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
           </div>
           {locAttendance.length > 60 && (
             <div className="text-xs text-slate-500 text-center">
-              Menampilkan 60 baris terbaru dari {locAttendance.length} catatan. Gunakan filter personel/tanggal atau unduh CSV untuk daftar lengkap.
+              Menampilkan 60 baris terbaru dari {locAttendance.length} catatan. Gunakan filter personel/tanggal atau unduh Excel untuk daftar lengkap.
             </div>
           )}
         </div>
@@ -1222,17 +1243,17 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
               )}
             </div>
 
-            {/* 4. Lampiran CSV Excel */}
+            {/* 4. Lampiran Excel (.xlsx) */}
             <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between gap-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <Download className="w-5 h-5 text-brand" />
-                  <span className="text-xs font-semibold text-slate-500">UTF-8 Excel</span>
+                  <span className="text-xs font-semibold text-slate-500">Excel (.xlsx)</span>
                 </div>
-                <h3 className="font-semibold text-[15px] text-slate-900">4. Lampiran CSV Kehadiran</h3>
+                <h3 className="font-semibold text-[15px] text-slate-900">4. Lampiran Excel Kehadiran</h3>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Unduh lembar kerja rincian per personel (hari penuh, setengah hari, efektif, jam kerja, lembur
-                  {showPricing ? ", serta rincian billing & pajak" : ""}) siap buka di Excel.
+                  Unduh lembar kerja Excel rapi per personel (hari penuh, setengah hari, efektif, jam kerja, lembur
+                  {showPricing ? ", serta rincian billing & pajak" : ""}) dengan kolom otomatis &amp; format NIK aman.
                 </p>
                 <div className="text-xs text-slate-600 tabular pt-1">
                   {liveCalc.headcount} baris personel &middot; {fmtMonthId(periode)}
@@ -1240,10 +1261,10 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
               </div>
               <button
                 type="button"
-                onClick={handleExportCsv}
+                onClick={handleExportExcel}
                 className="w-full py-2.5 px-3 rounded-md border border-slate-300 bg-white text-slate-800 text-[13px] font-semibold hover:border-brand hover:text-brand inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Download className="w-4 h-4" /> Unduh Lampiran CSV
+                <Download className="w-4 h-4" /> Unduh Lampiran Excel
               </button>
             </div>
           </div>

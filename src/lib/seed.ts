@@ -33,13 +33,23 @@ import {
   computeStructureComponents,
   createDefaultPayrollPeriods,
   createDefaultSalaryStructures,
+  getPreviousMonthStr,
   getStructureBpjsInfo,
   resolveActivePayrollPeriod,
   resolveEmployeeSalaryStructure,
 } from "./payrollConfig";
 
-export const CURRENT_PERIOD = "2026-12";
-export const TODAY_DATE = "2026-12-16"; // Rabu, 16 Desember 2026
+/** Kembalikan tanggal lokal hari ini dalam format "YYYY-MM-DD" (tanpa geser timezone UTC). */
+export function getLocalTodayIso(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export const TODAY_DATE = getLocalTodayIso();
+export const CURRENT_PERIOD = TODAY_DATE.slice(0, 7);
 export const DEFAULT_COMPANY_LOGO = "./logo-mark.png";
 
 export function resolveCompanyLogo(logo?: string | null): string {
@@ -210,44 +220,47 @@ export function createSeedData(): AppDataState {
     { id: "emp-12", nik: "3204111510920012", noKk: "3204111510920102", nama: "Dedi Kurniawan", tempatLahir: "Bandung", tglLahir: "1992-10-15", alamat: "Kp. Cangkuang RT 01/02, Cangkuang", noHp: "081220110012", pendidikan: "SMA/SMK", ibuKandung: "Cicih Sukaesih", tglJoin: "2022-07-01", lokasiId: "loc-1", defaultShiftId: "shf-panjang-12", bank: "BRI", noRek: "040701028819512", status: "Resign", password: "12345" },
   ];
 
-  // Roster mingguan (Senin 14 Des – Minggu 20 Des 2026) yang menampilkan rotasi beda shift dalam 1 minggu
+  // Roster mingguan (Senin – Minggu pada minggu aktif) yang menampilkan rotasi beda shift dalam 1 minggu
+  const seedMonday = getWeekMondayIso(TODAY_DATE);
+  const wDay = (offset: number) => addDaysIso(seedMonday, offset);
   const shiftSchedules: ShiftAssignment[] = [
     // Budi Santoso (DC JNT): Sen–Rab Shift Panjang 12j, Kam–Jum Shift Pagi 8j, Sab Shift Siang 8j, Min Libur
-    { id: "sch-emp1-14", karyawanId: "emp-1", tanggal: "2026-12-14", shiftId: "shf-panjang-12", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp1-15", karyawanId: "emp-1", tanggal: "2026-12-15", shiftId: "shf-panjang-12", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp1-16", karyawanId: "emp-1", tanggal: "2026-12-16", shiftId: "shf-panjang-12", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp1-17", karyawanId: "emp-1", tanggal: "2026-12-17", shiftId: "shf-pagi-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp1-18", karyawanId: "emp-1", tanggal: "2026-12-18", shiftId: "shf-pagi-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp1-19", karyawanId: "emp-1", tanggal: "2026-12-19", shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp1-20", karyawanId: "emp-1", tanggal: "2026-12-20", shiftId: "LIBUR", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-0", karyawanId: "emp-1", tanggal: wDay(0), shiftId: "shf-panjang-12", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-1", karyawanId: "emp-1", tanggal: wDay(1), shiftId: "shf-panjang-12", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-2", karyawanId: "emp-1", tanggal: wDay(2), shiftId: "shf-panjang-12", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-3", karyawanId: "emp-1", tanggal: wDay(3), shiftId: "shf-pagi-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-4", karyawanId: "emp-1", tanggal: wDay(4), shiftId: "shf-pagi-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-5", karyawanId: "emp-1", tanggal: wDay(5), shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp1-6", karyawanId: "emp-1", tanggal: wDay(6), shiftId: "LIBUR", updatedBy: "Asep Supriatna" },
     // Nadia Kusuma (DC JNT, Gaji Blok 8j): Sen–Sel Pagi, Rab–Kam Siang, Jum–Sab Malam, Min Libur
-    { id: "sch-emp3-14", karyawanId: "emp-3", tanggal: "2026-12-14", shiftId: "shf-pagi-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp3-15", karyawanId: "emp-3", tanggal: "2026-12-15", shiftId: "shf-pagi-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp3-16", karyawanId: "emp-3", tanggal: "2026-12-16", shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp3-17", karyawanId: "emp-3", tanggal: "2026-12-17", shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp3-18", karyawanId: "emp-3", tanggal: "2026-12-18", shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp3-19", karyawanId: "emp-3", tanggal: "2026-12-19", shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp3-20", karyawanId: "emp-3", tanggal: "2026-12-20", shiftId: "LIBUR", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-0", karyawanId: "emp-3", tanggal: wDay(0), shiftId: "shf-pagi-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-1", karyawanId: "emp-3", tanggal: wDay(1), shiftId: "shf-pagi-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-2", karyawanId: "emp-3", tanggal: wDay(2), shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-3", karyawanId: "emp-3", tanggal: wDay(3), shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-4", karyawanId: "emp-3", tanggal: wDay(4), shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-5", karyawanId: "emp-3", tanggal: wDay(5), shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp3-6", karyawanId: "emp-3", tanggal: wDay(6), shiftId: "LIBUR", updatedBy: "Asep Supriatna" },
     // Fajar Nugroho (DC JNT, Gaji Blok 8j): Sen–Rab Siang, Kam–Sab Malam, Min Libur
-    { id: "sch-emp4-14", karyawanId: "emp-4", tanggal: "2026-12-14", shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp4-15", karyawanId: "emp-4", tanggal: "2026-12-15", shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp4-16", karyawanId: "emp-4", tanggal: "2026-12-16", shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp4-17", karyawanId: "emp-4", tanggal: "2026-12-17", shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp4-18", karyawanId: "emp-4", tanggal: "2026-12-18", shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp4-19", karyawanId: "emp-4", tanggal: "2026-12-19", shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
-    { id: "sch-emp4-20", karyawanId: "emp-4", tanggal: "2026-12-20", shiftId: "LIBUR", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-0", karyawanId: "emp-4", tanggal: wDay(0), shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-1", karyawanId: "emp-4", tanggal: wDay(1), shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-2", karyawanId: "emp-4", tanggal: wDay(2), shiftId: "shf-siang-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-3", karyawanId: "emp-4", tanggal: wDay(3), shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-4", karyawanId: "emp-4", tanggal: wDay(4), shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-5", karyawanId: "emp-4", tanggal: wDay(5), shiftId: "shf-malam-8", updatedBy: "Asep Supriatna" },
+    { id: "sch-emp4-6", karyawanId: "emp-4", tanggal: wDay(6), shiftId: "LIBUR", updatedBy: "Asep Supriatna" },
   ];
 
   const attendance: AttendanceRecord[] = [];
   const shiftCtx = { shifts, shiftSchedules, locations };
+  const todayDayNum = Math.max(1, Number(TODAY_DATE.slice(8, 10)) || 16);
 
-  for (let day = 1; day <= 16; day++) {
-    const dStr = `2026-12-${String(day).padStart(2, "0")}`;
+  for (let day = 1; day <= todayDayNum; day++) {
+    const dStr = `${CURRENT_PERIOD}-${String(day).padStart(2, "0")}`;
     const dow = new Date(`${dStr}T00:00:00`).getDay();
     employees.forEach((emp, idx) => {
       if (emp.status === "Resign") return;
       // Biarkan akun demo Budi Santoso belum absen pada hari ini agar langsung bisa uji Absen Foto + GPS
-      if (emp.id === "emp-1" && day === 16) return;
+      if (emp.id === "emp-1" && day === todayDayNum) return;
       const rule = resolveEmployeeWorkRule(workRules, locations, emp);
       const { shift, isOff } = resolveEmployeeShiftForDate(shiftCtx, emp, dStr);
 
@@ -376,37 +389,51 @@ export function createSeedData(): AppDataState {
     });
   }
 
+  const [curYearNum, curMonthNum] = CURRENT_PERIOD.split("-").map(Number);
+  const lastDayCurMonth = new Date(curYearNum, curMonthNum, 0).getDate();
+  const dayInCur = (preferredDay: number) => {
+    const clamped = Math.max(1, Math.min(todayDayNum, preferredDay));
+    return `${CURRENT_PERIOD}-${String(clamped).padStart(2, "0")}`;
+  };
+  const futureDayInCur = (offsetFromToday: number) => {
+    const clamped = Math.max(1, Math.min(lastDayCurMonth, todayDayNum + offsetFromToday));
+    return `${CURRENT_PERIOD}-${String(clamped).padStart(2, "0")}`;
+  };
+  const prevPeriod = getPreviousMonthStr(CURRENT_PERIOD);
+  const prevPeriodLabel = fmtMonthId(prevPeriod);
+  const ymShort = CURRENT_PERIOD.replace("-", "").slice(2);
+
   const corrections: AttendanceCorrection[] = [
     {
       id: "kor-1",
       karyawanId: "emp-1",
       lokasiId: "loc-1",
-      tanggal: "2026-12-14",
+      tanggal: dayInCur(Math.max(1, todayDayNum - 2)),
       statusLama: "Alpa",
       statusDiajukan: "12",
       alasan: "Hadir shift penuh 08:00-20:00 di jalur sortir B, nama terlewat saat rekap sore.",
       status: "Menunggu",
       alasanTolak: "",
-      createdAt: "2026-12-15 09:15",
+      createdAt: `${dayInCur(Math.max(1, todayDayNum - 1))} 09:15`,
     },
     {
       id: "kor-2",
       karyawanId: "emp-2",
       lokasiId: "loc-1",
-      tanggal: "2026-12-12",
+      tanggal: dayInCur(Math.max(1, todayDayNum - 4)),
       statusLama: "8",
       statusDiajukan: "10",
       alasan: "Pulang pukul 18:00 setelah serah terima shift, bukan 16:00.",
       status: "Menunggu",
       alasanTolak: "",
-      createdAt: "2026-12-15 11:40",
+      createdAt: `${dayInCur(Math.max(1, todayDayNum - 1))} 11:40`,
     },
   ];
 
   const loans: LoanRequest[] = [
     {
       id: "ksb-101",
-      kode: "KSB-2612-001",
+      kode: `KSB-${ymShort}-001`,
       karyawanId: "emp-1",
       periode: CURRENT_PERIOD,
       nominal: 300000,
@@ -415,16 +442,16 @@ export function createSeedData(): AppDataState {
       limitSaatAjuan: 720000,
       bank: "SeaBank",
       noRek: "901204558101",
-      tanggal: "2026-12-08",
+      tanggal: dayInCur(8),
       status: "Dicairkan",
       buktiTransfer: "bukti_tf_ksb101_seabank.jpg",
       alasanTolak: "",
       catatan: "Kebutuhan sekolah anak",
-      dicairkanAt: "2026-12-08 14:22",
+      dicairkanAt: `${dayInCur(8)} 14:22`,
     },
     {
       id: "ksb-102",
-      kode: "KSB-2612-002",
+      kode: `KSB-${ymShort}-002`,
       karyawanId: "emp-5",
       periode: CURRENT_PERIOD,
       nominal: 400000,
@@ -433,16 +460,16 @@ export function createSeedData(): AppDataState {
       limitSaatAjuan: 780000,
       bank: "Mandiri",
       noRek: "1300018829410",
-      tanggal: "2026-12-10",
+      tanggal: dayInCur(10),
       status: "Dicairkan",
       buktiTransfer: "bukti_tf_ksb102_mandiri.jpg",
       alasanTolak: "",
       catatan: "Biaya servis motor",
-      dicairkanAt: "2026-12-10 15:05",
+      dicairkanAt: `${dayInCur(10)} 15:05`,
     },
     {
       id: "ksb-103",
-      kode: "KSB-2612-003",
+      kode: `KSB-${ymShort}-003`,
       karyawanId: "emp-2",
       periode: CURRENT_PERIOD,
       nominal: 250000,
@@ -451,7 +478,7 @@ export function createSeedData(): AppDataState {
       limitSaatAjuan: 700000,
       bank: "BTN",
       noRek: "0014201500821",
-      tanggal: "2026-12-15",
+      tanggal: dayInCur(Math.max(1, todayDayNum - 1)),
       status: "Diproses",
       buktiTransfer: "",
       alasanTolak: "",
@@ -460,7 +487,7 @@ export function createSeedData(): AppDataState {
     },
     {
       id: "ksb-104",
-      kode: "KSB-2612-004",
+      kode: `KSB-${ymShort}-004`,
       karyawanId: "emp-8",
       periode: CURRENT_PERIOD,
       nominal: 500000,
@@ -469,7 +496,7 @@ export function createSeedData(): AppDataState {
       limitSaatAjuan: 858000,
       bank: "BCA",
       noRek: "2820419988",
-      tanggal: "2026-12-16",
+      tanggal: TODAY_DATE,
       status: "Menunggu",
       buktiTransfer: "",
       alasanTolak: "",
@@ -478,7 +505,7 @@ export function createSeedData(): AppDataState {
     },
     {
       id: "ksb-105",
-      kode: "KSB-2612-005",
+      kode: `KSB-${ymShort}-005`,
       karyawanId: "emp-4",
       periode: CURRENT_PERIOD,
       nominal: 900000,
@@ -487,7 +514,7 @@ export function createSeedData(): AppDataState {
       limitSaatAjuan: 650000,
       bank: "BRI",
       noRek: "040701028819501",
-      tanggal: "2026-12-11",
+      tanggal: dayInCur(11),
       status: "Ditolak",
       buktiTransfer: "",
       alasanTolak: "Nominal melebihi batas limit gaji berjalan saat pengajuan.",
@@ -498,7 +525,7 @@ export function createSeedData(): AppDataState {
 
   const salaryComponents = DEFAULT_SALARY_COMPONENTS.map((c) => ({ ...c }));
   const salaryStructures = createDefaultSalaryStructures(locations, workRules);
-  const payrollPeriods = createDefaultPayrollPeriods();
+  const payrollPeriods = createDefaultPayrollPeriods(CURRENT_PERIOD);
 
   const deductions: DeductionRecord[] = [];
   employees
@@ -508,31 +535,31 @@ export function createSeedData(): AppDataState {
         { salaryStructures, salaryComponents, locations, workRules },
         emp
       );
-      // Periode bulan lalu (2026-11) untuk mendukung fitur "Salin Potongan Rutin dari Bulan Lalu"
+      // Periode bulan lalu untuk mendukung fitur "Salin Potongan Rutin dari Bulan Lalu"
       deductions.push({
-        id: `pot-${emp.id}-adm-2026-11`,
+        id: `pot-${emp.id}-adm-${prevPeriod}`,
         karyawanId: emp.id,
-        periode: "2026-11",
+        periode: prevPeriod,
         jenis: "Admin Bank",
         nominal: 2500,
         isSystemKasbon: false,
         pinjamanId: null,
-        keterangan: "Biaya transfer payroll Nov 2026",
+        keterangan: `Biaya transfer payroll ${prevPeriodLabel}`,
       });
       if (!bpjsInfo.hasBpjs) {
         deductions.push({
-          id: `pot-${emp.id}-bpu-2026-11`,
+          id: `pot-${emp.id}-bpu-${prevPeriod}`,
           karyawanId: emp.id,
-          periode: "2026-11",
+          periode: prevPeriod,
           jenis: "BPU / BPJS",
           nominal: 16800,
           isSystemKasbon: false,
           pinjamanId: null,
-          keterangan: "Iuran BPJS BPU Nov 2026",
+          keterangan: `Iuran BPJS BPU ${prevPeriodLabel}`,
         });
       }
 
-      // Periode berjalan (2026-12)
+      // Periode berjalan
       deductions.push({
         id: `pot-${emp.id}-adm`,
         karyawanId: emp.id,
@@ -611,64 +638,64 @@ export function createSeedData(): AppDataState {
   };
 
   const auditLogs: AuditLog[] = [
-    { id: "log-1", time: "2026-12-16 09:02 WIB", actor: "Rina Marlina", role: "Admin Keuangan", modul: "Koperasi", aksi: "Proses Kasbon", target: "KSB-2612-003 (Rendra Pratama)", detail: "Status Menunggu -> Diproses (Rp 250.000)" },
-    { id: "log-2", time: "2026-12-15 17:45 WIB", actor: "Asep Supriatna", role: "Korlap / Admin HR", modul: "Absensi", aksi: "Simpan Batch Harian", target: "DC JNT KATAPANG (2026-12-15)", detail: "4 karyawan aktif tersimpan (3x 12 Jam, 1x 10 Jam)" },
-    { id: "log-3", time: "2026-12-10 15:05 WIB", actor: "Rina Marlina", role: "Admin Keuangan", modul: "Koperasi", aksi: "Cairkan Kasbon", target: "KSB-2612-002 (Hendra Wijaya)", detail: "Rp 400.000 dicairkan + bukti TF + auto-sync Potongan Gaji" },
-    { id: "log-4", time: "2026-12-08 14:22 WIB", actor: "Rina Marlina", role: "Admin Keuangan", modul: "Koperasi", aksi: "Cairkan Kasbon", target: "KSB-2612-001 (Budi Santoso)", detail: "Rp 300.000 dicairkan + bukti TF + auto-sync Potongan Gaji" },
-    { id: "log-5", time: "2026-12-05 08:10 WIB", actor: "Yudi Pratama", role: "Admin Perusahaan", modul: "Potongan", aksi: "Isi Potongan Massal", target: "Periode 2026-12", detail: "Admin Bank Rp 2.500 & BPU Rp 16.800 untuk 11 karyawan" },
+    { id: "log-1", time: `${TODAY_DATE} 09:02 WIB`, actor: "Rina Marlina", role: "Admin Keuangan", modul: "Koperasi", aksi: "Proses Kasbon", target: `KSB-${ymShort}-003 (Rendra Pratama)`, detail: "Status Menunggu -> Diproses (Rp 250.000)" },
+    { id: "log-2", time: `${dayInCur(Math.max(1, todayDayNum - 1))} 17:45 WIB`, actor: "Asep Supriatna", role: "Korlap / Admin HR", modul: "Absensi", aksi: "Simpan Batch Harian", target: `DC JNT KATAPANG (${dayInCur(Math.max(1, todayDayNum - 1))})`, detail: "4 karyawan aktif tersimpan (3x 12 Jam, 1x 10 Jam)" },
+    { id: "log-3", time: `${dayInCur(10)} 15:05 WIB`, actor: "Rina Marlina", role: "Admin Keuangan", modul: "Koperasi", aksi: "Cairkan Kasbon", target: `KSB-${ymShort}-002 (Hendra Wijaya)`, detail: "Rp 400.000 dicairkan + bukti TF + auto-sync Potongan Gaji" },
+    { id: "log-4", time: `${dayInCur(8)} 14:22 WIB`, actor: "Rina Marlina", role: "Admin Keuangan", modul: "Koperasi", aksi: "Cairkan Kasbon", target: `KSB-${ymShort}-001 (Budi Santoso)`, detail: "Rp 300.000 dicairkan + bukti TF + auto-sync Potongan Gaji" },
+    { id: "log-5", time: `${dayInCur(5)} 08:10 WIB`, actor: "Yudi Pratama", role: "Admin Perusahaan", modul: "Potongan", aksi: "Isi Potongan Massal", target: `Periode ${CURRENT_PERIOD}`, detail: "Admin Bank Rp 2.500 & BPU Rp 16.800 untuk 11 karyawan" },
   ];
 
   const leaveRequests: LeaveRequest[] = [
     {
       id: "lv-1",
-      kode: "IZN-2612-001",
+      kode: `IZN-${ymShort}-001`,
       karyawanId: "emp-1",
       lokasiId: "loc-1",
       jenis: "Izin (Full)",
-      tanggalMulai: "2026-12-11",
-      tanggalSelesai: "2026-12-11",
+      tanggalMulai: dayInCur(11),
+      tanggalSelesai: dayInCur(11),
       jumlahHari: 1,
       alasan: "Mengurus perpanjangan dokumen keluarga di kecamatan.",
       status: "Disetujui",
-      createdAt: "2026-12-10 18:15 WIB",
-      updatedAt: "2026-12-10 20:05 WIB",
+      createdAt: `${dayInCur(10)} 18:15 WIB`,
+      updatedAt: `${dayInCur(10)} 20:05 WIB`,
     },
     {
       id: "lv-2",
-      kode: "IZN-2612-002",
+      kode: `IZN-${ymShort}-002`,
       karyawanId: "emp-1",
       lokasiId: "loc-1",
       jenis: "Cuti",
-      tanggalMulai: "2026-12-21",
-      tanggalSelesai: "2026-12-23",
-      jumlahHari: 3,
+      tanggalMulai: futureDayInCur(4),
+      tanggalSelesai: futureDayInCur(6),
+      jumlahHari: Math.max(1, Number(futureDayInCur(6).slice(8, 10)) - Number(futureDayInCur(4).slice(8, 10)) + 1),
       alasan: "Cuti tahunan untuk acara keluarga di kampung halaman.",
       status: "Diproses",
-      createdAt: "2026-12-15 11:20 WIB",
-      updatedAt: "2026-12-16 08:30 WIB",
+      createdAt: `${dayInCur(Math.max(1, todayDayNum - 1))} 11:20 WIB`,
+      updatedAt: `${TODAY_DATE} 08:30 WIB`,
     },
     {
       id: "lv-3",
-      kode: "IZN-2612-003",
+      kode: `IZN-${ymShort}-003`,
       karyawanId: "emp-2",
       lokasiId: "loc-1",
       jenis: "Izin Terlambat",
-      tanggalMulai: "2026-12-17",
-      tanggalSelesai: "2026-12-17",
+      tanggalMulai: futureDayInCur(1),
+      tanggalSelesai: futureDayInCur(1),
       jumlahHari: 1,
       jamDatang: "09:30",
       alasan: "Mengantar anak pemeriksaan rutin pagi di puskesmas.",
       status: "Menunggu",
-      createdAt: "2026-12-16 07:10 WIB",
+      createdAt: `${TODAY_DATE} 07:10 WIB`,
     },
     {
       id: "lv-4",
-      kode: "LMB-2612-001",
+      kode: `LMB-${ymShort}-001`,
       karyawanId: "emp-1",
       lokasiId: "loc-1",
       jenis: "Lembur",
-      tanggalMulai: "2026-12-15",
-      tanggalSelesai: "2026-12-15",
+      tanggalMulai: dayInCur(Math.max(1, todayDayNum - 1)),
+      tanggalSelesai: dayInCur(Math.max(1, todayDayNum - 1)),
       jumlahHari: 1,
       lemburJam: 2,
       lemburMulai: "20:00",
@@ -676,22 +703,22 @@ export function createSeedData(): AppDataState {
       estimasiUpahLembur: 30000,
       alasan: "Bantu bongkar muat paket tambahan akhir bulan di jalur sortir B.",
       status: "Menunggu",
-      createdAt: "2026-12-15 22:05 WIB",
+      createdAt: `${dayInCur(Math.max(1, todayDayNum - 1))} 22:05 WIB`,
     },
     {
       id: "lv-5",
-      kode: "SHF-2612-001",
+      kode: `SHF-${ymShort}-001`,
       karyawanId: "emp-3",
       lokasiId: "loc-1",
       jenis: "Tukar Shift",
-      tanggalMulai: "2026-12-17",
-      tanggalSelesai: "2026-12-17",
+      tanggalMulai: futureDayInCur(1),
+      tanggalSelesai: futureDayInCur(1),
       jumlahHari: 1,
       shiftSebelumnyaId: "shf-siang-8",
       shiftDimintaId: "shf-pagi-8",
       alasan: "Mohon pindah dari Shift Siang ke Shift Pagi karena ada keperluan keluarga sore hari.",
       status: "Menunggu",
-      createdAt: "2026-12-16 08:15 WIB",
+      createdAt: `${TODAY_DATE} 08:15 WIB`,
     },
   ];
 
@@ -725,7 +752,7 @@ export function createSeedData(): AppDataState {
     salaryComponents,
     salaryStructures,
     payrollPeriods,
-    activePayrollPeriodId: payrollPeriods[0]?.id || "per-2026-12-all",
+    activePayrollPeriodId: payrollPeriods[0]?.id || `per-${CURRENT_PERIOD}-all`,
     banks,
     employees,
     attendance,
@@ -743,7 +770,7 @@ export function createSeedData(): AppDataState {
   const loc5 = locations.find((l) => l.id === "loc-5")!;
   const loc5Snapshot = {
     ...calculateLocationUcc(draftState, loc5, CURRENT_PERIOD),
-    capturedAt: "2026-12-16 10:15 WIB",
+    capturedAt: `${TODAY_DATE} 10:15 WIB`,
   };
 
   const uccRecords: UccDocumentRecord[] = [
@@ -754,7 +781,7 @@ export function createSeedData(): AppDataState {
       nomorUcc: makeDefaultUccNumber(loc1.kode, CURRENT_PERIOD),
       status: "Menunggu Mitra",
       submittedBy: "Asep Supriatna",
-      submittedAt: "2026-12-16 08:45 WIB",
+      submittedAt: `${TODAY_DATE} 08:45 WIB`,
       disputes: [],
     },
     {
@@ -764,14 +791,14 @@ export function createSeedData(): AppDataState {
       nomorUcc: makeDefaultUccNumber(loc5.kode, CURRENT_PERIOD),
       status: "Disetujui",
       submittedBy: "Yudi Pratama",
-      submittedAt: "2026-12-15 16:20 WIB",
+      submittedAt: `${dayInCur(Math.max(1, todayDayNum - 1))} 16:20 WIB`,
       approvedBy: "Dewi Anggraini",
-      approvedAt: "2026-12-16 10:15 WIB",
+      approvedAt: `${TODAY_DATE} 10:15 WIB`,
       disputes: [],
       snapshot: loc5Snapshot,
       invoiceNumber: makeDefaultInvoiceNumber(loc5.kode, CURRENT_PERIOD),
       invoiceIssuedBy: "Rina Marlina",
-      invoiceIssuedAt: "2026-12-16 11:00 WIB",
+      invoiceIssuedAt: `${TODAY_DATE} 11:00 WIB`,
     },
   ];
 
@@ -963,20 +990,6 @@ export function terbilang(n: number): string {
   return conv(val) + " Rupiah";
 }
 
-export function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const escCell = (v: string | number) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const csv = [headers.map(escCell).join(","), ...rows.map((r) => r.map(escCell).join(","))].join("\n");
-  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
 /** Hitung jarak Haversine antara dua titik koordinat (dalam meter). */
 export function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371000;
@@ -1043,6 +1056,36 @@ export function addDaysIso(iso: string, addDays: number): string {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+/** Kembalikan tanggal Senin ("YYYY-MM-DD") untuk minggu yang memuat `iso`. */
+export function getWeekMondayIso(iso: string): string {
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  const dow = d.getDay(); // 0=Min, 1=Sen, ..., 6=Sab
+  const diffToMonday = dow === 0 ? -6 : 1 - dow;
+  d.setDate(d.getDate() + diffToMonday);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/** Format rentang minggu pendek Indonesia, misal "21 – 27 Des 2026". */
+export function fmtWeekRangeShort(mondayIso: string): string {
+  const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const sundayIso = addDaysIso(mondayIso, 6);
+  const [sy, sm, sd] = mondayIso.split("-");
+  const [ey, em, ed] = sundayIso.split("-");
+  const smName = months[Number(sm) - 1] || sm;
+  const emName = months[Number(em) - 1] || em;
+  if (sy === ey && sm === em) {
+    return `${Number(sd)} – ${Number(ed)} ${emName} ${ey}`;
+  }
+  if (sy === ey) {
+    return `${Number(sd)} ${smName} – ${Number(ed)} ${emName} ${ey}`;
+  }
+  return `${Number(sd)} ${smName} ${sy} – ${Number(ed)} ${emName} ${ey}`;
 }
 
 /** Format "YYYY-MM" menjadi nama bulan Indonesia (misal "Desember 2026"). */

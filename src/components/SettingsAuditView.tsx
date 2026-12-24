@@ -24,9 +24,14 @@ import {
   Landmark,
   Upload,
   RotateCcw,
+  Archive,
+  FileSpreadsheet,
+  Download,
+  ShieldCheck,
+  AlertTriangle,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { DEFAULT_COMPANY_LOGO, fmtRp, resolveCompanyLogo } from "@/lib/seed";
+import { CURRENT_PERIOD, DEFAULT_COMPANY_LOGO, fmtMonthId, fmtRp, resolveCompanyLogo } from "@/lib/seed";
 import type {
   BusinessMode,
   LocationItem,
@@ -34,6 +39,13 @@ import type {
 } from "@/lib/types";
 import { getShiftsForLocation, resolveLocationDefaultWorkRule } from "@/lib/workRules";
 import { resolveLocationUccConfig } from "@/lib/ucc";
+import { downloadFullExcelReport } from "@/lib/fullReportExcel";
+import {
+  downloadBackupZip,
+  formatBytes,
+  inspectBackupZip,
+  type BackupInspectResult,
+} from "@/lib/backupZip";
 import { NumericInput } from "./NumericInput";
 import { UccBuilderModal } from "./UccBuilderModal";
 
@@ -61,12 +73,14 @@ const EMPTY_LOC_FORM: LocationFormState = {
   active: true,
 };
 
-type SettingsTabId = "umum" | "perusahaan" | "mitra" | "koperasi";
+type SettingsTabId = "umum" | "perusahaan" | "mitra" | "koperasi" | "backup";
 
 export function SettingsView() {
   const {
     data,
     updateSettings,
+    recordBackupDownloaded,
+    restoreAppData,
     addBank,
     updateLocation,
     addLocation,
@@ -88,6 +102,16 @@ export function SettingsView() {
 
   const [tab, setTab] = useState<SettingsTabId>("umum");
   const effectiveTab: SettingsTabId = !outsourcingEnabled && tab === "mitra" ? "umum" : tab;
+
+  // State Backup ZIP, Laporan Lengkap Excel & Restore Manual
+  const [includeExcelInZip, setIncludeExcelInZip] = useState(true);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [excelBusy, setExcelBusy] = useState(false);
+  const [restoreInspecting, setRestoreInspecting] = useState(false);
+  const [restoreResult, setRestoreResult] = useState<BackupInspectResult | null>(null);
+  const [restoreFileName, setRestoreFileName] = useState<string>("");
+  const [restoreConfirmText, setRestoreConfirmText] = useState("");
+  const [restoreErr, setRestoreErr] = useState<string | null>(null);
 
   // Profil Perusahaan, Kop Surat, Legalitas & Rekening Invoice (Opsional — tampil di cetakan bila diisi)
   const [companyName, setCompanyName] = useState(s.companyName || "");
@@ -316,6 +340,81 @@ export function SettingsView() {
     setLocModal(null);
   };
 
+  const handleDownloadBackupZip = async (overrideIncludeExcel?: boolean) => {
+    setBackupBusy(true);
+    try {
+      const withExcel = overrideIncludeExcel ?? includeExcelInZip;
+      const res = await downloadBackupZip(data, {
+        includeExcelReport: withExcel,
+        periode: CURRENT_PERIOD,
+      });
+      recordBackupDownloaded(
+        res.filename,
+        `Ukuran ${formatBytes(res.sizeBytes)}${res.excelIncluded ? " • Termasuk Laporan Lengkap Excel" : " • Data JSON saja"}`
+      );
+      showToast(`Backup ZIP (${formatBytes(res.sizeBytes)}) berhasil diunduh.`);
+    } catch {
+      showToast("Gagal membuat file Backup ZIP. Silakan coba lagi.");
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleDownloadFullExcel = async () => {
+    setExcelBusy(true);
+    try {
+      const res = await downloadFullExcelReport(data, { periode: CURRENT_PERIOD });
+      showToast(`Laporan Lengkap Excel (${res.sheetCount} sheet berumus) berhasil diunduh.`);
+    } catch {
+      showToast("Gagal membuat Laporan Lengkap Excel. Silakan coba lagi.");
+    } finally {
+      setExcelBusy(false);
+    }
+  };
+
+  const handleInspectRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setRestoreErr(null);
+    setRestoreResult(null);
+    setRestoreConfirmText("");
+    setRestoreFileName(file.name);
+    setRestoreInspecting(true);
+    try {
+      const res = await inspectBackupZip(file);
+      setRestoreResult(res);
+      if (!res.ok) {
+        setRestoreErr(res.error || "File ZIP tidak dapat dibaca sebagai backup valid.");
+      }
+    } catch {
+      setRestoreErr("Terjadi kesalahan saat memeriksa isi file ZIP.");
+    } finally {
+      setRestoreInspecting(false);
+    }
+  };
+
+  const handleConfirmRestore = () => {
+    if (!restoreResult || !restoreResult.ok || !restoreResult.state) return;
+    if (restoreConfirmText.trim().toUpperCase() !== "RESTORE") {
+      setRestoreErr('Ketik kata "RESTORE" (huruf besar) untuk mengonfirmasi pemulihan data.');
+      return;
+    }
+    const res = restoreAppData(restoreResult.state, {
+      filename: restoreFileName,
+      exportedAt: restoreResult.meta?.exportedAt,
+      companyName: restoreResult.meta?.companyName,
+    });
+    if (!res.ok) {
+      setRestoreErr(res.error || "Gagal memulihkan data.");
+      return;
+    }
+    setRestoreResult(null);
+    setRestoreFileName("");
+    setRestoreConfirmText("");
+    setRestoreErr(null);
+  };
+
   const tabs: { id: SettingsTabId; label: string }[] = [
     { id: "umum", label: "Umum & Mode Bisnis" },
     { id: "perusahaan", label: `Perusahaan & Geofence (${data.locations.length})` },
@@ -323,6 +422,7 @@ export function SettingsView() {
       ? [{ id: "mitra" as SettingsTabId, label: `Akses PIC Mitra (${(data.mitraAccounts || []).length})` }]
       : []),
     { id: "koperasi", label: "Koperasi & Bank" },
+    { id: "backup", label: "Backup & Restore" },
   ];
 
   return (
@@ -1093,6 +1193,271 @@ export function SettingsView() {
                 <RefreshCw className="w-3.5 h-3.5" /> Reset Data
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: BACKUP ZIP, LAPORAN LENGKAP EXCEL & RESTORE MANUAL */}
+      {effectiveTab === "backup" && (
+        <div className="space-y-4 text-sm">
+          {/* Card 1: Backup ZIP & Laporan Lengkap Multi-Sheet */}
+          <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div>
+                <h2 className="font-semibold text-base tracking-tight text-slate-900 flex items-center gap-2">
+                  <Archive className="w-4 h-4 text-brand shrink-0" />
+                  Backup Data (ZIP) &amp; Laporan Lengkap Excel
+                </h2>
+                <p className="text-[13px] text-slate-500 mt-0.5 leading-relaxed">
+                  Unduh seluruh basis data aplikasi dalam satu file ZIP terverifikasi untuk arsip lokal maupun pemulihan manual, atau unduh Laporan Lengkap Excel multi-sheet berumus aktif.
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-slate-600 tabular shrink-0">
+                Periode {fmtMonthId(CURRENT_PERIOD)}
+              </span>
+            </div>
+
+            {s.lastBackupAt ? (
+              <div className="p-3 rounded-md bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>
+                    Backup terakhir: <strong>{s.lastBackupAt}</strong>
+                    {s.lastBackupFile ? ` (${s.lastBackupFile})` : ""}
+                  </span>
+                </div>
+                <span className="text-emerald-700 font-medium">Tercatat di Audit Log</span>
+              </div>
+            ) : (
+              <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <span>
+                  Belum pernah mencadangkan data di perangkat ini. Disarankan mengunduh Backup ZIP secara berkala atau sebelum mengunci periode payroll bulanan.
+                </span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular">
+              <div className="p-3 rounded-md bg-slate-50 border border-slate-200">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Karyawan</div>
+                <div className="text-lg font-bold text-slate-900 mt-0.5">{data.employees.length}</div>
+                <div className="text-[11px] text-slate-500">{data.locations.length} lokasi / unit</div>
+              </div>
+              <div className="p-3 rounded-md bg-slate-50 border border-slate-200">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Absensi</div>
+                <div className="text-lg font-bold text-slate-900 mt-0.5">{data.attendance.length}</div>
+                <div className="text-[11px] text-slate-500">{(data.leaveRequests || []).length} izin/lembur</div>
+              </div>
+              <div className="p-3 rounded-md bg-slate-50 border border-slate-200">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Kasbon &amp; Potongan</div>
+                <div className="text-lg font-bold text-slate-900 mt-0.5">{data.loans.length}</div>
+                <div className="text-[11px] text-slate-500">{data.deductions.length} baris potongan</div>
+              </div>
+              <div className="p-3 rounded-md bg-slate-50 border border-slate-200">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">UCC &amp; Invoice</div>
+                <div className="text-lg font-bold text-slate-900 mt-0.5">{(data.uccRecords || []).length}</div>
+                <div className="text-[11px] text-slate-500">{data.auditLogs.length} log audit</div>
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2.5 p-3 rounded-md border border-slate-200 bg-slate-50/60 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeExcelInZip}
+                onChange={(e) => setIncludeExcelInZip(e.target.checked)}
+                className="mt-0.5 accent-brand cursor-pointer"
+              />
+              <span className="text-xs text-slate-700 leading-relaxed">
+                <strong className="text-slate-900">Sertakan Laporan Lengkap Excel Multi-Sheet (.xlsx)</strong> di dalam paket ZIP. File Excel berisi rumus aktif lintas sheet (Ringkasan, Master Karyawan, Absensi, Kasbon, Potongan, Payroll, Rekap UCC, dan Invoice per Mitra) sehingga arsip tetap bisa dibaca langsung tanpa membuka aplikasi.
+              </span>
+            </label>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={backupBusy}
+                onClick={() => handleDownloadBackupZip()}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover disabled:opacity-55 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                {backupBusy ? "Menyiapkan Paket ZIP..." : "Unduh Backup ZIP (.zip)"}
+              </button>
+              <button
+                type="button"
+                disabled={excelBusy}
+                onClick={handleDownloadFullExcel}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md border border-slate-300 bg-white text-slate-800 text-[13px] font-semibold hover:border-brand hover:text-brand disabled:opacity-55 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                {excelBusy ? "Menyusun Excel Multi-Sheet..." : "Unduh Laporan Lengkap Excel (.xlsx)"}
+              </button>
+            </div>
+
+            <div className="text-xs text-slate-500 leading-relaxed pt-1 border-t border-slate-100">
+              Isi paket ZIP: <span className="font-mono text-slate-700">data.json</span> (seluruh data sistem untuk restore),{" "}
+              <span className="font-mono text-slate-700">meta.json</span> (identitas backup &amp; checksum integritas),{" "}
+              <span className="font-mono text-slate-700">arsip-excel/Laporan_Lengkap_*.xlsx</span> (opsional), dan{" "}
+              <span className="font-mono text-slate-700">README.txt</span>. Seluruh NIK, No. KK, dan Rekening dikunci sebagai teks agar tidak berubah menjadi notasi eksponensial di Excel.
+            </div>
+          </div>
+
+          {/* Card 2: Restore Manual dari File Backup ZIP */}
+          <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
+            <div className="pb-3 border-b border-slate-100">
+              <h2 className="font-semibold text-base tracking-tight text-slate-900 flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 text-brand shrink-0" />
+                Restore Manual dari File Backup ZIP
+              </h2>
+              <p className="text-[13px] text-slate-500 mt-0.5 leading-relaxed">
+                Unggah file <span className="font-mono text-slate-700">.zip</span> hasil backup aplikasi untuk memeriksa isinya terlebih dahulu sebelum menimpa data saat ini. Sesi login Anda tetap terjaga.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-slate-300 bg-white text-[13px] font-semibold text-slate-800 hover:border-brand hover:text-brand cursor-pointer">
+                <Upload className="w-4 h-4" />
+                {restoreInspecting ? "Memeriksa File ZIP..." : "Pilih File Backup (.zip)"}
+                <input
+                  type="file"
+                  accept=".zip,application/zip"
+                  onChange={handleInspectRestoreFile}
+                  disabled={restoreInspecting}
+                  className="hidden"
+                />
+              </label>
+              {restoreFileName && (
+                <span className="text-xs text-slate-600 font-mono truncate max-w-full">
+                  File terpilih: {restoreFileName}
+                </span>
+              )}
+              {restoreResult && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRestoreResult(null);
+                    setRestoreFileName("");
+                    setRestoreConfirmText("");
+                    setRestoreErr(null);
+                  }}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                >
+                  Batalkan pilihan
+                </button>
+              )}
+            </div>
+
+            {restoreErr && (
+              <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{restoreErr}</span>
+              </div>
+            )}
+
+            {restoreResult?.ok && restoreResult.state && restoreResult.meta && (
+              <div className="space-y-4 p-4 rounded-lg bg-slate-50 border border-slate-200">
+                <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-slate-200">
+                  <div>
+                    <div className="text-sm font-semibold text-slate-900">
+                      Pratinjau Isi File Backup — {restoreResult.meta.companyName}
+                    </div>
+                    <div className="text-xs text-slate-600 mt-0.5">
+                      Dibuat: <strong>{restoreResult.meta.exportedAt}</strong> oleh{" "}
+                      <strong>{restoreResult.meta.exportedBy}</strong> &middot; Ukuran{" "}
+                      <strong>{formatBytes(restoreResult.fileSizeBytes)}</strong>
+                      {restoreResult.hasExcelArchive ? " · Menyertakan Arsip Excel" : ""}
+                    </div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border ${
+                      restoreResult.checksumValid === true
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                        : restoreResult.checksumValid === undefined
+                          ? "bg-slate-100 border-slate-300 text-slate-700"
+                          : "bg-amber-50 border-amber-300 text-amber-800"
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    {restoreResult.checksumValid === true
+                      ? "Checksum Terverifikasi"
+                      : restoreResult.checksumValid === undefined
+                        ? "Tanpa Checksum"
+                        : "Checksum Berbeda (Hati-hati)"}
+                  </span>
+                </div>
+
+                {/* Perbandingan Jumlah Data */}
+                <div className="overflow-x-auto bg-white rounded-md border border-slate-200">
+                  <table className="w-full text-left border-collapse text-xs tabular">
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-slate-200 text-slate-600">
+                        <th className="py-2 px-3">Entitas Data</th>
+                        <th className="py-2 px-3 text-right">Data Saat Ini</th>
+                        <th className="py-2 px-3 text-right">Di File Backup ZIP</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {[
+                        { label: "Lokasi / Mitra", cur: data.locations.length, next: restoreResult.meta.counts.locations },
+                        { label: "Karyawan", cur: data.employees.length, next: restoreResult.meta.counts.employees },
+                        { label: "Catatan Absensi", cur: data.attendance.length, next: restoreResult.meta.counts.attendance },
+                        { label: "Pengajuan Kasbon", cur: data.loans.length, next: restoreResult.meta.counts.loans },
+                        { label: "Potongan Gaji", cur: data.deductions.length, next: restoreResult.meta.counts.deductions },
+                        { label: "Izin / Cuti / Lembur", cur: (data.leaveRequests || []).length, next: restoreResult.meta.counts.leaveRequests },
+                        { label: "Dokumen UCC & Invoice", cur: (data.uccRecords || []).length, next: restoreResult.meta.counts.uccRecords },
+                      ].map((row) => (
+                        <tr key={row.label}>
+                          <td className="py-2 px-3 font-medium text-slate-700">{row.label}</td>
+                          <td className="py-2 px-3 text-right text-slate-600">{row.cur}</td>
+                          <td className="py-2 px-3 text-right font-semibold text-slate-900">{row.next}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Pengaman sebelum menimpa */}
+                <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2.5">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Perhatian:</strong> Proses Restore akan menimpa seluruh data operasional di browser ini dengan isi file backup. Disarankan mengunduh backup kondisi saat ini terlebih dahulu sebagai pengaman.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={backupBusy}
+                    onClick={() => handleDownloadBackupZip(false)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-amber-300 bg-white text-amber-900 font-semibold hover:bg-amber-100/60 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Unduh Backup Pengaman Kondisi Saat Ini Dulu
+                  </button>
+                </div>
+
+                {/* Konfirmasi eksplisit RESTORE */}
+                <div className="flex flex-col sm:flex-row sm:items-end gap-2.5 pt-1">
+                  <div className="flex-1">
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Ketik <span className="font-mono font-bold text-red-700">RESTORE</span> untuk mengaktifkan pemulihan:
+                    </label>
+                    <input
+                      value={restoreConfirmText}
+                      onChange={(e) => setRestoreConfirmText(e.target.value)}
+                      placeholder="Ketik RESTORE"
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-xs font-mono uppercase"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={restoreConfirmText.trim().toUpperCase() !== "RESTORE"}
+                    onClick={handleConfirmRestore}
+                    className="px-4 py-2 rounded-md bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                  >
+                    Pulihkan Data Sekarang
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

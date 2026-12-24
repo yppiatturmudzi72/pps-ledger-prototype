@@ -219,49 +219,85 @@ export function createDefaultSalaryStructures(
   return locations.map((loc) => createDefaultStructureForLocation(loc, workRules));
 }
 
-export function createDefaultPayrollPeriods(): PayrollPeriod[] {
+function monthLastDayIso(ym: string): string {
+  const [yStr, mStr] = ym.split("-");
+  const y = Number(yStr) || 2026;
+  const m = Number(mStr) || 12;
+  const lastDay = new Date(y, m, 0).getDate();
+  return `${y}-${String(m).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+}
+
+function shiftMonthYm(ym: string, delta: number): string {
+  const [yStr, mStr] = ym.split("-");
+  const d = new Date(Number(yStr) || 2026, (Number(mStr) || 12) - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function monthLabelId(ym: string): string {
+  const months = [
+    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+  ];
+  const [y, m] = ym.split("-");
+  return `${months[Number(m) - 1] || m} ${y}`;
+}
+
+function currentLocalYm(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function createDefaultPayrollPeriods(currentPeriod?: string): PayrollPeriod[] {
+  const curYm = currentPeriod || currentLocalYm();
+  const prevYm = shiftMonthYm(curYm, -1);
+  const nextYm = shiftMonthYm(curYm, 1);
+  const curLabel = monthLabelId(curYm);
+  const prevLabel = monthLabelId(prevYm);
+  const curEnd = monthLastDayIso(curYm);
+  const prevEnd = monthLastDayIso(prevYm);
+
   return [
     {
-      id: "per-2026-12-all",
-      kode: "PAY-2026-12",
-      nama: "Desember 2026 — Reguler",
-      periodeBulan: "2026-12",
+      id: `per-${curYm}-all`,
+      kode: `PAY-${curYm}`,
+      nama: `${curLabel} — Reguler`,
+      periodeBulan: curYm,
       lokasiId: "",
       cycleType: "monthly",
-      startDate: "2026-12-01",
-      endDate: "2026-12-31",
-      payDate: "2027-01-01",
+      startDate: `${curYm}-01`,
+      endDate: curEnd,
+      payDate: `${nextYm}-01`,
       status: "Diproses",
       catatan: "Periode penggajian bulanan standar seluruh perusahaan.",
     },
     {
-      id: "per-2026-12-cmb",
-      kode: "PAY-2026-12-CMB",
-      nama: "Desember 2026 — Combiphar (Cut-off 25)",
-      periodeBulan: "2026-12",
+      id: `per-${curYm}-cmb`,
+      kode: `PAY-${curYm}-CMB`,
+      nama: `${curLabel} — Combiphar (Cut-off 25)`,
+      periodeBulan: curYm,
       lokasiId: "loc-5",
       cycleType: "monthly",
-      startDate: "2026-11-26",
-      endDate: "2026-12-25",
-      payDate: "2026-12-28",
+      startDate: `${prevYm}-26`,
+      endDate: `${curYm}-25`,
+      payDate: `${curYm}-28`,
       status: "Draft",
       catatan: "Siklus cut-off khusus mitra Combiphar tgl 26 s/d 25.",
     },
     {
-      id: "per-2026-11-all",
-      kode: "PAY-2026-11",
-      nama: "November 2026 — Reguler",
-      periodeBulan: "2026-11",
+      id: `per-${prevYm}-all`,
+      kode: `PAY-${prevYm}`,
+      nama: `${prevLabel} — Reguler`,
+      periodeBulan: prevYm,
       lokasiId: "",
       cycleType: "monthly",
-      startDate: "2026-11-01",
-      endDate: "2026-11-30",
-      payDate: "2026-12-01",
+      startDate: `${prevYm}-01`,
+      endDate: prevEnd,
+      payDate: `${curYm}-01`,
       status: "Dibayar",
       lockedBy: "Rina Marlina",
-      lockedAt: "2026-11-30 17:10 WIB",
-      paidAt: "2026-12-01 09:00 WIB",
-      catatan: "Penggajian November 2026 selesai dicairkan.",
+      lockedAt: `${prevEnd} 17:10 WIB`,
+      paidAt: `${curYm}-01 09:00 WIB`,
+      catatan: `Penggajian ${prevLabel} selesai dicairkan.`,
     },
   ];
 }

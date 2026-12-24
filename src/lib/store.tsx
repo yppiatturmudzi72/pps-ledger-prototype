@@ -30,6 +30,7 @@ import {
   createSeedData,
   fmtRp,
   getPayrollSummary,
+  getWeekMondayIso,
 } from "./seed";
 import {
   DEFAULT_SHIFTS,
@@ -91,6 +92,18 @@ interface AppContextValue {
   ) => void;
   bulkUpdateEmployeeWorkRule: (empIds: string[], workRuleId: string) => { ok: boolean; error?: string; count?: number };
   importSampleEmployees: () => number;
+  importEmployeesFromExcel: (
+    rows: {
+      nik: string;
+      noKk?: string;
+      nama: string;
+      lokasi?: string;
+      bank?: string;
+      noRek?: string;
+      noHp?: string;
+      tglJoin?: string;
+    }[]
+  ) => { added: number; skipped: number; errors: string[] };
   resetEmployeePassword: (empId: string) => string | null;
   changeEmployeePassword: (empId: string, oldPw: string, newPw: string) => { ok: boolean; error?: string };
   saveBatchAttendance: (
@@ -123,6 +136,11 @@ interface AppContextValue {
   cleanupDuplicateBpjsDeductions: (periode: string) => number;
   togglePayrollLock: (lock: boolean) => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
+  recordBackupDownloaded: (filename: string, detail?: string) => void;
+  restoreAppData: (
+    restoredState: AppDataState,
+    metaInfo?: { filename?: string; exportedAt?: string; companyName?: string }
+  ) => { ok: boolean; error?: string };
   addBank: (name: string) => { ok: boolean; error?: string };
   updateLocationRate: (locId: string, rate12h: number) => void;
   updateLocation: (
@@ -306,13 +324,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             );
           }
           if (!Array.isArray(parsed.payrollPeriods) || parsed.payrollPeriods.length === 0) {
-            parsed.payrollPeriods = createDefaultPayrollPeriods();
+            parsed.payrollPeriods = createDefaultPayrollPeriods(CURRENT_PERIOD);
+          } else if (!parsed.payrollPeriods.some((p) => p.kode === CURRENT_PERIOD)) {
+            const currentMonthSeeds = (seedFresh.payrollPeriods || []).filter((p) => p.kode === CURRENT_PERIOD);
+            const existingIds = new Set(parsed.payrollPeriods.map((p) => p.id));
+            const toPrepend = currentMonthSeeds.filter((p) => !existingIds.has(p.id));
+            if (toPrepend.length > 0) {
+              parsed.payrollPeriods = [...toPrepend, ...parsed.payrollPeriods];
+            }
           }
-          if (!parsed.activePayrollPeriodId) {
-            parsed.activePayrollPeriodId = parsed.payrollPeriods[0]?.id || "per-2026-12-all";
+          if (
+            !parsed.activePayrollPeriodId ||
+            !parsed.payrollPeriods.some((p) => p.id === parsed.activePayrollPeriodId)
+          ) {
+            parsed.activePayrollPeriodId =
+              parsed.payrollPeriods[0]?.id || `per-${CURRENT_PERIOD}-all`;
           }
-          // Migrasi anti-dobel BPJS & seed potongan rutin bulan lalu (2026-11)
+          // Migrasi anti-dobel BPJS & seed potongan rutin bulan lalu
           if (Array.isArray(parsed.deductions)) {
+            const prevPeriod = getPreviousMonthStr(CURRENT_PERIOD);
             const empMap = new Map(parsed.employees.map((e) => [e.id, e]));
             parsed.deductions = parsed.deductions.filter((d) => {
               if (d.id === `pot-${d.karyawanId}-bpu`) {
@@ -323,8 +353,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               }
               return true;
             });
-            if (!parsed.deductions.some((d) => d.periode === "2026-11")) {
-              const prevSeed = seedFresh.deductions.filter((d) => d.periode === "2026-11");
+            if (!parsed.deductions.some((d) => d.periode === prevPeriod)) {
+              const prevSeed = seedFresh.deductions.filter((d) => d.periode === prevPeriod);
               parsed.deductions = [...prevSeed, ...parsed.deductions];
             }
           }
@@ -353,6 +383,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
           if (!Array.isArray(parsed.shiftSchedules)) {
             parsed.shiftSchedules = seedFresh.shiftSchedules;
+          } else {
+            const curMon = getWeekMondayIso(TODAY_DATE);
+            const curSun = addDaysIso(curMon, 6);
+            const hasCurrentWeek = parsed.shiftSchedules.some(
+              (s) => s.tanggal >= curMon && s.tanggal <= curSun
+            );
+            if (!hasCurrentWeek) {
+              const curSeed = seedFresh.shiftSchedules.filter(
+                (s) => s.tanggal >= curMon && s.tanggal <= curSun
+              );
+              parsed.shiftSchedules = [...parsed.shiftSchedules, ...curSeed];
+            }
           }
           const seedEmpMap = new Map(seedFresh.employees.map((e) => [e.id, e]));
           const locDefaultRuleMap = new Map((parsed.locations || []).map((l) => [l.id, l.defaultWorkRuleId]));
@@ -643,6 +685,119 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(addedCount > 0 ? `${addedCount} karyawan berhasil diimpor.` : "Data contoh sudah pernah diimpor.");
     return addedCount;
   }, [persist, showToast]);
+
+  const importEmployeesFromExcel = useCallback(
+    (
+      rows: {
+        nik: string;
+        noKk?: string;
+        nama: string;
+        lokasi?: string;
+        bank?: string;
+        noRek?: string;
+        noHp?: string;
+        tglJoin?: string;
+      }[]
+    ): { added: number; skipped: number; errors: string[] } => {
+      const errors: string[] = [];
+      const toAdd: Employee[] = [];
+      const seenNiks = new Set(data.employees.map((e) => e.nik.trim()));
+      const defaultLocId = data.session?.lokasiId || data.locations[0]?.id || "loc-1";
+      let skipped = 0;
+
+      rows.forEach((raw, idx) => {
+        const lineNo = idx + 2; // Baris Excel (header di baris 1)
+        const nik = (raw.nik || "").replace(/\D/g, "");
+        const noKk = (raw.noKk || "").replace(/\D/g, "") || nik;
+        const nama = (raw.nama || "").trim();
+        const noRek = (raw.noRek || "").replace(/\D/g, "") || "";
+        const noHp = (raw.noHp || "").replace(/\D/g, "") || "";
+        const bank = (raw.bank || "").trim() || "BCA";
+        const tglJoin = /^\d{4}-\d{2}-\d{2}$/.test((raw.tglJoin || "").trim())
+          ? raw.tglJoin!.trim()
+          : TODAY_DATE;
+
+        if (!nama) {
+          errors.push(`Baris ${lineNo}: Nama wajib diisi.`);
+          skipped += 1;
+          return;
+        }
+        if (nik.length !== 16) {
+          errors.push(`Baris ${lineNo} (${nama}): NIK harus 16 digit.`);
+          skipped += 1;
+          return;
+        }
+        if (seenNiks.has(nik)) {
+          errors.push(`Baris ${lineNo} (${nama}): NIK ${nik} sudah terdaftar / duplikat.`);
+          skipped += 1;
+          return;
+        }
+
+        let lokasiId = defaultLocId;
+        if (raw.lokasi && raw.lokasi.trim()) {
+          const needle = raw.lokasi.trim().toLowerCase();
+          const matched = data.locations.find(
+            (l) =>
+              l.id.toLowerCase() === needle ||
+              l.kode.toLowerCase() === needle ||
+              l.nama.toLowerCase() === needle ||
+              l.nama.toLowerCase().includes(needle)
+          );
+          if (!matched) {
+            errors.push(`Baris ${lineNo} (${nama}): Lokasi "${raw.lokasi}" tidak ditemukan.`);
+            skipped += 1;
+            return;
+          }
+          lokasiId = matched.id;
+        }
+
+        seenNiks.add(nik);
+        toAdd.push({
+          id: `emp-xlsx-${Date.now()}-${idx}`,
+          nik,
+          noKk,
+          nama,
+          tempatLahir: "-",
+          tglLahir: "1995-01-01",
+          alamat: "-",
+          noHp: noHp || "080000000000",
+          pendidikan: "SMA/SMK",
+          ibuKandung: "-",
+          tglJoin,
+          lokasiId,
+          bank,
+          noRek: noRek || "-",
+          status: "Aktif",
+          password: "12345",
+        });
+      });
+
+      if (toAdd.length > 0) {
+        persist((prev) => ({
+          ...prev,
+          employees: [...toAdd, ...prev.employees],
+          auditLogs: withAudit(
+            prev,
+            "Karyawan",
+            "Import Massal Excel",
+            `${toAdd.length} karyawan baru`,
+            skipped > 0 ? `${skipped} baris dilewati` : "Seluruh baris valid"
+          ),
+        }));
+      }
+
+      if (toAdd.length > 0 && skipped === 0) {
+        showToast(`${toAdd.length} karyawan berhasil diimpor dari Excel.`);
+      } else if (toAdd.length > 0) {
+        showToast(`${toAdd.length} karyawan diimpor, ${skipped} baris dilewati.`);
+      } else {
+        showToast("Tidak ada baris valid yang dapat diimpor.");
+      }
+
+      return { added: toAdd.length, skipped, errors };
+    },
+    [data.employees, data.locations, data.session?.lokasiId, persist, showToast]
+  );
 
   const resetEmployeePassword = useCallback(
     (empId: string): string | null => {
@@ -1286,7 +1441,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           payrollLockedAt: lock ? ts : "",
         },
         payrollPeriods: (prev.payrollPeriods || []).map((p) =>
-          p.id === (prev.activePayrollPeriodId || "per-2026-12-all")
+          p.id === (prev.activePayrollPeriodId || prev.payrollPeriods?.[0]?.id || `per-${CURRENT_PERIOD}-all`)
             ? {
                 ...p,
                 status: lock ? "Terkunci" : "Diproses",
@@ -3027,7 +3182,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       persist((prev) => {
         const actor = prev.session?.name || "Finance";
         const isLocked = status === "Terkunci" || status === "Dibayar";
-        const isCurrentActive = (prev.activePayrollPeriodId || "per-2026-12-all") === id;
+        const isCurrentActive =
+          (prev.activePayrollPeriodId || prev.payrollPeriods?.[0]?.id || `per-${CURRENT_PERIOD}-all`) === id;
         return {
           ...prev,
           payrollPeriods: (prev.payrollPeriods || []).map((p) =>
@@ -3064,6 +3220,122 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [data.payrollPeriods, persist, showToast]
   );
 
+  const recordBackupDownloaded = useCallback(
+    (filename: string, detail?: string) => {
+      const ts = makeTimestamp();
+      persist((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          lastBackupAt: ts,
+          lastBackupFile: filename,
+        },
+        auditLogs: withAudit(
+          prev,
+          "Sistem",
+          "Backup Data ZIP",
+          filename,
+          detail || "Unduh paket backup ZIP lengkap"
+        ),
+      }));
+    },
+    [persist]
+  );
+
+  const restoreAppData = useCallback(
+    (
+      restoredState: AppDataState,
+      metaInfo?: { filename?: string; exportedAt?: string; companyName?: string }
+    ): { ok: boolean; error?: string } => {
+      if (data.session?.role !== "super_admin") {
+        return { ok: false, error: "Hanya Admin Perusahaan yang berhak melakukan Restore data." };
+      }
+      if (!restoredState || !Array.isArray(restoredState.employees) || !Array.isArray(restoredState.locations)) {
+        return { ok: false, error: "Struktur data di dalam file backup tidak valid." };
+      }
+
+      const seedFallback = createSeedData();
+      const normalizedLocations = restoredState.locations.map((loc) => ({
+        ...loc,
+        uccConfig: loc.uccConfig
+          ? resolveLocationUccConfig(loc)
+          : createPresetUccConfig(loc, "simple_mandays"),
+      }));
+      const normalizedWorkRules =
+        Array.isArray(restoredState.workRules) && restoredState.workRules.length > 0
+          ? restoredState.workRules
+          : seedFallback.workRules;
+      const normalizedShifts =
+        Array.isArray(restoredState.shifts) && restoredState.shifts.length > 0
+          ? restoredState.shifts
+          : seedFallback.shifts;
+      const normalizedComponents =
+        Array.isArray(restoredState.salaryComponents) && restoredState.salaryComponents.length > 0
+          ? restoredState.salaryComponents
+          : DEFAULT_SALARY_COMPONENTS.map((c) => ({ ...c }));
+      const normalizedStructures =
+        Array.isArray(restoredState.salaryStructures) && restoredState.salaryStructures.length > 0
+          ? restoredState.salaryStructures
+          : createDefaultSalaryStructures(normalizedLocations, normalizedWorkRules);
+      const normalizedPeriods =
+        Array.isArray(restoredState.payrollPeriods) && restoredState.payrollPeriods.length > 0
+          ? restoredState.payrollPeriods
+          : createDefaultPayrollPeriods(CURRENT_PERIOD);
+      const activePeriodId =
+        restoredState.activePayrollPeriodId &&
+        normalizedPeriods.some((p) => p.id === restoredState.activePayrollPeriodId)
+          ? restoredState.activePayrollPeriodId
+          : normalizedPeriods[0]?.id || `per-${CURRENT_PERIOD}-all`;
+
+      persist((prev) => {
+        const currentSession = prev.session;
+        const mergedBase: AppDataState = {
+          ...seedFallback,
+          ...restoredState,
+          session: currentSession,
+          locations: normalizedLocations,
+          shifts: normalizedShifts,
+          workRules: normalizedWorkRules,
+          shiftSchedules: Array.isArray(restoredState.shiftSchedules) ? restoredState.shiftSchedules : [],
+          salaryComponents: normalizedComponents,
+          salaryStructures: normalizedStructures,
+          payrollPeriods: normalizedPeriods,
+          activePayrollPeriodId: activePeriodId,
+          banks: Array.isArray(restoredState.banks) && restoredState.banks.length > 0 ? restoredState.banks : seedFallback.banks,
+          employees: restoredState.employees,
+          attendance: Array.isArray(restoredState.attendance) ? restoredState.attendance : [],
+          corrections: Array.isArray(restoredState.corrections) ? restoredState.corrections : [],
+          leaveRequests: Array.isArray(restoredState.leaveRequests) ? restoredState.leaveRequests : [],
+          loans: Array.isArray(restoredState.loans) ? restoredState.loans : [],
+          deductions: Array.isArray(restoredState.deductions) ? restoredState.deductions : [],
+          mitraAccounts: Array.isArray(restoredState.mitraAccounts) ? restoredState.mitraAccounts : [],
+          uccRecords: Array.isArray(restoredState.uccRecords) ? restoredState.uccRecords : [],
+          settings: {
+            ...seedFallback.settings,
+            ...(restoredState.settings || {}),
+          },
+          auditLogs: Array.isArray(restoredState.auditLogs) ? restoredState.auditLogs : [],
+        };
+
+        return {
+          ...mergedBase,
+          auditLogs: withAudit(
+            mergedBase,
+            "Sistem",
+            "Restore Data Backup",
+            metaInfo?.filename || "File Backup ZIP",
+            `Data dipulihkan dari arsip ${metaInfo?.exportedAt || "manual"} (${mergedBase.employees.length} karyawan, ${mergedBase.attendance.length} absensi)`
+          ),
+        };
+      });
+
+      setSlipEmpId(null);
+      showToast("Data aplikasi berhasil dipulihkan dari file Backup ZIP.");
+      return { ok: true };
+    },
+    [data.session?.role, persist, showToast]
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -3083,6 +3355,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateEmployeeWorkConfig,
         bulkUpdateEmployeeWorkRule,
         importSampleEmployees,
+        importEmployeesFromExcel,
         resetEmployeePassword,
         changeEmployeePassword,
         saveBatchAttendance,
@@ -3101,6 +3374,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         cleanupDuplicateBpjsDeductions,
         togglePayrollLock,
         updateSettings,
+        recordBackupDownloaded,
+        restoreAppData,
         addBank,
         updateLocationRate,
         updateLocation,

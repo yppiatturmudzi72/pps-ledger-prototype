@@ -21,8 +21,10 @@ import {
   addDaysIso,
   fmtDateId,
   fmtRp,
+  fmtWeekRangeShort,
   getKoperasiSchedule,
   getPayrollSummary,
+  getWeekMondayIso,
 } from "@/lib/seed";
 import { resolveEmployeeShiftForDate } from "@/lib/workRules";
 import type { AttendanceRecord, Employee, LocationItem } from "@/lib/types";
@@ -50,9 +52,10 @@ export function EmployeeDashboardView({
   const tomorrowIso = addDaysIso(TODAY_DATE, 1);
   const tomorrowShift = resolveEmployeeShiftForDate(data, emp, tomorrowIso);
 
+  const weekMonday = useMemo(() => getWeekMondayIso(TODAY_DATE), []);
   const thisWeekDates = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => addDaysIso("2026-12-14", i)),
-    []
+    () => Array.from({ length: 7 }, (_, i) => addDaysIso(weekMonday, i)),
+    [weekMonday]
   );
 
   const myAtt = useMemo(
@@ -355,7 +358,7 @@ export function EmployeeDashboardView({
             <CalendarClock className="w-4 h-4 text-brand shrink-0" />
             <span>Jadwal Shift Minggu Ini</span>
           </h3>
-          <span className="text-xs text-slate-500 tabular">14 &ndash; 20 Des 2026</span>
+          <span className="text-xs text-slate-500 tabular">{fmtWeekRangeShort(weekMonday)}</span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
           {thisWeekDates.map((iso, idx) => {

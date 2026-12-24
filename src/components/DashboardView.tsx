@@ -14,6 +14,7 @@ import {
   Lock,
   Unlock,
   Building2,
+  FileSpreadsheet,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import CountUp from "./CountUp";
@@ -21,10 +22,12 @@ import {
   CURRENT_PERIOD,
   TODAY_DATE,
   fmtDateId,
+  fmtMonthId,
   fmtRp,
   getKoperasiSchedule,
   getPayrollSummary,
 } from "@/lib/seed";
+import { downloadFullExcelReport } from "@/lib/fullReportExcel";
 import { calculateLocationUcc } from "@/lib/ucc";
 import { resolveEmployeeShiftForDate } from "@/lib/workRules";
 import { StatusBadge } from "./ui";
@@ -39,12 +42,26 @@ export function DashboardView() {
     approveCorrection,
     rejectCorrection,
     approveLeaveRequest,
+    showToast,
   } = useApp();
   const session = data.session!;
   const isKorlap = session.role === "korlap";
   const isFinance = session.role === "finance";
   const businessMode = data.settings.businessMode || "hybrid";
   const outsourcingEnabled = businessMode !== "direct";
+  const [fullReportBusy, setFullReportBusy] = useState(false);
+
+  const handleDownloadFullReport = async () => {
+    setFullReportBusy(true);
+    try {
+      const res = await downloadFullExcelReport(data, { periode: CURRENT_PERIOD });
+      showToast(`Laporan Lengkap Excel (${res.sheetCount} sheet berumus) berhasil diunduh.`);
+    } catch {
+      showToast("Gagal membuat Laporan Lengkap Excel. Silakan coba lagi.");
+    } finally {
+      setFullReportBusy(false);
+    }
+  };
 
   const [dashLokasi, setDashLokasi] = useState<string>(isKorlap ? session.lokasiId || "loc-1" : "");
   const [dashRange, setDashRange] = useState<"7d" | "16d">("16d");
@@ -93,10 +110,11 @@ export function DashboardView() {
   );
   const sched = getKoperasiSchedule(data.settings);
 
-  const startDay = dashRange === "7d" ? 10 : 1;
+  const todayDayNum = Math.max(1, Number(TODAY_DATE.slice(8, 10)) || 16);
+  const startDay = dashRange === "7d" ? Math.max(1, todayDayNum - 6) : 1;
   const dailySeries = [];
-  for (let day = startDay; day <= 16; day++) {
-    const dStr = `2026-12-${String(day).padStart(2, "0")}`;
+  for (let day = startDay; day <= todayDayNum; day++) {
+    const dStr = `${CURRENT_PERIOD}-${String(day).padStart(2, "0")}`;
     const dayAtt = data.attendance.filter((a) => a.tanggal === dStr && empIdSet.has(a.karyawanId));
     dailySeries.push({
       day,
@@ -1050,16 +1068,27 @@ export function DashboardView() {
                   Ringkasan Payroll{hasAnyMitraInScope ? " & Status Invoice" : ""} per Lokasi
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Periode Desember 2026 &middot; Ketuk baris untuk membuka rincian
+                  Periode {fmtMonthId(CURRENT_PERIOD)} &middot; Ketuk baris untuk membuka rincian
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => navigateTo({ page: "payroll" })}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-semibold text-brand hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
-              >
-                Buka Payroll <ChevronRight className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={fullReportBusy}
+                  onClick={handleDownloadFullReport}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:border-brand hover:text-brand disabled:opacity-55 cursor-pointer whitespace-nowrap"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+                  {fullReportBusy ? "Menyusun..." : "Laporan Lengkap (.xlsx)"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo({ page: "payroll" })}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-semibold text-brand hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  Buka Payroll <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -1167,11 +1196,24 @@ export function DashboardView() {
             </button>
             <button
               onClick={() => setDashRange("16d")}
-              className={`px-3 py-1.5 rounded-md border font-medium cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md border font-medium cursor-pointer whitespace-nowrap ${
                 dashRange === "16d" ? "bg-brand text-white border-brand" : "bg-white text-slate-700 border-slate-200"
               }`}
             >
-              Des 1–16
+              1–{todayDayNum} {fmtDateId(TODAY_DATE).split(" ")[1] || "Bln"}
+            </button>
+            <button
+              type="button"
+              disabled={fullReportBusy}
+              onClick={handleDownloadFullReport}
+              title="Unduh Laporan Lengkap Excel Multi-Sheet Berumus (Ringkasan, Karyawan, Absensi, Kasbon, Payroll, UCC & Invoice)"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-slate-800 font-semibold hover:border-brand hover:text-brand disabled:opacity-55 cursor-pointer whitespace-nowrap"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+              <span className="hidden md:inline">
+                {fullReportBusy ? "Menyusun..." : "Laporan Lengkap (.xlsx)"}
+              </span>
+              <span className="md:hidden">{fullReportBusy ? "..." : "Excel"}</span>
             </button>
           </div>
         </div>
@@ -1198,7 +1240,9 @@ export function DashboardView() {
           className="card-in bg-white border border-slate-200 hover:border-brand rounded-lg p-4 text-left transition cursor-pointer" style={{ animationDelay: "90ms" }}
         >
           <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold uppercase tracking-wide">Hadir 16 Des</span>
+            <span className="text-xs font-semibold uppercase tracking-wide">
+              Hadir {fmtDateId(TODAY_DATE).replace(/\s+\d{4}$/, "")}
+            </span>
             <span className="text-xs font-semibold tabular text-slate-800"><CountUp value={hadirPct} />%</span>
           </div>
           <div className="mt-2 text-xl sm:text-2xl font-bold tabular text-slate-900">

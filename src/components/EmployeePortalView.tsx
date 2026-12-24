@@ -16,7 +16,7 @@ import {
   CalendarClock,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { CURRENT_PERIOD, TODAY_DATE, addDaysIso, fmtDateId, fmtMonthId, fmtRp, getKoperasiSchedule, getPayrollSummary } from "@/lib/seed";
+import { CURRENT_PERIOD, TODAY_DATE, addDaysIso, fmtDateId, fmtMonthId, fmtRp, fmtWeekRangeShort, getKoperasiSchedule, getPayrollSummary, getWeekMondayIso } from "@/lib/seed";
 import type { AttendanceCorrection, AttendanceRecord, LoanRequest } from "@/lib/types";
 import { resolveEmployeeShiftForDate, resolveEmployeeWorkRule } from "@/lib/workRules";
 import { AttendanceHistoryPdfModal, AttendancePhotoModal, ProofModal, StatusBadge } from "./ui";
@@ -49,7 +49,8 @@ export function EmployeePortalView({
   const empDefaultShift = data.shifts.find((s) => s.id === emp.defaultShiftId) || data.shifts[0];
   const sum = getPayrollSummary(data, emp.id);
   const sched = getKoperasiSchedule(data.settings);
-  const thisWeekDates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDaysIso("2026-12-14", i)), []);
+  const weekMonday = useMemo(() => getWeekMondayIso(TODAY_DATE), []);
+  const thisWeekDates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDaysIso(weekMonday, i)), [weekMonday]);
 
   const [absenSubTab, setAbsenSubTab] = useState<"foto" | "riwayat">("foto");
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
@@ -190,7 +191,7 @@ export function EmployeePortalView({
                     <CalendarClock className="w-4 h-4 text-brand shrink-0" />
                     <span>Jadwal Shift Minggu Ini</span>
                   </div>
-                  <span className="text-xs text-slate-500 tabular">14 &ndash; 20 Des 2026</span>
+                  <span className="text-xs text-slate-500 tabular">{fmtWeekRangeShort(weekMonday)}</span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
                   {thisWeekDates.map((iso, idx) => {
@@ -525,7 +526,7 @@ export function EmployeePortalView({
         <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3.5 text-sm">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="font-semibold text-base tracking-tight text-slate-900">Slip Gaji Desember 2026</h2>
+              <h2 className="font-semibold text-base tracking-tight text-slate-900">Slip Gaji {fmtMonthId(CURRENT_PERIOD)}</h2>
               <div className="text-xs text-slate-500 mt-0.5">{loc?.nama}</div>
             </div>
             <StatusBadge status={data.settings.payrollLocked ? "Aktif" : "Menunggu"} />
@@ -804,7 +805,7 @@ export function EmployeePortalView({
                   <div className="flex justify-between font-bold text-base pt-2 border-t border-slate-100 text-slate-900"><span>Diterima Bersih</span><span className="tabular">{fmtRp(Math.max(0, loanNominal - data.settings.flatAdminFee))}</span></div>
                   <div className="flex justify-between pt-1"><span className="text-slate-500">Tujuan</span><span className="tabular text-slate-800">{emp.bank} &bull; {emp.noRek}</span></div>
                 </div>
-                <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-md leading-relaxed">Dengan mengirim, Anda menyetujui pemotongan lunas 1x sebesar <strong className="text-slate-900">{fmtRp(loanNominal)}</strong> di slip gaji Desember 2026 bila dicairkan.</p>
+                <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-md leading-relaxed">Dengan mengirim, Anda menyetujui pemotongan lunas 1x sebesar <strong className="text-slate-900">{fmtRp(loanNominal)}</strong> di slip gaji {fmtMonthId(CURRENT_PERIOD)} bila dicairkan.</p>
                 <div className="flex justify-end gap-2 pt-1">
                   <button onClick={() => setLoanStep(1)} className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">Kembali</button>
                   <button
