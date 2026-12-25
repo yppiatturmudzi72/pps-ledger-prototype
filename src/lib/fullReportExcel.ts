@@ -813,6 +813,7 @@ export async function buildFullReportWorkbookBuffer(
         { label: "Hari Efektif", align: "center" as const, numFmt: FMT_DEC },
         { label: "Jam Kerja", align: "center" as const, numFmt: FMT_DEC },
         { label: "Jam Lembur", align: "center" as const, numFmt: FMT_DEC },
+        { label: "Tarif / Hari (Rp)", align: "right" as const, numFmt: FMT_CURRENCY },
         { label: "Upah Dasar Billing (Rp)", align: "right" as const, numFmt: FMT_CURRENCY },
         { label: "Billing Lembur (Rp)", align: "right" as const, numFmt: FMT_CURRENCY },
         { label: "Komponen Kustom (Rp)", align: "right" as const, numFmt: FMT_CURRENCY },
@@ -860,7 +861,7 @@ export async function buildFullReportWorkbookBuffer(
         mr.getCell(10).value = toSafeText(v2);
         mr.getCell(10).numFmt = FMT_TEXT;
         mr.getCell(10).font = { name: "Calibri", size: 10, bold: mIdx === 0, color: { argb: "FF0F172A" } };
-        shInv.mergeCells(4 + mIdx, 10, 4 + mIdx, 13);
+        shInv.mergeCells(4 + mIdx, 10, 4 + mIdx, 14);
       });
 
       shInv.getRow(8).height = 8;
@@ -882,9 +883,10 @@ export async function buildFullReportWorkbookBuffer(
           { col: 7, val: line.hariEfektif },
           { col: 8, val: line.totalJamKerja },
           { col: 9, val: line.totalJamLembur },
-          { col: 10, val: line.baseBilling },
-          { col: 11, val: line.otBilling },
-          { col: 12, val: line.customComponentsTotal },
+          { col: 10, val: cfg.billingDailyRate || 0 },
+          { col: 11, val: line.baseBilling },
+          { col: 12, val: line.otBilling },
+          { col: 13, val: line.customComponentsTotal },
         ];
         rawCols.forEach(({ col, val }) => {
           const cell = row.getCell(col);
@@ -894,8 +896,8 @@ export async function buildFullReportWorkbookBuffer(
           cell.font = { name: "Calibri", size: 10, color: { argb: "FF0F172A" } };
         });
         setFormulaCell(
-          row.getCell(13),
-          `J${lr}+K${lr}+L${lr}`,
+          row.getCell(14),
+          `K${lr}+L${lr}+M${lr}`,
           line.totalPersonelBilling,
           FMT_CURRENCY,
           "right",
@@ -928,17 +930,17 @@ export async function buildFullReportWorkbookBuffer(
       ) => {
         const r = shInv.getRow(rowNum);
         r.height = isGrand ? 24 : 20;
-        r.getCell(10).value = label;
-        r.getCell(10).alignment = { vertical: "middle", horizontal: "right" };
-        r.getCell(10).font = {
+        r.getCell(11).value = label;
+        r.getCell(11).alignment = { vertical: "middle", horizontal: "right" };
+        r.getCell(11).font = {
           name: "Calibri",
           size: 10,
           bold: true,
           color: { argb: isGrand ? BRAND_ARGB : "FF334155" },
         };
-        shInv.mergeCells(rowNum, 10, rowNum, 12);
-        setFormulaCell(r.getCell(13), formula, result, FMT_CURRENCY, "right", true);
-        for (let c = 10; c <= 13; c++) {
+        shInv.mergeCells(rowNum, 11, rowNum, 13);
+        setFormulaCell(r.getCell(14), formula, result, FMT_CURRENCY, "right", true);
+        for (let c = 11; c <= 14; c++) {
           r.getCell(c).fill = {
             type: "pattern",
             pattern: "solid",
@@ -948,12 +950,12 @@ export async function buildFullReportWorkbookBuffer(
         }
       };
 
-      const subtotalFormula = calc.lines.length > 0 ? `SUM(M${invLineStart}:M${invLineEnd})` : "0";
+      const subtotalFormula = calc.lines.length > 0 ? `SUM(N${invLineStart}:N${invLineEnd})` : "0";
       writeInvSummaryLine(invSubRowIdx, "Subtotal Biaya Langsung", subtotalFormula, calc.subtotalDirectCost);
 
       const feeFormula =
         cfg.managementFeeMode === "percent"
-          ? `ROUND(M${invSubRowIdx}*${(cfg.managementFeeValue || 0) / 100},0)`
+          ? `ROUND(N${invSubRowIdx}*${(cfg.managementFeeValue || 0) / 100},0)`
           : cfg.managementFeeMode === "flat_per_head"
             ? `ROUND(${calc.headcount}*${cfg.managementFeeValue || 0},0)`
             : "0";
@@ -965,13 +967,13 @@ export async function buildFullReportWorkbookBuffer(
             : "Management Fee";
       writeInvSummaryLine(invFeeRowIdx, feeLabel, feeFormula, calc.managementFeeNominal);
 
-      writeInvSummaryLine(invDppRowIdx, "Dasar Pengenaan Pajak (DPP)", `M${invSubRowIdx}+M${invFeeRowIdx}`, calc.dppTotal);
+      writeInvSummaryLine(invDppRowIdx, "Dasar Pengenaan Pajak (DPP)", `N${invSubRowIdx}+N${invFeeRowIdx}`, calc.dppTotal);
 
       const ppnFormula =
         cfg.ppnMode === "fee_only"
-          ? `ROUND(M${invFeeRowIdx}*${(cfg.ppnPercent || 0) / 100},0)`
+          ? `ROUND(N${invFeeRowIdx}*${(cfg.ppnPercent || 0) / 100},0)`
           : cfg.ppnMode === "total"
-            ? `ROUND(M${invDppRowIdx}*${(cfg.ppnPercent || 0) / 100},0)`
+            ? `ROUND(N${invDppRowIdx}*${(cfg.ppnPercent || 0) / 100},0)`
             : "0";
       writeInvSummaryLine(
         invPpnRowIdx,
@@ -982,7 +984,7 @@ export async function buildFullReportWorkbookBuffer(
 
       const pphFormula =
         cfg.pph23Enabled && (cfg.pph23Percent || 0) > 0
-          ? `-ROUND(M${invFeeRowIdx}*${(cfg.pph23Percent || 0) / 100},0)`
+          ? `-ROUND(N${invFeeRowIdx}*${(cfg.pph23Percent || 0) / 100},0)`
           : "0";
       writeInvSummaryLine(
         invPphRowIdx,
@@ -994,7 +996,7 @@ export async function buildFullReportWorkbookBuffer(
       writeInvSummaryLine(
         invGrandRowIdx,
         "GRAND TOTAL TAGIHAN",
-        `MAX(0,M${invDppRowIdx}+M${invPpnRowIdx}+M${invPphRowIdx})`,
+        `MAX(0,N${invDppRowIdx}+N${invPpnRowIdx}+N${invPphRowIdx})`,
         finalTagihan,
         true
       );
@@ -1006,7 +1008,7 @@ export async function buildFullReportWorkbookBuffer(
         fitToWidth: 1,
         fitToHeight: 0,
       };
-      applyAutoWidths(shInv, [6, 22, 19, 10, 10, 12, 11, 10, 11, 17, 16, 17, 20]);
+      applyAutoWidths(shInv, [6, 22, 19, 10, 10, 12, 11, 10, 11, 15, 17, 16, 17, 20]);
 
       // Tulis baris pada sheet Rekap_UCC_Mitra yang langsung merujuk ke sheet Invoice mitra
       const uRow = shUcc.getRow(rIdx);
@@ -1031,12 +1033,12 @@ export async function buildFullReportWorkbookBuffer(
       const otFormula = calc.lines.length > 0 ? `SUM(${invRef}!I${invLineStart}:I${invLineEnd})` : "0";
       setFormulaCell(uRow.getCell(7), effFormula, calc.totalHariEfektif, FMT_DEC, "center");
       setFormulaCell(uRow.getCell(8), otFormula, calc.totalJamLembur, FMT_DEC, "center");
-      setFormulaCell(uRow.getCell(9), `${invRef}!M${invSubRowIdx}`, calc.subtotalDirectCost, FMT_CURRENCY, "right");
-      setFormulaCell(uRow.getCell(10), `${invRef}!M${invFeeRowIdx}`, calc.managementFeeNominal, FMT_CURRENCY, "right");
-      setFormulaCell(uRow.getCell(11), `${invRef}!M${invDppRowIdx}`, calc.dppTotal, FMT_CURRENCY, "right");
-      setFormulaCell(uRow.getCell(12), `${invRef}!M${invPpnRowIdx}`, calc.ppnNominal, FMT_CURRENCY, "right");
-      setFormulaCell(uRow.getCell(13), `${invRef}!M${invPphRowIdx}`, pph23Signed, FMT_CURRENCY, "right");
-      setFormulaCell(uRow.getCell(14), `${invRef}!M${invGrandRowIdx}`, finalTagihan, FMT_CURRENCY, "right", true);
+      setFormulaCell(uRow.getCell(9), `${invRef}!N${invSubRowIdx}`, calc.subtotalDirectCost, FMT_CURRENCY, "right");
+      setFormulaCell(uRow.getCell(10), `${invRef}!N${invFeeRowIdx}`, calc.managementFeeNominal, FMT_CURRENCY, "right");
+      setFormulaCell(uRow.getCell(11), `${invRef}!N${invDppRowIdx}`, calc.dppTotal, FMT_CURRENCY, "right");
+      setFormulaCell(uRow.getCell(12), `${invRef}!N${invPpnRowIdx}`, calc.ppnNominal, FMT_CURRENCY, "right");
+      setFormulaCell(uRow.getCell(13), `${invRef}!N${invPphRowIdx}`, pph23Signed, FMT_CURRENCY, "right");
+      setFormulaCell(uRow.getCell(14), `${invRef}!N${invGrandRowIdx}`, finalTagihan, FMT_CURRENCY, "right", true);
 
       for (let c = 1; c <= uccHeaders.length; c++) {
         const cell = uRow.getCell(c);

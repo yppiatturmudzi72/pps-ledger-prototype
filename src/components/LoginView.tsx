@@ -15,10 +15,11 @@ import {
   Trash2,
   CheckCircle2,
   AlertCircle,
+  CreditCard,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { DEFAULT_COMPANY_LOGO, DEMO_EMPLOYEE_LOGIN, STAFF_ACCOUNTS, TODAY_DATE, resolveCompanyLogo } from "@/lib/seed";
-import { formatFileSize, readPdfAsDataUrl } from "@/lib/imageUtils";
+import { formatFileSize, readKtpFileAsDataUrl, readPdfAsDataUrl } from "@/lib/imageUtils";
 import { NumericInput } from "./NumericInput";
 import Select from "./Select";
 
@@ -45,6 +46,14 @@ export function LoginView() {
   const [regCv, setRegCv] = useState<{ fileName: string; dataUrl: string; size: number } | null>(null);
   const [regCvError, setRegCvError] = useState<string | null>(null);
   const cvInputRef = useRef<HTMLInputElement | null>(null);
+  const [regKtp, setRegKtp] = useState<{
+    fileName: string;
+    dataUrl: string;
+    size: number;
+    mimeType: string;
+  } | null>(null);
+  const [regKtpError, setRegKtpError] = useState<string | null>(null);
+  const ktpInputRef = useRef<HTMLInputElement | null>(null);
 
   const outsourcingEnabled = (data.settings.businessMode || "hybrid") !== "direct";
   const demoMitraAccounts = outsourcingEnabled
@@ -63,6 +72,8 @@ export function LoginView() {
     setRegLokasiId(data.locations[0]?.id || "loc-1");
     setRegCv(null);
     setRegCvError(null);
+    setRegKtp(null);
+    setRegKtpError(null);
     setShowRegister(true);
   };
 
@@ -108,6 +119,10 @@ export function LoginView() {
       cvFileName: regCv?.fileName,
       cvDataUrl: regCv?.dataUrl,
       cvSize: regCv?.size,
+      ktpFileName: regKtp?.fileName,
+      ktpDataUrl: regKtp?.dataUrl,
+      ktpSize: regKtp?.size,
+      ktpMimeType: regKtp?.mimeType,
     });
     if (!res.ok) {
       setRegError(res.error || "Gagal mengirim pendaftaran.");
@@ -673,6 +688,113 @@ export function LoginView() {
                     >
                       <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       <span>{regCvError}</span>
+                    </p>
+                  )}
+                </div>
+
+                {/* Upload Foto / Scan KTP (JPG/PNG/WebP/PDF, Maks. 2 MB) */}
+                <div className="space-y-1.5 pt-1">
+                  <label className="block text-[13px] font-medium text-slate-700">
+                    Upload Foto / Scan KTP (JPG, PNG, WebP, atau PDF, Maks. 2 MB)
+                  </label>
+                  <input
+                    ref={ktpInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      setRegError(null);
+                      setRegKtpError(null);
+                      try {
+                        const ktp = await readKtpFileAsDataUrl(file, 2 * 1024 * 1024);
+                        setRegKtp(ktp);
+                      } catch (err) {
+                        setRegKtp(null);
+                        setRegKtpError(err instanceof Error ? err.message : "Gagal membaca file KTP.");
+                      }
+                    }}
+                  />
+                  {regKtp ? (
+                    <div className="flex items-center justify-between gap-2.5 p-3 rounded-lg border border-emerald-200 bg-emerald-50/60">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {regKtp.mimeType.startsWith("image/") ? (
+                          <img
+                            src={regKtp.dataUrl}
+                            alt="Pratinjau KTP"
+                            className="w-12 h-9 object-cover rounded border border-slate-200 bg-white shrink-0"
+                          />
+                        ) : (
+                          <CreditCard className="w-5 h-5 text-brand shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-semibold text-slate-900 truncate">{regKtp.fileName}</div>
+                          <div className="text-[11px] text-slate-500 tabular">
+                            {formatFileSize(regKtp.size)} &bull; {regKtp.mimeType.startsWith("image/") ? "Foto" : "PDF"}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => ktpInputRef.current?.click()}
+                          className="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          Ganti
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRegKtp(null);
+                            setRegKtpError(null);
+                          }}
+                          aria-label="Hapus KTP"
+                          className="p-1.5 rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => ktpInputRef.current?.click()}
+                      className={`w-full py-3.5 px-4 rounded-lg border border-dashed transition flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                        regKtpError
+                          ? "border-red-400 bg-red-50 hover:bg-red-100/70 text-red-700"
+                          : "border-slate-300 bg-slate-50/60 hover:bg-slate-100/70 hover:border-brand/50 text-slate-600"
+                      }`}
+                    >
+                      {regKtpError ? (
+                        <>
+                          <AlertCircle className="w-5 h-5 text-red-600" />
+                          <span className="text-[13px] font-semibold text-red-700">
+                            Upload Gagal — Pilih Ulang File KTP
+                          </span>
+                          <span className="text-[11px] text-red-600">
+                            JPG, PNG, WebP, atau PDF &bull; Ukuran maksimal 2 MB
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <CreditCard className="w-5 h-5 text-brand" />
+                          <span className="text-[13px] font-medium text-slate-800">Pilih Foto / Scan KTP</span>
+                          <span className="text-[11px] text-slate-500">
+                            JPG, PNG, WebP, atau PDF &bull; Ukuran maksimal 2 MB
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {regKtpError && (
+                    <p
+                      role="alert"
+                      className="flex items-start gap-1.5 text-xs font-medium text-red-600 leading-relaxed pt-0.5"
+                    >
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{regKtpError}</span>
                     </p>
                   )}
                 </div>

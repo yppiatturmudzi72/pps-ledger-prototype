@@ -94,6 +94,52 @@ export async function readPdfAsDataUrl(
   };
 }
 
+export async function readKtpFileAsDataUrl(
+  file: File,
+  maxBytes = 2 * 1024 * 1024
+): Promise<{ fileName: string; dataUrl: string; size: number; mimeType: string }> {
+  const lowerName = file.name.toLowerCase();
+  const allowedMimes = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+  const allowedExts = [".jpg", ".jpeg", ".png", ".webp", ".pdf"];
+  const mimeMatch = allowedMimes.includes(file.type);
+  const extMatch = allowedExts.some((ext) => lowerName.endsWith(ext));
+
+  if (!mimeMatch && !extMatch) {
+    throw new Error(
+      "Format file tidak valid. Dokumen KTP wajib berupa foto (JPG, PNG, WebP) atau PDF (.pdf)."
+    );
+  }
+  if (file.size > maxBytes) {
+    const maxLabel =
+      maxBytes % (1024 * 1024) === 0 ? `${maxBytes / (1024 * 1024)} MB` : formatFileSize(maxBytes);
+    throw new Error(
+      `Ukuran file "${file.name}" (${formatFileSize(file.size)}) melebihi batas maksimal ${maxLabel}. Silakan pilih file yang lebih kecil.`
+    );
+  }
+
+  let resolvedMime = file.type;
+  if (!resolvedMime) {
+    if (lowerName.endsWith(".pdf")) resolvedMime = "application/pdf";
+    else if (lowerName.endsWith(".png")) resolvedMime = "image/png";
+    else if (lowerName.endsWith(".webp")) resolvedMime = "image/webp";
+    else resolvedMime = "image/jpeg";
+  }
+
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Gagal membaca file KTP."));
+    reader.readAsDataURL(file);
+  });
+
+  return {
+    fileName: file.name,
+    dataUrl,
+    size: file.size,
+    mimeType: resolvedMime,
+  };
+}
+
 export function formatFileSize(bytes?: number): string {
   if (!bytes || bytes <= 0) return "-";
   if (bytes < 1024) return `${bytes} B`;

@@ -239,7 +239,14 @@ export function UccDocumentPrintModal({
                       <th className="py-2 px-2 text-right font-semibold border-r border-slate-200">Efektif</th>
                       <th className="py-2 px-2 text-right font-semibold border-r border-slate-200">Jam</th>
                       <th className="py-2 px-2 text-right font-semibold border-r border-slate-200">Lembur</th>
-                      {showPrice && <th className="py-2 px-2 text-right font-semibold">Biaya Langsung</th>}
+                      {showPrice && (
+                        <>
+                          <th className="py-2 px-2 text-right font-semibold border-r border-slate-200 whitespace-nowrap">
+                            Tarif / Hari
+                          </th>
+                          <th className="py-2 px-2 text-right font-semibold whitespace-nowrap">Biaya Langsung</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -258,9 +265,14 @@ export function UccDocumentPrintModal({
                         <td className="py-1.5 px-2 text-right tabular border-r border-slate-200">{line.totalJamKerja}j</td>
                         <td className="py-1.5 px-2 text-right tabular border-r border-slate-200">{line.totalJamLembur}j</td>
                         {showPrice && (
-                          <td className="py-1.5 px-2 text-right tabular font-medium">
-                            {fmtRp(line.totalPersonelBilling)}
-                          </td>
+                          <>
+                            <td className="py-1.5 px-2 text-right tabular text-slate-700 border-r border-slate-200 whitespace-nowrap">
+                              {fmtRp(config.billingDailyRate)}
+                            </td>
+                            <td className="py-1.5 px-2 text-right tabular font-medium whitespace-nowrap">
+                              {fmtRp(line.totalPersonelBilling)}
+                            </td>
+                          </>
                         )}
                       </tr>
                     ))}
@@ -276,7 +288,14 @@ export function UccDocumentPrintModal({
                       <td className="py-2 px-2 text-right tabular border-r border-slate-200">{calc.totalJamKerja}j</td>
                       <td className="py-2 px-2 text-right tabular border-r border-slate-200">{calc.totalJamLembur}j</td>
                       {showPrice && (
-                        <td className="py-2 px-2 text-right tabular">{fmtRp(calc.subtotalDirectCost)}</td>
+                        <>
+                          <td className="py-2 px-2 text-right tabular text-slate-400 border-r border-slate-200">
+                            &mdash;
+                          </td>
+                          <td className="py-2 px-2 text-right tabular whitespace-nowrap">
+                            {fmtRp(calc.subtotalDirectCost)}
+                          </td>
+                        </>
                       )}
                     </tr>
                   </tfoot>

@@ -1,5 +1,6 @@
 import type {
   AppDataState,
+  DeductionPreset,
   Employee,
   LocationItem,
   PayrollComponentLine,
@@ -172,6 +173,60 @@ export function getStructureBpjsInfo(
     structureName: st?.nama || "Default Perusahaan",
     labels,
   };
+}
+
+export const DEFAULT_DEDUCTION_PRESETS: DeductionPreset[] = [
+  { id: "preset-admin-bank", nama: "Admin Bank" },
+  { id: "preset-bpu-bpjs", nama: "BPU / BPJS" },
+  { id: "preset-seragam", nama: "Seragam" },
+  { id: "preset-claim", nama: "Claim" },
+];
+
+export function resolveDeductionPresets(presets?: DeductionPreset[]): DeductionPreset[] {
+  if (presets !== undefined) return presets;
+  return DEFAULT_DEDUCTION_PRESETS;
+}
+
+export function getMatchingStructureDeductionLabels(
+  data: Pick<AppDataState, "salaryStructures" | "salaryComponents" | "locations" | "workRules">,
+  emp: Employee,
+  jenis: string
+): { structureName: string; labels: string[] } {
+  const query = (jenis || "").trim().toLowerCase();
+  if (query.length < 3) return { structureName: "Default Perusahaan", labels: [] };
+  const st = resolveEmployeeSalaryStructure(data, emp);
+  if (!st || !st.components?.length) {
+    return { structureName: st?.nama || "Default Perusahaan", labels: [] };
+  }
+  const catalog =
+    data.salaryComponents && data.salaryComponents.length > 0
+      ? data.salaryComponents
+      : DEFAULT_SALARY_COMPONENTS;
+  const cmpMap = new Map(catalog.map((c) => [c.id, c]));
+  const labels: string[] = [];
+
+  for (const item of st.components) {
+    if (!item.active || (Number(item.value) || 0) <= 0) continue;
+    const def = cmpMap.get(item.componentId);
+    if (!def || !def.active || def.kategori !== "deduction" || def.calcType === "manual") continue;
+    const defNama = (def.nama || "").trim().toLowerCase();
+    const defKode = (def.kode || "").trim().toLowerCase();
+    const isMatch =
+      defNama === query ||
+      defKode === query ||
+      defNama.includes(query) ||
+      (defNama.length >= 4 && query.includes(defNama));
+    if (isMatch) {
+      labels.push(
+        `${def.nama} (${
+          def.calcType === "percent_of_base"
+            ? `${item.value}%`
+            : `Rp ${Number(item.value).toLocaleString("id-ID")}`
+        })`
+      );
+    }
+  }
+  return { structureName: st.nama || "Default Perusahaan", labels };
 }
 
 export function createDefaultStructureForLocation(

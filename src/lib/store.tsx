@@ -61,6 +61,7 @@ import {
   getStructureBpjsInfo,
   isBpjsDeductionName,
   isRoutineDeductionName,
+  resolveDeductionPresets,
 } from "./payrollConfig";
 
 const STORAGE_KEY = "pps_ledger_app_v2";
@@ -94,6 +95,10 @@ interface AppContextValue {
   rejectEmployee: (empId: string, reason: string) => void;
   updateEmployeeStatus: (empId: string, status: EmployeeStatus, reason?: string) => void;
   updateEmployeeCv: (empId: string, cv?: { fileName: string; dataUrl: string; size: number }) => void;
+  updateEmployeeKtp: (
+    empId: string,
+    ktp?: { fileName: string; dataUrl: string; size: number; mimeType?: string }
+  ) => void;
   updateEmployeeWorkConfig: (
     empId: string,
     patch: { workRuleId?: string; defaultShiftId?: string; salaryStructureId?: string }
@@ -145,6 +150,13 @@ interface AppContextValue {
     lokasiId?: string
   ) => { ok: boolean; error?: string; copiedCount?: number; skippedBpjsCount?: number; sourcePeriod?: string };
   cleanupDuplicateBpjsDeductions: (periode: string) => number;
+  deleteDeduction: (deductionId: string) => { ok: boolean; error?: string };
+  saveDeductionPreset: (preset: {
+    id?: string;
+    nama: string;
+    defaultNominal?: number;
+  }) => { ok: boolean; error?: string };
+  deleteDeductionPreset: (presetId: string) => { ok: boolean; error?: string };
   togglePayrollLock: (lock: boolean) => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
   recordBackupDownloaded: (filename: string, detail?: string) => void;
@@ -661,7 +673,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             "Karyawan",
             "Registrasi Mandiri Karyawan",
             `${newEmp.nama} (${newEmp.nik})`,
-            `Menunggu ACC Admin • Unit: ${loc ? loc.nama : "-"}${newEmp.cvFileName ? ` • CV: ${newEmp.cvFileName}` : ""}`
+            `Menunggu ACC Admin • Unit: ${loc ? loc.nama : "-"}${newEmp.cvFileName ? ` • CV: ${newEmp.cvFileName}` : ""}${newEmp.ktpFileName ? ` • KTP: ${newEmp.ktpFileName}` : ""}`
           ),
         };
       });
@@ -764,6 +776,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ),
       }));
       showToast(cv ? "Dokumen CV PDF berhasil disimpan." : "Dokumen CV dihapus.");
+    },
+    [data.employees, persist, showToast]
+  );
+
+  const updateEmployeeKtp = useCallback(
+    (
+      empId: string,
+      ktp?: { fileName: string; dataUrl: string; size: number; mimeType?: string }
+    ) => {
+      const target = data.employees.find((e) => e.id === empId);
+      if (!target) return;
+      persist((prev) => ({
+        ...prev,
+        employees: prev.employees.map((e) =>
+          e.id === empId
+            ? {
+                ...e,
+                ktpFileName: ktp?.fileName,
+                ktpDataUrl: ktp?.dataUrl,
+                ktpSize: ktp?.size,
+                ktpMimeType: ktp?.mimeType,
+              }
+            : e
+        ),
+        auditLogs: withAudit(
+          prev,
+          "Karyawan",
+          ktp ? "Upload Dokumen KTP" : "Hapus Dokumen KTP",
+          `${target.nama} (${target.nik})`,
+          ktp ? `File: ${ktp.fileName}` : "Dokumen KTP dihapus."
+        ),
+      }));
+      showToast(ktp ? "Dokumen KTP berhasil disimpan." : "Dokumen KTP dihapus.");
     },
     [data.employees, persist, showToast]
   );
@@ -1723,6 +1768,111 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [data, persist, showToast]
   );
 
+  const deleteDeduction = useCallback(
+    (deductionId: string): { ok: boolean; error?: string } => {
+      const target = data.deductions.find((d) => d.id === deductionId);
+      if (!target) {
+        return { ok: false, error: "Data potongan tidak ditemukan." };
+      }
+      if (target.isSystemKasbon) {
+        return {
+          ok: false,
+          error: "Potongan Kasbon Koperasi dikelola otomatis oleh sistem dan tidak dapat dihapus manual.",
+        };
+      }
+      const emp = data.employees.find((e) => e.id === target.karyawanId);
+      persist((prev) => ({
+        ...prev,
+        deductions: prev.deductions.filter((d) => d.id !== deductionId),
+        auditLogs: withAudit(
+          prev,
+          "Potongan",
+          "Hapus Potongan Karyawan",
+          `${emp ? emp.nama : target.karyawanId} — ${target.jenis}`,
+          `Nominal ${fmtRp(target.nominal)} (${target.periode}) dihapus${target.keterangan ? ` • ${target.keterangan}` : ""}`
+        ),
+      }));
+      showToast(`Potongan ${target.jenis} untuk ${emp ? emp.nama : "karyawan"} dihapus.`);
+      return { ok: true };
+    },
+    [data.deductions, data.employees, persist, showToast]
+  );
+
+  const saveDeductionPreset = useCallback(
+    (preset: { id?: string; nama: string; defaultNominal?: number }): { ok: boolean; error?: string } => {
+      const cleanName = (preset.nama || "").trim();
+      if (!cleanName) {
+        return { ok: false, error: "Nama jenis potongan wajib diisi." };
+      }
+      const current = resolveDeductionPresets(data.settings.deductionPresets);
+      const dup = current.find(
+        (p) => p.nama.trim().toLowerCase() === cleanName.toLowerCase() && p.id !== preset.id
+      );
+      if (dup) {
+        return { ok: false, error: `Jenis potongan "${cleanName}" sudah ada di daftar.` };
+      }
+      const defaultNominal =
+        preset.defaultNominal && preset.defaultNominal > 0
+          ? Math.round(preset.defaultNominal)
+          : undefined;
+      persist((prev) => {
+        const list = [...resolveDeductionPresets(prev.settings.deductionPresets)];
+        if (preset.id) {
+          const idx = list.findIndex((p) => p.id === preset.id);
+          if (idx >= 0) list[idx] = { ...list[idx], nama: cleanName, defaultNominal };
+          else list.push({ id: preset.id, nama: cleanName, defaultNominal });
+        } else {
+          list.push({
+            id: `preset-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            nama: cleanName,
+            defaultNominal,
+          });
+        }
+        return {
+          ...prev,
+          settings: { ...prev.settings, deductionPresets: list },
+          auditLogs: withAudit(
+            prev,
+            "Potongan",
+            preset.id ? "Ubah Jenis Potongan Custom" : "Tambah Jenis Potongan Custom",
+            cleanName,
+            defaultNominal ? `Nominal default: ${fmtRp(defaultNominal)}` : "Tanpa nominal default"
+          ),
+        };
+      });
+      showToast(`Jenis potongan "${cleanName}" disimpan.`);
+      return { ok: true };
+    },
+    [data.settings.deductionPresets, persist, showToast]
+  );
+
+  const deleteDeductionPreset = useCallback(
+    (presetId: string): { ok: boolean; error?: string } => {
+      const current = resolveDeductionPresets(data.settings.deductionPresets);
+      const target = current.find((p) => p.id === presetId);
+      if (!target) return { ok: false, error: "Jenis potongan tidak ditemukan." };
+      persist((prev) => {
+        const nextList = resolveDeductionPresets(prev.settings.deductionPresets).filter(
+          (p) => p.id !== presetId
+        );
+        return {
+          ...prev,
+          settings: { ...prev.settings, deductionPresets: nextList },
+          auditLogs: withAudit(
+            prev,
+            "Potongan",
+            "Hapus Jenis Potongan Custom",
+            target.nama,
+            "Dihapus dari daftar preset cepat potongan"
+          ),
+        };
+      });
+      showToast(`Jenis potongan "${target.nama}" dihapus dari daftar cepat.`);
+      return { ok: true };
+    },
+    [data.settings.deductionPresets, persist, showToast]
+  );
+
   const togglePayrollLock = useCallback(
     (lock: boolean) => {
       const ts = makeTimestamp();
@@ -1762,6 +1912,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const keys = Object.keys(patch);
       const isModeOnly = keys.length === 1 && "businessMode" in patch;
       const isLogoOnly = keys.length === 1 && "companyLogo" in patch;
+      const isReminderOnly =
+        keys.length > 0 &&
+        keys.every((k) =>
+          ["attendanceReminderMode", "attendanceReminderTime", "attendanceReminderBufferMinutes"].includes(k)
+        );
       const isProfileUpdate = keys.some((k) =>
         [
           "companyName",
@@ -1791,23 +1946,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 ? patch.companyLogo
                   ? "Ubah Logo Perusahaan"
                   : "Reset Logo Perusahaan"
-                : isProfileUpdate
-                  ? "Ubah Profil & Kop Surat"
-                  : "Ubah Pengaturan Sistem",
+                : isReminderOnly
+                  ? "Ubah Batas Pengingat Absen"
+                  : isProfileUpdate
+                    ? "Ubah Profil & Kop Surat"
+                    : "Ubah Pengaturan Sistem",
             isModeOnly
               ? "Mode Operasional"
-              : isProfileUpdate
-                ? next.companyName
-                : "Jadwal & Limit",
+              : isReminderOnly
+                ? "Pengingat Belum Absen"
+                : isProfileUpdate
+                  ? next.companyName
+                  : "Jadwal & Limit",
             isModeOnly
               ? `Mode operasional diubah ke: ${next.businessMode === "direct" ? "Perusahaan Langsung" : next.businessMode === "outsourcing" ? "Khusus Outsourcing" : "Hybrid (Internal & Mitra)"}`
               : isLogoOnly
                 ? patch.companyLogo
                   ? "Logo kustom perusahaan diunggah dan disinkronkan ke seluruh dokumen & tampilan."
                   : "Logo dikembalikan ke ikon bawaan sistem."
-                : isProfileUpdate
-                  ? `Kop Surat & Legalitas diperbarui (PKP: ${next.isPkp === false ? "Non-PKP" : "PKP"}${next.companyNpwp ? ` • NPWP: ${next.companyNpwp}` : ""}${next.invoiceBankAccount ? ` • Rek: ${next.invoiceBankName || "Bank"} ${next.invoiceBankAccount}` : ""})`
-                  : `Tgl ${next.koperasiOpenDay}-${next.koperasiCloseDay}, Limit ${next.limitPercent}%, Admin ${fmtRp(next.flatAdminFee)}, Mode: ${next.overrideMode}`
+                : isReminderOnly
+                  ? next.attendanceReminderMode === "custom"
+                    ? `Batas pengingat kustom: pukul ${next.attendanceReminderTime || "08:30"} WIB`
+                    : `Otomatis per jam masuk shift + toleransi${next.attendanceReminderBufferMinutes ? ` (+${next.attendanceReminderBufferMinutes} mnt)` : ""}`
+                  : isProfileUpdate
+                    ? `Kop Surat & Legalitas diperbarui (PKP: ${next.isPkp === false ? "Non-PKP" : "PKP"}${next.companyNpwp ? ` • NPWP: ${next.companyNpwp}` : ""}${next.invoiceBankAccount ? ` • Rek: ${next.invoiceBankName || "Bank"} ${next.invoiceBankAccount}` : ""})`
+                    : `Tgl ${next.koperasiOpenDay}-${next.koperasiCloseDay}, Limit ${next.limitPercent}%, Admin ${fmtRp(next.flatAdminFee)}, Mode: ${next.overrideMode}`
           ),
         };
       });
@@ -1818,9 +1981,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ? patch.companyLogo
               ? "Logo perusahaan diperbarui di seluruh aplikasi & dokumen."
               : "Logo perusahaan dikembalikan ke bawaan."
-            : isProfileUpdate
-              ? "Profil perusahaan & kop surat tersimpan."
-              : "Pengaturan sistem tersimpan."
+            : isReminderOnly
+              ? "Batas waktu pengingat absen diperbarui."
+              : isProfileUpdate
+                ? "Profil perusahaan & kop surat tersimpan."
+                : "Pengaturan sistem tersimpan."
       );
     },
     [persist, showToast]
@@ -3651,6 +3816,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         rejectEmployee,
         updateEmployeeStatus,
         updateEmployeeCv,
+        updateEmployeeKtp,
         updateEmployeeWorkConfig,
         updateEmployeePhoto,
         updateAccountPhoto,
@@ -3674,6 +3840,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         applySelectedDeductions,
         copyRoutineDeductionsFromPrevMonth,
         cleanupDuplicateBpjsDeductions,
+        deleteDeduction,
+        saveDeductionPreset,
+        deleteDeductionPreset,
         togglePayrollLock,
         updateSettings,
         recordBackupDownloaded,

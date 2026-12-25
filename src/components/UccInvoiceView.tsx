@@ -174,6 +174,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
           { header: "Hari Efektif", kind: "decimal" },
           { header: "Jam Kerja", kind: "decimal" },
           { header: "Jam Lembur Disetujui", kind: "decimal" },
+          { header: "Tarif / Hari (Rp)", kind: "currency" },
           { header: "Upah Dasar Billing (Rp)", kind: "currency" },
           { header: "Billing Lembur (Rp)", kind: "currency" },
           { header: "Komponen Kustom (Rp)", kind: "currency" },
@@ -203,6 +204,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
             l.hariEfektif,
             l.totalJamKerja,
             l.totalJamLembur,
+            uccConfig.billingDailyRate,
             l.baseBilling,
             l.otBilling,
             l.customComponentsTotal,
@@ -230,17 +232,17 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
           : liveCalc.grandTotal;
       rows.push([]);
       highlightRows.push(rows.length);
-      rows.push(["", "RINGKASAN UCC", "", "", "", "", "", "", "", "", "", "Subtotal Biaya Langsung", liveCalc.subtotalDirectCost]);
+      rows.push(["", "RINGKASAN UCC", "", "", "", "", "", "", "", "", "", "", "Subtotal Biaya Langsung", liveCalc.subtotalDirectCost]);
       highlightRows.push(rows.length);
-      rows.push(["", "", "", "", "", "", "", "", "", "", "", "Management Fee", liveCalc.managementFeeNominal]);
+      rows.push(["", "", "", "", "", "", "", "", "", "", "", "", "Management Fee", liveCalc.managementFeeNominal]);
       highlightRows.push(rows.length);
-      rows.push(["", "", "", "", "", "", "", "", "", "", "", `PPN (${liveCalc.ppnMode === "none" ? 0 : liveCalc.ppnPercent}%)`, liveCalc.ppnNominal]);
+      rows.push(["", "", "", "", "", "", "", "", "", "", "", "", `PPN (${liveCalc.ppnMode === "none" ? 0 : liveCalc.ppnPercent}%)`, liveCalc.ppnNominal]);
       if (liveCalc.pph23Enabled && liveCalc.pph23Nominal > 0) {
         highlightRows.push(rows.length);
-        rows.push(["", "", "", "", "", "", "", "", "", "", "", `Potongan PPh 23 (${liveCalc.pph23Percent}%)`, -liveCalc.pph23Nominal]);
+        rows.push(["", "", "", "", "", "", "", "", "", "", "", "", `Potongan PPh 23 (${liveCalc.pph23Percent}%)`, -liveCalc.pph23Nominal]);
       }
       totalRows.push(rows.length);
-      rows.push(["", "", "", "", "", "", "", "", "", "", "", "GRAND TOTAL TAGIHAN", finalExcelTotal]);
+      rows.push(["", "", "", "", "", "", "", "", "", "", "", "", "GRAND TOTAL TAGIHAN", finalExcelTotal]);
     }
 
     try {
@@ -818,9 +820,10 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                     <th className="py-2.5 px-3 font-semibold text-right">Lembur</th>
                     {showPricing && (
                       <>
-                        <th className="py-2.5 px-3 font-semibold text-right">Dasar Billing</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">Komponen</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">Subtotal</th>
+                        <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Tarif / Hari</th>
+                        <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Dasar Billing</th>
+                        <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Komponen</th>
+                        <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Subtotal</th>
                       </>
                     )}
                   </tr>
@@ -843,9 +846,16 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                       <td className="py-2.5 px-3 text-right tabular">{l.totalJamLembur}j</td>
                       {showPricing && (
                         <>
-                          <td className="py-2.5 px-3 text-right tabular">{fmtRp(l.baseBilling + l.otBilling)}</td>
-                          <td className="py-2.5 px-3 text-right tabular">{fmtRp(l.customComponentsTotal)}</td>
-                          <td className="py-2.5 px-3 text-right tabular font-semibold text-slate-900">
+                          <td className="py-2.5 px-3 text-right tabular text-slate-700 whitespace-nowrap">
+                            {fmtRp(uccConfig.billingDailyRate)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right tabular whitespace-nowrap">
+                            {fmtRp(l.baseBilling + l.otBilling)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right tabular whitespace-nowrap">
+                            {fmtRp(l.customComponentsTotal)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right tabular font-semibold text-slate-900 whitespace-nowrap">
                             {fmtRp(l.totalPersonelBilling)}
                           </td>
                         </>

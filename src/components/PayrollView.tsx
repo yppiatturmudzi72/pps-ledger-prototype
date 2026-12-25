@@ -2,7 +2,7 @@
 
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Archive,
@@ -10,12 +10,16 @@ import {
   Copy,
   Download,
   FileSpreadsheet,
+  Info,
   Lock,
+  Pencil,
+  Plus,
   Printer,
   RefreshCw,
   Search,
   ShieldCheck,
   Square,
+  Trash2,
   Unlock,
   Users,
   X,
@@ -26,11 +30,14 @@ import { downloadExcel } from "@/lib/excel";
 import { downloadFullExcelReport } from "@/lib/fullReportExcel";
 import { downloadBackupZip, formatBytes } from "@/lib/backupZip";
 import {
+  getMatchingStructureDeductionLabels,
   getPreviousMonthStr,
   getStructureBpjsInfo,
   isBpjsDeductionName,
   resolveActivePayrollPeriod,
+  resolveDeductionPresets,
 } from "@/lib/payrollConfig";
+import type { DeductionRecord } from "@/lib/types";
 import { NumericInput } from "./NumericInput";
 import {
   PayrollPeriodsPanel,
@@ -38,8 +45,6 @@ import {
   SalaryStructuresPanel,
 } from "./PayrollConfigPanels";
 
-const STANDARD_POT_ORDER = ["Admin Bank", "BPU / BPJS", "Seragam", "Claim", "Kasbon Koperasi"] as const;
-const PRESET_JENIS = ["Admin Bank", "BPU / BPJS", "Seragam", "Claim"] as const;
 type PayrollSubTab = "rekap" | "potongan" | "periode" | "komponen" | "struktur";
 
 export function PayrollView({ initialTab }: { initialTab?: string }) {
@@ -50,6 +55,9 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
     applySelectedDeductions,
     copyRoutineDeductionsFromPrevMonth,
     cleanupDuplicateBpjsDeductions,
+    deleteDeduction,
+    saveDeductionPreset,
+    deleteDeductionPreset,
     setSlipEmpId,
     showToast,
   } = useApp();
@@ -73,16 +81,29 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   const [subTab, setSubTab] = useState<PayrollSubTab>(() => parseInitialTab(initialTab));
   const [locFilter, setLocFilter] = useState("");
 
-  // Filter tab Potongan Gaji: bulanan, lokasi, dan perorangan
+  // Filter tab Potongan Gaji: bulanan, lokasi, perorangan, dan jenis (dari klik kartu ringkasan)
   const [potMonth, setPotMonth] = useState<string>(currentPeriodObj?.periodeBulan || CURRENT_PERIOD);
   const [potLocFilter, setPotLocFilter] = useState<string>("");
   const [potEmpFilter, setPotEmpFilter] = useState<string>("");
+  const [potJenisFilter, setPotJenisFilter] = useState<string>("");
+
+  // Preset jenis potongan kustom (persisted di settings.deductionPresets)
+  const deductionPresets = useMemo(
+    () => resolveDeductionPresets(data.settings.deductionPresets),
+    [data.settings.deductionPresets]
+  );
+  const [addPresetOpen, setAddPresetOpen] = useState(false);
+  const [newPresetName, setNewPresetName] = useState("");
+  const [newPresetNominal, setNewPresetNominal] = useState("");
+  const [presetErr, setPresetErr] = useState<string | null>(null);
+  const [deleteTargetDed, setDeleteTargetDed] = useState<DeductionRecord | null>(null);
+  const potFormRef = useRef<HTMLFormElement | null>(null);
 
   // State form terpadu (1 kotak untuk 1 orang maupun banyak dengan sistem ceklis)
   const [pickSearch, setPickSearch] = useState("");
   const [pickLoc, setPickLoc] = useState("");
   const [selectedEmpIds, setSelectedEmpIds] = useState<string[]>([]);
-  const [formJenis, setFormJenis] = useState<string>("Admin Bank");
+  const [formJenis, setFormJenis] = useState<string>(() => deductionPresets[0]?.nama || "");
   const [formValueMode, setFormValueMode] = useState<"nominal" | "percent">("nominal");
   const [formNominal, setFormNominal] = useState<string>("");
   const [formKeterangan, setFormKeterangan] = useState<string>("");
@@ -162,17 +183,21 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
     return data.deductions.filter((d) => d.periode === potMonth && allowedEmpIds.has(d.karyawanId));
   }, [data.deductions, potMonth, potEmpFilter, potEmployeesPool]);
 
-  // Ringkasan kategori berurutan dari Admin Bank sampai Kasbon Koperasi (+ kategori kustom jika ada)
+  // Ringkasan kategori mengikuti preset custom aktif + entri potongan aktual + Kasbon Koperasi di akhir
   const orderedSummary = useMemo(() => {
     const map = new Map<string, { jenis: string; total: number; count: number; isSystem: boolean; sampleKet: string }>();
-    STANDARD_POT_ORDER.forEach((j) => {
-      map.set(j.toLowerCase(), {
-        jenis: j,
-        total: 0,
-        count: 0,
-        isSystem: j === "Kasbon Koperasi",
-        sampleKet: "",
-      });
+    deductionPresets.forEach((p) => {
+      const k = p.nama.trim().toLowerCase();
+      if (!k || k === "kasbon koperasi") return;
+      if (!map.has(k)) {
+        map.set(k, {
+          jenis: p.nama,
+          total: 0,
+          count: 0,
+          isSystem: false,
+          sampleKet: "",
+        });
+      }
     });
 
     filteredPots.forEach((p) => {
@@ -193,14 +218,29 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
       }
     });
 
-    const stdSet = new Set(STANDARD_POT_ORDER.map((x) => x.toLowerCase()));
-    const preKasbon = STANDARD_POT_ORDER.slice(0, -1).map((j) => map.get(j.toLowerCase())!);
-    const customItems = Array.from(map.entries())
-      .filter(([k]) => !stdSet.has(k))
+    if (!map.has("kasbon koperasi")) {
+      map.set("kasbon koperasi", {
+        jenis: "Kasbon Koperasi",
+        total: 0,
+        count: 0,
+        isSystem: true,
+        sampleKet: "",
+      });
+    }
+
+    const presetKeys = deductionPresets
+      .map((p) => p.nama.trim().toLowerCase())
+      .filter((k) => k && k !== "kasbon koperasi");
+    const presetKeySet = new Set(presetKeys);
+    const presetItems = presetKeys
+      .filter((k, idx) => presetKeys.indexOf(k) === idx && map.has(k))
+      .map((k) => map.get(k)!);
+    const extraItems = Array.from(map.entries())
+      .filter(([k]) => !presetKeySet.has(k) && k !== "kasbon koperasi")
       .map(([, v]) => v);
     const kasbonItem = map.get("kasbon koperasi")!;
-    return [...preKasbon, ...customItems, kasbonItem];
-  }, [filteredPots]);
+    return [...presetItems, ...extraItems, kasbonItem];
+  }, [filteredPots, deductionPresets]);
 
   const totalFilteredPot = useMemo(
     () => filteredPots.reduce((s, d) => s + d.nominal, 0),
@@ -240,6 +280,46 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   }, [activeEmployees, data]);
 
   const isFormBpjs = isBpjsDeductionName(formJenis);
+
+  // Deteksi peringatan duplikat umum (non-BPJS) terhadap komponen potongan aktif di Struktur Gaji
+  const duplicateStructureWarnings = useMemo(() => {
+    if (isFormBpjs) return [];
+    const clean = formJenis.trim();
+    if (clean.length < 3 || selectedEmpIds.length === 0) return [];
+    const hits: { empName: string; structureName: string; labels: string[] }[] = [];
+    selectedEmpIds.forEach((id) => {
+      const emp = activeEmployees.find((e) => e.id === id);
+      if (!emp) return;
+      const match = getMatchingStructureDeductionLabels(data, emp, clean);
+      if (match.labels.length > 0) {
+        hits.push({ empName: emp.nama, structureName: match.structureName, labels: match.labels });
+      }
+    });
+    return hits;
+  }, [isFormBpjs, formJenis, selectedEmpIds, activeEmployees, data]);
+
+  // Daftar rincian potongan aktif bulan terpilih (terfilter lokasi, perorangan, dan kartu jenis)
+  const activeDedRows = useMemo(() => {
+    const qJenis = potJenisFilter.trim().toLowerCase();
+    const list = qJenis
+      ? filteredPots.filter((d) => d.jenis.toLowerCase() === qJenis)
+      : filteredPots;
+    const empMap = new Map(activeEmployees.map((e) => [e.id, e]));
+    return [...list]
+      .sort((a, b) => {
+        if (a.isSystemKasbon !== b.isSystemKasbon) return a.isSystemKasbon ? 1 : -1;
+        const nA = empMap.get(a.karyawanId)?.nama || "";
+        const nB = empMap.get(b.karyawanId)?.nama || "";
+        return nA.localeCompare(nB, "id") || a.jenis.localeCompare(b.jenis, "id");
+      })
+      .map((ded) => {
+        const emp = empMap.get(ded.karyawanId);
+        const locName = emp ? data.locations.find((l) => l.id === emp.lokasiId)?.nama || "-" : "-";
+        return { ded, emp, locName };
+      });
+  }, [filteredPots, potJenisFilter, activeEmployees, data.locations]);
+
+  const dedPg = usePaged(activeDedRows);
 
   // Deteksi bila ada potongan BPJS manual lama yang menabrak BPJS otomatis Struktur Gaji pada bulan terpilih
   const duplicateBpjsCount = useMemo(() => {
@@ -310,6 +390,37 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
     if (!res.ok && res.error) {
       showToast(res.error);
     }
+  };
+
+  const handleAddCustomPreset = () => {
+    setPresetErr(null);
+    const parsedNom = newPresetNominal.trim() ? Number(newPresetNominal) : undefined;
+    const res = saveDeductionPreset({
+      nama: newPresetName,
+      defaultNominal: parsedNom && Number.isFinite(parsedNom) ? parsedNom : undefined,
+    });
+    if (!res.ok) {
+      setPresetErr(res.error || "Gagal menyimpan jenis potongan.");
+      return;
+    }
+    setFormJenis(newPresetName.trim());
+    if (parsedNom && parsedNom > 0 && formValueMode === "nominal") {
+      setFormNominal(String(Math.round(parsedNom)));
+    }
+    setNewPresetName("");
+    setNewPresetNominal("");
+    setAddPresetOpen(false);
+  };
+
+  const handleEditDeductionRow = (ded: DeductionRecord) => {
+    if (ded.isSystemKasbon || locked) return;
+    setFormErr(null);
+    setSelectedEmpIds([ded.karyawanId]);
+    setFormJenis(ded.jenis);
+    setFormValueMode("nominal");
+    setFormNominal(String(ded.nominal));
+    setFormKeterangan(ded.keterangan || "");
+    potFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   const pg = usePaged(rows);
@@ -767,40 +878,60 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
             </div>
           </div>
 
-          {/* KARTU HASIL POTONGAN: BERURUTAN DARI ADMIN BANK SAMPAI KASBON KOPERASI */}
+          {/* KARTU HASIL POTONGAN: KLIK UNTUK MEMFILTER DAFTAR RINCIAN DI BAWAH */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {orderedSummary.map((info) => (
-              <div key={info.jenis} className="bg-white border border-slate-200 rounded-lg p-4">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs text-slate-600 font-semibold truncate">{info.jenis}</span>
-                  {info.isSystem && (
-                    <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[11px] font-semibold shrink-0">
-                      Auto
-                    </span>
-                  )}
-                </div>
-                <div
-                  className={`text-base sm:text-lg font-bold tabular mt-1 ${
-                    info.total > 0 ? "text-slate-900" : "text-slate-400"
+            {orderedSummary.map((info) => {
+              const isActiveCard =
+                potJenisFilter.trim().toLowerCase() === info.jenis.trim().toLowerCase();
+              return (
+                <button
+                  key={info.jenis}
+                  type="button"
+                  onClick={() =>
+                    setPotJenisFilter((prev) =>
+                      prev.trim().toLowerCase() === info.jenis.trim().toLowerCase()
+                        ? ""
+                        : info.jenis
+                    )
+                  }
+                  className={`text-left bg-white rounded-lg p-4 transition cursor-pointer border ${
+                    isActiveCard
+                      ? "border-brand ring-1 ring-brand bg-brand/5"
+                      : "border-slate-200 hover:border-slate-300"
                   }`}
                 >
-                  {fmtRp(info.total)}
-                </div>
-                <div className="text-xs text-slate-500 tabular mt-0.5 truncate">
-                  {selectedFilterEmp
-                    ? info.total > 0
-                      ? info.sampleKet || "Tercatat"
-                      : "Tidak ada potongan"
-                    : `${info.count} karyawan`}
-                </div>
-              </div>
-            ))}
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs text-slate-600 font-semibold truncate">{info.jenis}</span>
+                    {info.isSystem && (
+                      <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[11px] font-semibold shrink-0">
+                        Auto
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    className={`text-base sm:text-lg font-bold tabular mt-1 ${
+                      info.total > 0 ? "text-slate-900" : "text-slate-400"
+                    }`}
+                  >
+                    {fmtRp(info.total)}
+                  </div>
+                  <div className="text-xs text-slate-500 tabular mt-0.5 truncate">
+                    {selectedFilterEmp
+                      ? info.total > 0
+                        ? info.sampleKet || "Tercatat"
+                        : "Tidak ada potongan"
+                      : `${info.count} karyawan`}
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           {/* SATU KOTAK TERPADU: INPUT POTONGAN MASSAL & KOREKSI 1 KARYAWAN (SISTEM CEKLIS) */}
           <form
+            ref={potFormRef}
             onSubmit={handleSaveUnifiedDeduction}
-            className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4 text-sm"
+            className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4 text-sm scroll-mt-20"
           >
             <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
@@ -808,11 +939,18 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                   Input &amp; Koreksi Potongan Gaji
                 </h3>
                 <p className="text-[13px] text-slate-500 mt-0.5">
-                  Ceklis 1 karyawan untuk koreksi perorangan, atau ceklis banyak karyawan sekaligus untuk potongan massal. Isi nominal <strong>0</strong> untuk menghapus.
+                  Ceklis 1 karyawan untuk koreksi perorangan, atau ceklis banyak karyawan sekaligus untuk potongan massal. Gunakan preset custom atau ketik jenis bebas (mis. APD, Materai, Name Tag).
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-md bg-slate-100 text-brand text-xs font-semibold tabular shrink-0">
                 Periode: {fmtMonthId(potMonth)}
+              </span>
+            </div>
+
+            <div className="px-3 py-2.5 rounded-md bg-sky-50 border border-sky-200 text-xs text-sky-900 flex items-start gap-2">
+              <Info className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+              <span>
+                <strong>Khusus bulan terpilih ({fmtMonthId(potMonth)})</strong> — tidak otomatis terbawa ke bulan depan, dan bersifat <strong>rahasia / tidak tampil di UCC maupun Portal Mitra</strong>. Untuk potongan rutin bulanan tetap, gunakan menu <em>Struktur Gaji</em>.
               </span>
             </div>
 
@@ -967,33 +1105,163 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               {/* KANAN: DETAIL POTONGAN (JENIS, MODE RP/%, NOMINAL, KETERANGAN, SIMPAN) */}
               <div className="lg:col-span-6 space-y-3.5">
                 <div className="space-y-1.5">
-                  <label className="block text-[13px] font-medium text-slate-700">Jenis Potongan*</label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {PRESET_JENIS.map((j) => (
-                      <button
-                        key={j}
-                        type="button"
-                        disabled={locked}
-                        onClick={() => setFormJenis(j)}
-                        className={`px-2.5 py-1.5 rounded-md border text-xs font-medium cursor-pointer transition ${
-                          formJenis.toLowerCase() === j.toLowerCase()
-                            ? "border-brand bg-brand text-white"
-                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                        }`}
-                      >
-                        {j}
-                      </button>
-                    ))}
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-[13px] font-medium text-slate-700">Jenis Potongan*</label>
+                    <button
+                      type="button"
+                      disabled={locked}
+                      onClick={() => {
+                        setPresetErr(null);
+                        setAddPresetOpen((v) => !v);
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline disabled:opacity-50 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Jenis Custom
+                    </button>
                   </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {deductionPresets.map((p) => {
+                      const active = formJenis.trim().toLowerCase() === p.nama.trim().toLowerCase();
+                      return (
+                        <div
+                          key={p.id}
+                          className={`inline-flex items-center rounded-md border text-xs font-medium transition ${
+                            active
+                              ? "border-brand bg-brand text-white"
+                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            disabled={locked}
+                            onClick={() => {
+                              setFormJenis(p.nama);
+                              if (p.defaultNominal && p.defaultNominal > 0 && formValueMode === "nominal") {
+                                setFormNominal(String(p.defaultNominal));
+                              }
+                            }}
+                            className="px-2.5 py-1.5 cursor-pointer disabled:cursor-not-allowed inline-flex items-center gap-1"
+                          >
+                            <span>{p.nama}</span>
+                            {p.defaultNominal && p.defaultNominal > 0 && (
+                              <span
+                                className={`text-[10px] tabular ${
+                                  active ? "text-white/80" : "text-slate-400"
+                                }`}
+                              >
+                                ({fmtRp(p.defaultNominal)})
+                              </span>
+                            )}
+                          </button>
+                          {!locked && (
+                            <button
+                              type="button"
+                              aria-label={`Hapus preset ${p.nama}`}
+                              title={`Hapus "${p.nama}" dari daftar cepat`}
+                              onClick={() => deleteDeductionPreset(p.id)}
+                              className={`pr-2 pl-0.5 py-1.5 cursor-pointer transition ${
+                                active
+                                  ? "text-white/75 hover:text-white"
+                                  : "text-slate-400 hover:text-red-600"
+                              }`}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {deductionPresets.length === 0 && (
+                      <span className="text-xs text-slate-400 italic py-1">
+                        Belum ada preset cepat — klik &ldquo;+ Jenis Custom&rdquo; atau ketik langsung di bawah.
+                      </span>
+                    )}
+                  </div>
+
+                  {addPresetOpen && !locked && (
+                    <div className="p-3 rounded-md bg-slate-50 border border-slate-200 space-y-2.5">
+                      <div className="text-xs font-semibold text-slate-700">
+                        Tambah Jenis Potongan Custom ke Daftar Cepat
+                      </div>
+                      {presetErr && (
+                        <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2.5 py-1.5">
+                          {presetErr}
+                        </div>
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={newPresetName}
+                          onChange={(e) => setNewPresetName(e.target.value)}
+                          placeholder="Nama jenis (mis. APD, Materai, Name Tag)"
+                          className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs"
+                        />
+                        <NumericInput
+                          value={newPresetNominal}
+                          onValueChange={setNewPresetNominal}
+                          maxLength={8}
+                          formatThousands
+                          prefix="Rp"
+                          placeholder="Default opsional"
+                          className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs"
+                        />
+                      </div>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddPresetOpen(false);
+                            setPresetErr(null);
+                          }}
+                          className="px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleAddCustomPreset}
+                          className="px-3 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                        >
+                          Simpan Jenis
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <input
                     type="text"
                     required
                     disabled={locked}
                     value={formJenis}
                     onChange={(e) => setFormJenis(e.target.value)}
-                    placeholder="Atau ketik jenis potongan lain (mis. Denda / Seragam)"
+                    placeholder="Atau ketik jenis potongan lain (mis. APD / Materai / Name Tag)"
                     className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
                   />
+
+                  {duplicateStructureWarnings.length > 0 && (
+                    <div className="p-2.5 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <div className="font-semibold">
+                          Peringatan potensi dobel dengan Struktur Gaji:
+                        </div>
+                        <div className="mt-0.5 text-[11px] leading-relaxed">
+                          {duplicateStructureWarnings.slice(0, 3).map((w) => (
+                            <span key={w.empName} className="block">
+                              • <strong>{w.empName}</strong> sudah memiliki komponen{" "}
+                              <em>{w.labels.join(", ")}</em> di {w.structureName}.
+                            </span>
+                          ))}
+                          {duplicateStructureWarnings.length > 3 && (
+                            <span className="block">
+                              • ...dan {duplicateStructureWarnings.length - 3} karyawan lainnya.
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   <p className="text-xs text-slate-500">
                     Kategori <strong>Kasbon Koperasi</strong> dikunci dan terisi otomatis dari pencairan pinjaman.
                   </p>
@@ -1110,6 +1378,228 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               </div>
             </div>
           </form>
+
+          {/* DAFTAR RINCIAN POTONGAN AKTIF BULAN TERPILIH (EDIT & HAPUS LANGSUNG) */}
+          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden text-sm">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="font-semibold text-base tracking-tight text-slate-900">
+                  Daftar Rincian Potongan Aktif — {fmtMonthId(potMonth)}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Menampilkan {activeDedRows.length} entri potongan
+                  {potJenisFilter ? ` untuk jenis "${potJenisFilter}"` : ""}. Klik kartu ringkasan di atas untuk memfilter jenis.
+                </p>
+              </div>
+              {potJenisFilter && (
+                <button
+                  type="button"
+                  onClick={() => setPotJenisFilter("")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-brand/30 bg-brand/5 text-brand text-xs font-semibold hover:bg-brand/10 cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" /> Reset Filter: {potJenisFilter}
+                </button>
+              )}
+            </div>
+
+            {activeDedRows.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-500">
+                Belum ada potongan tercatat pada periode {fmtMonthId(potMonth)}
+                {potJenisFilter ? ` untuk jenis "${potJenisFilter}"` : ""}.
+              </div>
+            ) : (
+              <>
+                {/* Mobile cards (< md) */}
+                <div className="md:hidden divide-y divide-slate-100">
+                  {dedPg.rows.map(({ ded, emp, locName }) => (
+                    <div key={ded.id} className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 truncate">
+                            {emp?.nama || ded.karyawanId}
+                          </div>
+                          <div className="text-xs text-slate-500 truncate">
+                            {emp?.nik || "-"} · {locName}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-bold text-slate-900 tabular">{fmtRp(ded.nominal)}</div>
+                          <div className="text-[11px] font-medium text-brand mt-0.5">
+                            {ded.jenis}
+                          </div>
+                        </div>
+                      </div>
+                      {ded.keterangan && (
+                        <div className="text-xs text-slate-600 bg-slate-50 rounded px-2.5 py-1.5 border border-slate-100">
+                          {ded.keterangan}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between pt-1">
+                        {ded.isSystemKasbon ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-semibold">
+                            <Lock className="w-3 h-3" /> Auto Sistem
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Potongan bulan ini</span>
+                        )}
+                        {!ded.isSystemKasbon && !locked && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleEditDeductionRow(ded)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50 cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTargetDed(ded)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 bg-red-50 text-red-700 text-xs font-medium hover:bg-red-100 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> Hapus
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop table (>= md) */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                      <tr>
+                        <th className="px-4 py-3 whitespace-nowrap">Karyawan</th>
+                        <th className="px-4 py-3 whitespace-nowrap">Lokasi</th>
+                        <th className="px-4 py-3 whitespace-nowrap">Jenis Potongan</th>
+                        <th className="px-4 py-3 whitespace-nowrap text-right">Nominal</th>
+                        <th className="px-4 py-3">Keterangan</th>
+                        <th className="px-4 py-3 whitespace-nowrap text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {dedPg.rows.map(({ ded, emp, locName }) => (
+                        <tr key={ded.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-3">
+                            <div className="font-medium text-slate-900">{emp?.nama || ded.karyawanId}</div>
+                            <div className="text-xs text-slate-500 tabular">{emp?.nik || "-"}</div>
+                          </td>
+                          <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{locName}</td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
+                              {ded.jenis}
+                              {ded.isSystemKasbon && (
+                                <span className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-semibold">
+                                  Auto
+                                </span>
+                              )}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold text-slate-900 tabular whitespace-nowrap">
+                            {fmtRp(ded.nominal)}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-600 max-w-xs truncate">
+                            {ded.keterangan || "-"}
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            {ded.isSystemKasbon ? (
+                              <span className="inline-flex items-center gap-1 text-xs text-slate-400">
+                                <Lock className="w-3.5 h-3.5" /> Sistem
+                              </span>
+                            ) : locked ? (
+                              <span className="text-xs text-slate-400">Terkunci</span>
+                            ) : (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditDeductionRow(ded)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50 cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" /> Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Hapus potongan ${ded.jenis}`}
+                                  onClick={() => setDeleteTargetDed(ded)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 bg-red-50 text-red-700 text-xs font-medium hover:bg-red-100 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" /> Hapus
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="px-4 sm:px-5 py-3 border-t border-slate-100 bg-slate-50/50">
+                  <Pager p={dedPg.pager} compact />
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI HAPUS POTONGAN */}
+      {deleteTargetDed && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none"
+          onClick={(e) => e.target === e.currentTarget && setDeleteTargetDed(null)}
+        >
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md overflow-hidden text-sm shadow-xl">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Trash2 className="w-4 h-4 text-red-600 shrink-0" />
+                <h3 className="font-semibold text-base text-slate-900 truncate">
+                  Hapus Potongan Gaji
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTargetDed(null)}
+                aria-label="Tutup"
+                className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 sm:p-5 space-y-3 text-[13px] text-slate-600 leading-relaxed">
+              <p>
+                Yakin ingin menghapus potongan{" "}
+                <strong className="text-slate-900">{deleteTargetDed.jenis}</strong> sebesar{" "}
+                <strong className="text-slate-900 tabular">{fmtRp(deleteTargetDed.nominal)}</strong>{" "}
+                untuk{" "}
+                <strong className="text-slate-900">
+                  {activeEmployees.find((e) => e.id === deleteTargetDed.karyawanId)?.nama ||
+                    deleteTargetDed.karyawanId}
+                </strong>{" "}
+                pada periode <strong className="text-slate-900">{fmtMonthId(deleteTargetDed.periode)}</strong>?
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTargetDed(null)}
+                  className="px-4 py-2 rounded-md border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteDeduction(deleteTargetDed.id);
+                    setDeleteTargetDed(null);
+                  }}
+                  className="px-4 py-2 rounded-md bg-red-600 text-white text-xs font-semibold hover:bg-red-700 cursor-pointer"
+                >
+                  Ya, Hapus
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

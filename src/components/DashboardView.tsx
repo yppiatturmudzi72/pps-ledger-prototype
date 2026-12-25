@@ -31,6 +31,7 @@ import { downloadFullExcelReport } from "@/lib/fullReportExcel";
 import { calculateLocationUcc } from "@/lib/ucc";
 import { resolveEmployeeShiftForDate } from "@/lib/workRules";
 import { StatusBadge } from "./ui";
+import { AttendanceReminderCard } from "./AttendanceReminderCard";
 
 export function DashboardView() {
   const {
@@ -645,6 +646,14 @@ export function DashboardView() {
             </button>
           )}
         </div>
+
+        {/* Pengingat Karyawan Belum Absen Melewati Batas Waktu */}
+        <AttendanceReminderCard
+          employees={emps}
+          locations={scopedLocs}
+          showLocationFilter={false}
+          canConfigure={false}
+        />
 
         {/* Progress dengan Mitra (hanya tampil jika lokasi tugas Korlap adalah site Mitra) */}
         {hasMitra && mitraProgressRows[0] && (() => {
@@ -1281,6 +1290,14 @@ export function DashboardView() {
           </div>
         </button>
       </div>
+
+      {/* Pengingat Karyawan Belum Absen Melewati Batas Waktu */}
+      <AttendanceReminderCard
+        employees={emps}
+        locations={scopedLocs}
+        showLocationFilter={!activeLocId}
+        canConfigure={session.role === "super_admin"}
+      />
 
       {/* Row 2: Daily Trend Chart + Payroll Composition */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

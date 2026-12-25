@@ -3,7 +3,7 @@
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
 import React, { useState } from "react";
-import { Plus, Search, Upload, X, Download, Layers, Check, FileText, UserCheck, UserX } from "lucide-react";
+import { Plus, Search, Upload, X, Download, Layers, Check, FileText, UserCheck, UserX, CreditCard } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { TODAY_DATE, fmtDateId, fmtRp } from "@/lib/seed";
 import { downloadExcel, readExcelFile } from "@/lib/excel";
@@ -15,7 +15,7 @@ import {
   resolveWorkRuleForLocation,
 } from "@/lib/workRules";
 import type { Employee } from "@/lib/types";
-import { CvPdfPreviewModal, StatusBadge } from "./ui";
+import { CvPdfPreviewModal, KtpPreviewModal, StatusBadge } from "./ui";
 import { NumericInput } from "./NumericInput";
 import { AdminEmployeeDetailView } from "./AdminEmployeeDetailView";
 
@@ -43,6 +43,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const [rejectTarget, setRejectTarget] = useState<Employee | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [previewCvEmp, setPreviewCvEmp] = useState<Employee | null>(null);
+  const [previewKtpEmp, setPreviewKtpEmp] = useState<Employee | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [importFileName, setImportFileName] = useState("");
@@ -283,19 +284,34 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
-                      {e.cvDataUrl ? (
-                        <button
-                          type="button"
-                          onClick={() => setPreviewCvEmp(e)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-slate-50 text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
-                        >
-                          <FileText className="w-3.5 h-3.5 text-brand" />
-                          <span className="truncate max-w-[140px]">CV PDF</span>
-                          <span className="text-[10px] text-slate-500 tabular">({formatFileSize(e.cvSize)})</span>
-                        </button>
-                      ) : (
-                        <span className="text-xs text-slate-400">Tidak ada lampiran CV</span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {e.cvDataUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewCvEmp(e)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-slate-50 text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-brand" />
+                            <span>CV PDF</span>
+                            <span className="text-[10px] text-slate-500 tabular">({formatFileSize(e.cvSize)})</span>
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">Tidak ada CV</span>
+                        )}
+                        {e.ktpDataUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewKtpEmp(e)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-slate-50 text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
+                          >
+                            <CreditCard className="w-3.5 h-3.5 text-brand" />
+                            <span>KTP</span>
+                            <span className="text-[10px] text-slate-500 tabular">({formatFileSize(e.ktpSize)})</span>
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">&bull; Tanpa KTP</span>
+                        )}
+                      </div>
 
                       <div className="flex items-center gap-2 ml-auto">
                         <button
@@ -345,6 +361,15 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5 text-brand" /> CV
+                        </button>
+                      )}
+                      {e.ktpDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewKtpEmp(e)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          <CreditCard className="w-3.5 h-3.5 text-brand" /> KTP
                         </button>
                       )}
                       <button
@@ -723,6 +748,16 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
           fileName={previewCvEmp.cvFileName}
           dataUrl={previewCvEmp.cvDataUrl}
           onClose={() => setPreviewCvEmp(null)}
+        />
+      )}
+
+      {previewKtpEmp?.ktpDataUrl && (
+        <KtpPreviewModal
+          title={`Dokumen KTP — ${previewKtpEmp.nama}`}
+          fileName={previewKtpEmp.ktpFileName}
+          dataUrl={previewKtpEmp.ktpDataUrl}
+          mimeType={previewKtpEmp.ktpMimeType}
+          onClose={() => setPreviewKtpEmp(null)}
         />
       )}
 

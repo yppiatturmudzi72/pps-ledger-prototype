@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Printer, X, MessageSquare, MapPin, Clock, Camera, Download, FileText } from "lucide-react";
+import { Printer, X, MessageSquare, MapPin, Clock, Camera, Download, FileText, CreditCard } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, DEFAULT_COMPANY_LOGO, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary, resolveCompanyLogo, terbilang } from "@/lib/seed";
 import { resolveEmployeeWorkRule } from "@/lib/workRules";
@@ -113,6 +113,94 @@ export function CvPdfPreviewModal({
               </a>
             </div>
           </object>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function KtpPreviewModal({
+  title,
+  fileName,
+  dataUrl,
+  mimeType,
+  onClose,
+}: {
+  title: string;
+  fileName?: string;
+  dataUrl: string;
+  mimeType?: string;
+  onClose: () => void;
+}) {
+  const isImage =
+    Boolean(mimeType?.startsWith("image/")) || dataUrl.startsWith("data:image/");
+  const safeName = fileName || (isImage ? "KTP_Karyawan.jpg" : "KTP_Karyawan.pdf");
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/65 flex items-center justify-center p-2.5 sm:p-4 overflow-hidden overscroll-none no-print"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-4xl h-[86dvh] flex flex-col overflow-hidden shadow-xl">
+        <div className="px-4 sm:px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <CreditCard className="w-4 h-4 text-brand shrink-0" />
+            <div className="min-w-0">
+              <div className="font-semibold text-sm sm:text-[15px] text-slate-900 truncate">
+                {title}
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">{safeName}</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href={dataUrl}
+              download={safeName}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs sm:text-[13px] font-medium hover:bg-brand-hover whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" /> Unduh KTP
+            </a>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup"
+              className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 bg-slate-100 min-h-0 overflow-auto flex items-center justify-center p-2 sm:p-4">
+          {isImage ? (
+            <img
+              src={dataUrl}
+              alt={`Pratinjau KTP ${safeName}`}
+              className="max-w-full max-h-full object-contain rounded-lg border border-slate-200 bg-white shadow-sm"
+            />
+          ) : (
+            <object data={dataUrl} type="application/pdf" className="w-full h-full">
+              <iframe
+                src={dataUrl}
+                title={`Pratinjau ${safeName}`}
+                className="w-full h-full border-0 bg-white"
+              />
+              <div className="p-6 text-center text-sm text-slate-600 space-y-3 bg-white h-full flex flex-col items-center justify-center">
+                <FileText className="w-10 h-10 text-slate-400" />
+                <p className="max-w-sm">
+                  Browser perangkat ini tidak mendukung pratinjau PDF langsung di dalam halaman. Silakan unduh dokumen untuk membukanya.
+                </p>
+                <a
+                  href={dataUrl}
+                  download={safeName}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover"
+                >
+                  <Download className="w-4 h-4" /> Unduh {safeName}
+                </a>
+              </div>
+            </object>
+          )}
         </div>
       </div>
     </div>

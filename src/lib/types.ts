@@ -271,6 +271,10 @@ export interface Employee {
   cvFileName?: string;
   cvDataUrl?: string;
   cvSize?: number;
+  ktpFileName?: string;
+  ktpDataUrl?: string;
+  ktpSize?: number;
+  ktpMimeType?: string;
   registeredAt?: string;
 }
 
@@ -388,6 +392,12 @@ export interface DeductionRecord {
   keterangan: string;
 }
 
+export interface DeductionPreset {
+  id: string;
+  nama: string;
+  defaultNominal?: number;
+}
+
 export interface AppSettings {
   companyName: string;
   // Logo perusahaan kustom (Data URL hasil unggahan di Pengaturan; kosong = pakai logo bawaan)
@@ -418,6 +428,10 @@ export interface AppSettings {
   lastBackupFile?: string;
   accountPhotos?: Record<string, string>;
   accountPasswords?: Record<string, string>;
+  deductionPresets?: DeductionPreset[];
+  attendanceReminderMode?: "shift" | "custom";
+  attendanceReminderTime?: string;
+  attendanceReminderBufferMinutes?: number;
 }
 
 export interface AuditLog {
