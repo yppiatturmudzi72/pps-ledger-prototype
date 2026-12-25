@@ -23,6 +23,11 @@ import {
   resolveActivePayrollPeriod,
   resolveEmployeeSalaryStructure,
 } from "./payrollConfig";
+import {
+  buildUnifiedLedger,
+  computeFinancialStatements,
+  resolveFinanceAccounts,
+} from "./finance";
 
 const BRAND_ARGB = `FF${DEFAULT_HEADER_COLOR}`;
 const HEADER_BORDER = thinBorder("0A213D");
@@ -1339,6 +1344,112 @@ export async function buildFullReportWorkbookBuffer(
     fitToHeight: 1,
   };
   applyAutoWidths(shSummary, [18, 38, 22, 38], 56);
+
+  // =========================================================================
+  // 9. SHEET KEUANGAN LABA RUGI & MUTASI KEUANGAN
+  // =========================================================================
+  const finSt = computeFinancialStatements(data, periode);
+  const shFinPl = wb.addWorksheet(makeUniqueSheetName("Keuangan_Laba_Rugi", usedSheets));
+  const finPlHr = styleBanner(
+    shFinPl,
+    3,
+    `Keuangan & Laba Rugi — ${companyName}`,
+    `Periode ${periodLabel} • Terintegrasi otomatis dengan Invoice, Payroll, BPJS & Kasbon`
+  );
+  styleHeaderRow(shFinPl, finPlHr, [
+    { label: "Kelompok", align: "left", numFmt: FMT_TEXT },
+    { label: "Pos Laporan Keuangan", align: "left", numFmt: FMT_TEXT },
+    { label: "Nominal (Rp)", align: "right", numFmt: FMT_CURRENCY },
+  ]);
+  const finPlItems: [string, string, number, boolean][] = [
+    ["Pendapatan", "Invoice Mitra / Jasa (DPP)", finSt.revenueUccDpp, false],
+    ["Pendapatan", "Pendapatan Usaha / Non-UCC", finSt.revenueDirect, false],
+    ["Pendapatan", "Pendapatan Admin Koperasi", finSt.revenueLoanAdmin, false],
+    ["Pendapatan", "Pemulihan Biaya (Seragam / Admin Bank)", finSt.revenueRecovery, false],
+    ["Pendapatan", "Pendapatan Lain-lain", finSt.revenueOther, false],
+    ["Pendapatan", "TOTAL PENDAPATAN", finSt.totalRevenue, true],
+    ["HPP", "Beban Gaji Karyawan Mitra / Lapangan", finSt.cogsMitraSalary, false],
+    ["HPP", "Biaya Operasional Lapangan / APD", finSt.cogsSiteExpenses, false],
+    ["HPP", "TOTAL HPP", finSt.totalCogs, true],
+    ["Laba Kotor", "LABA KOTOR (GROSS PROFIT)", finSt.grossProfit, true],
+    ["OPEX", "Beban Gaji Staff Internal", finSt.opexInternalSalary, false],
+    ["OPEX", "Operasional Kantor & Sewa", finSt.opexOffice, false],
+    ["OPEX", "Biaya Admin & Transfer Bank", finSt.opexBankFee, false],
+    ["OPEX", "Beban Bunga Pinjaman / Leasing", finSt.opexInterest, false],
+    ["OPEX", "Penyusutan Aset Tetap (Non-Kas)", finSt.opexDepreciation, false],
+    ["OPEX", "TOTAL OPEX", finSt.totalOpex, true],
+    ["Laba Bersih", "LABA / RUGI BERSIH", finSt.netProfit, true],
+    ["Posisi Kas", "Saldo Kas & Bank Saat Ini", finSt.balanceCashTotal, false],
+    ["Piutang", "Piutang Invoice Mitra (AR)", finSt.balanceArOutstanding, false],
+    ["Kewajiban", "PPN Kurang Bayar Neto", finSt.ppnNetPayable, false],
+    ["Kewajiban", "Titipan BPJS Belum Disetor", finSt.bpjsOutstanding, false],
+  ];
+  finPlItems.forEach(([grp, label, val, isTotal], idx) => {
+    const r = shFinPl.getRow(finPlHr + 1 + idx);
+    r.getCell(1).value = grp;
+    r.getCell(2).value = label;
+    r.getCell(3).value = val;
+    r.getCell(3).numFmt = FMT_CURRENCY;
+    r.getCell(3).alignment = { vertical: "middle", horizontal: "right" };
+    if (isTotal) {
+      styleTotalRow(r, 3);
+    } else {
+      r.height = 20;
+      for (let c = 1; c <= 3; c++) {
+        r.getCell(c).font = { name: "Calibri", size: 10, color: { argb: "FF0F172A" } };
+        r.getCell(c).border = CELL_BORDER;
+      }
+    }
+  });
+  applyAutoWidths(shFinPl, [16, 40, 22]);
+
+  const shFinMut = wb.addWorksheet(makeUniqueSheetName("Mutasi_Keuangan", usedSheets));
+  const finAccounts = new Map(resolveFinanceAccounts(data).map((a) => [a.id, a.nama]));
+  const finLedger = buildUnifiedLedger(data).filter((r) => r.periode === periode);
+  const finMutHr = styleBanner(
+    shFinMut,
+    8,
+    `Mutasi Kas & Bank — ${periodLabel}`,
+    `${companyName} • Gabungan transaksi manual dan sinkronisasi otomatis`
+  );
+  styleHeaderRow(shFinMut, finMutHr, [
+    { label: "Tanggal", align: "center", numFmt: FMT_TEXT },
+    { label: "Kode", align: "left", numFmt: FMT_TEXT },
+    { label: "Rekening", align: "left", numFmt: FMT_TEXT },
+    { label: "Arah", align: "center", numFmt: FMT_TEXT },
+    { label: "Kategori", align: "left", numFmt: FMT_TEXT },
+    { label: "Uraian", align: "left", numFmt: FMT_TEXT },
+    { label: "Nominal (Rp)", align: "right", numFmt: FMT_CURRENCY },
+    { label: "Sumber / Status", align: "center", numFmt: FMT_TEXT },
+  ]);
+  finLedger.forEach((row, idx) => {
+    const r = shFinMut.getRow(finMutHr + 1 + idx);
+    r.height = 20;
+    const vals: (string | number)[] = [
+      toSafeText(row.tanggal),
+      toSafeText(row.kode),
+      finAccounts.get(row.accountId) || row.accountId,
+      row.direction === "in" ? "Masuk" : row.direction === "out" ? "Keluar" : "Transfer",
+      row.categoryLabel,
+      row.description,
+      row.direction === "out" ? -row.nominal : row.nominal,
+      `${row.sourceLabel} • ${row.status}`,
+    ];
+    vals.forEach((v, cIdx) => {
+      const cell = r.getCell(cIdx + 1);
+      cell.value = v;
+      cell.border = CELL_BORDER;
+      cell.font = { name: "Calibri", size: 9.5, color: { argb: "FF0F172A" } };
+      if (cIdx === 6) {
+        cell.numFmt = FMT_CURRENCY;
+        cell.alignment = { vertical: "middle", horizontal: "right" };
+      } else if (cIdx === 0 || cIdx === 3 || cIdx === 7) {
+        cell.alignment = { vertical: "middle", horizontal: "center" };
+      }
+      if (idx % 2 === 1) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
+    });
+  });
+  applyAutoWidths(shFinMut, [12, 16, 22, 10, 26, 34, 18, 22]);
 
   const rawBuf = await wb.xlsx.writeBuffer();
   const buffer = rawBuf instanceof Uint8Array ? new Uint8Array(rawBuf) : new Uint8Array(rawBuf);

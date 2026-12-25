@@ -1,6 +1,38 @@
-export type Role = "super_admin" | "korlap" | "finance" | "mitra" | "employee";
+export type Role = "super_admin" | "hr_admin" | "korlap" | "finance" | "mitra" | "employee";
+export type StaffRoleTemplate = "super_admin" | "hr_admin" | "korlap" | "finance";
 export type BusinessMode = "direct" | "outsourcing" | "hybrid";
 export type LocationUnitType = "internal" | "mitra";
+export type AttendanceGpsMode = "locked" | "multi" | "mobile";
+export type SalaryBaseType = "daily" | "monthly_fixed";
+
+export type AppModulePermission =
+  | "overview"
+  | "employees"
+  | "absensi"
+  | "ucc"
+  | "koperasi"
+  | "payroll"
+  | "finance"
+  | "settings"
+  | "audit";
+
+export interface StaffAccount {
+  id: string;
+  username: string;
+  password: string;
+  nama: string;
+  jabatan: string;
+  noHp?: string;
+  role: StaffRoleTemplate;
+  customPermissions?: AppModulePermission[];
+  lokasiIds?: string[]; // Kosong / undefined = semua lokasi
+  attendanceGpsMode?: AttendanceGpsMode;
+  allowedAttendanceLokasiIds?: string[];
+  linkedEmployeeId?: string;
+  active: boolean;
+  photo?: string;
+  isSystemDefault?: boolean;
+}
 
 export interface SessionUser {
   id: string;
@@ -8,8 +40,11 @@ export interface SessionUser {
   name: string;
   role: Role;
   roleLabel: string;
+  jabatan?: string;
   scopeLabel: string;
   lokasiId?: string;
+  lokasiIds?: string[];
+  permissions?: AppModulePermission[];
   karyawanId?: string;
 }
 
@@ -259,8 +294,14 @@ export interface Employee {
   ibuKandung: string;
   tglJoin: string;
   lokasiId: string;
+  jabatan?: string;
+  isInternalStaff?: boolean;
+  staffAccountId?: string;
+  attendanceGpsMode?: AttendanceGpsMode;
+  allowedAttendanceLokasiIds?: string[];
   workRuleId?: string;
   salaryStructureId?: string;
+  staffSalaryPackage?: StaffSalaryPackage;
   defaultShiftId?: string;
   bank: string;
   noRek: string;
@@ -429,6 +470,7 @@ export interface AppSettings {
   accountPhotos?: Record<string, string>;
   accountPasswords?: Record<string, string>;
   deductionPresets?: DeductionPreset[];
+  staffDeductionPolicy?: StaffDeductionPolicy;
   attendanceReminderMode?: "shift" | "custom";
   attendanceReminderTime?: string;
   attendanceReminderBufferMinutes?: number;
@@ -465,6 +507,50 @@ export interface SalaryComponent {
   keterangan?: string;
 }
 
+export interface StaffCustomAllowance {
+  id: string;
+  nama: string;
+  nominal: number;
+}
+
+export interface StaffRoutineDeduction {
+  id: string;
+  nama: string;
+  nominal: number;
+  active: boolean;
+}
+
+/** Kebijakan potongan & aturan seragam untuk seluruh Staff Internal (cukup diatur di 1 tempat). */
+export interface StaffDeductionPolicy {
+  deductAlpaProrata: boolean;
+  monthlyWorkingDays: number;
+  bpjsJhtEnabled: boolean;
+  bpjsJhtPercent: number;
+  bpjsKesEnabled: boolean;
+  bpjsKesPercent: number;
+  bpjsJpEnabled: boolean;
+  bpjsJpPercent: number;
+  routineDeductions: StaffRoutineDeduction[];
+}
+
+export interface StaffSalaryPackage {
+  /** Gaji pokok bulanan wajib diisi secara eksplisit per staff (> 0), tanpa fallback template */
+  monthlyBaseSalary: number;
+  /** Tunjangan tetap khusus orang ini (kosong = Rp 0) */
+  allowances: StaffCustomAllowance[];
+  /** Aturan lembur per orang: false = All-in, true = dibayar per jam */
+  allowOvertime: boolean;
+  overtimeHourlyRate: number;
+  /** 1 saklar sederhana: ikut potongan BPJS sesuai Kebijakan Kantor (default true) */
+  enrollBpjs?: boolean;
+  /** Legacy fields (dipertahankan opsional untuk migrasi data lama; perhitungan aktif memakai StaffDeductionPolicy terpusat) */
+  deductAlpaProrata?: boolean;
+  monthlyWorkingDays?: number;
+  bpjsJhtPercent?: number;
+  bpjsJpPercent?: number;
+  bpjsKesPercent?: number;
+}
+
 export interface SalaryStructureComponentItem {
   componentId: string;
   value: number;
@@ -476,6 +562,11 @@ export interface SalaryStructure {
   kode: string;
   nama: string;
   lokasiId?: string;
+  salaryType?: SalaryBaseType; // "daily" (default) | "monthly_fixed" (staff bulanan tetap)
+  monthlyBaseSalary?: number;
+  monthlyWorkingDays?: number; // Pembagi prorata alpa (default 25)
+  deductAlpaProrata?: boolean; // Potong prorata saat Alpa (default true)
+  allowOvertime?: boolean; // true = dapat lembur/jam, false = All-in (tanpa lembur)
   workRuleId: string;
   dailyRate: number;
   overtimeHourlyRate: number;
@@ -545,12 +636,201 @@ export interface PayrollSummary {
   deductionLines: PayrollComponentLine[];
   structureId?: string;
   structureName?: string;
+  salaryType?: SalaryBaseType;
+  isIndividualStaffPackage?: boolean;
+  monthlyBaseSalary?: number;
+  alpaDays?: number;
+  potonganAlpa?: number;
+  isAllInOvertime?: boolean;
   periodId?: string;
   periodLabel?: string;
   periodRange?: string;
   totalKasbonAktif: number;
   maxCap: number;
   sisaLimit: number;
+}
+
+export type FinanceAccountType = "cash" | "bank" | "ewallet";
+
+export interface FinanceAccount {
+  id: string;
+  kode: string;
+  nama: string;
+  type: FinanceAccountType;
+  bankName?: string;
+  accountNumber?: string;
+  accountHolder?: string;
+  openingBalance: number;
+  openingDate: string; // YYYY-MM-DD
+  active: boolean;
+  notes?: string;
+}
+
+export type FinanceCategoryGroup =
+  | "income"
+  | "cogs"
+  | "opex"
+  | "tax"
+  | "asset"
+  | "liability"
+  | "equity";
+
+export interface FinanceCategory {
+  id: string;
+  kode: string;
+  nama: string;
+  group: FinanceCategoryGroup;
+  isSystem?: boolean;
+  active: boolean;
+  description?: string;
+}
+
+export type FinanceTxKind = "in" | "out" | "transfer" | "equity_in" | "equity_out";
+export type FinanceTxStatus = "Draft" | "Menunggu Approval" | "Disetujui" | "Dibayar" | "Ditolak";
+export type FinanceTxSourceType =
+  | "manual"
+  | "reimbursement"
+  | "recurring"
+  | "transfer"
+  | "equity"
+  | "tax_settlement"
+  | "bpjs_settlement"
+  | "payroll_settlement"
+  | "asset_purchase"
+  | "liability_payment"
+  | "reconciliation"
+  | "invoice_payment"
+  | "loan_disbursement";
+
+export interface FinanceTransaction {
+  id: string;
+  kode: string;
+  tanggal: string; // YYYY-MM-DD
+  periode: string; // YYYY-MM
+  kind: FinanceTxKind;
+  status: FinanceTxStatus;
+  accountId: string;
+  toAccountId?: string; // Khusus transfer antar akun
+  categoryId: string;
+  lokasiId?: string; // Opsional untuk laba rugi per mitra / lokasi
+  nominal: number; // Nominal utama (gross/pokok)
+  ppnNominal?: number; // PPN Masukan (untuk out) atau Keluaran (untuk in non-UCC)
+  pphNominal?: number; // Potongan PPh bila ada
+  description: string;
+  counterparty?: string; // Vendor / Pelanggan / Nama Karyawan pengaju
+  attachmentName?: string;
+  attachmentDataUrl?: string;
+  sourceType: FinanceTxSourceType;
+  sourceId?: string;
+  createdBy: string;
+  createdAt: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  paidAt?: string;
+  rejectReason?: string;
+  isLocked?: boolean;
+}
+
+export interface InvoicePayment {
+  id: string;
+  uccRecordId: string;
+  lokasiId: string;
+  periode: string; // Periode invoice (YYYY-MM)
+  invoiceNumber: string;
+  tanggalBayar: string; // YYYY-MM-DD
+  periodeBayar: string; // YYYY-MM
+  accountId: string;
+  nominalKas: number; // Uang riil masuk ke rekening
+  pph23Nominal: number; // Potongan PPh 23 klien
+  bankFeeOrAdjustment: number; // Biaya bank / denda SLA / pembulatan
+  buktiPotongNo?: string;
+  buktiPotongDate?: string;
+  referenceNo?: string;
+  attachmentName?: string;
+  attachmentDataUrl?: string;
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export type FixedAssetCategory =
+  | "Kendaraan"
+  | "Elektronik & IT"
+  | "Furnitur"
+  | "Mesin & Peralatan"
+  | "Inventaris Seragam";
+
+export interface FixedAsset {
+  id: string;
+  kode: string;
+  nama: string;
+  category: FixedAssetCategory;
+  purchaseDate: string; // YYYY-MM-DD
+  purchaseCost: number;
+  residualValue: number;
+  usefulLifeMonths: number;
+  accountId?: string; // Kosong jika aset lama sebelum sistem dipakai
+  lokasiId?: string;
+  recordPurchaseCashOut?: boolean; // true = sudah otomatis dicatat di kas keluar
+  active: boolean;
+  notes?: string;
+}
+
+export interface LiabilityPayment {
+  id: string;
+  tanggal: string;
+  periode: string;
+  accountId: string;
+  principalNominal: number;
+  interestNominal: number;
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface FinanceLiability {
+  id: string;
+  kode: string;
+  nama: string;
+  creditor: string;
+  kind: "Hutang Usaha" | "Pinjaman Bank" | "Leasing Kendaraan" | "Lainnya";
+  startDate: string;
+  dueDate?: string;
+  principalTotal: number;
+  monthlyInstallment?: number;
+  lokasiId?: string;
+  payments: LiabilityPayment[];
+  notes?: string;
+  active: boolean;
+}
+
+export interface RecurringExpense {
+  id: string;
+  nama: string;
+  categoryId: string;
+  accountId: string;
+  lokasiId?: string;
+  nominal: number;
+  dueDay: number; // 1..28
+  counterparty?: string;
+  notes?: string;
+  active: boolean;
+}
+
+export interface FinancePeriodLock {
+  periode: string; // YYYY-MM
+  locked: boolean;
+  lockedBy: string;
+  lockedAt: string;
+  notes?: string;
+}
+
+export interface FinanceSettings {
+  autoApproveLimit: number; // Di bawah atau sama dengan nilai ini, Finance boleh langsung bayar
+  defaultInvoiceAccountId: string;
+  defaultPayrollAccountId: string;
+  defaultLoanAccountId: string;
+  defaultOperatingAccountId: string;
 }
 
 export interface AppDataState {
@@ -570,8 +850,18 @@ export interface AppDataState {
   leaveRequests: LeaveRequest[];
   loans: LoanRequest[];
   deductions: DeductionRecord[];
+  staffAccounts?: StaffAccount[];
   mitraAccounts?: MitraAccount[];
   uccRecords?: UccDocumentRecord[];
+  financeAccounts?: FinanceAccount[];
+  financeCategories?: FinanceCategory[];
+  financeTransactions?: FinanceTransaction[];
+  invoicePayments?: InvoicePayment[];
+  fixedAssets?: FixedAsset[];
+  financeLiabilities?: FinanceLiability[];
+  recurringExpenses?: RecurringExpense[];
+  financePeriodLocks?: FinancePeriodLock[];
+  financeSettings?: FinanceSettings;
   settings: AppSettings;
   auditLogs: AuditLog[];
 }

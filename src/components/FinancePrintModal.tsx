@@ -1,0 +1,163 @@
+"use client";
+
+import React from "react";
+import { Printer, X } from "lucide-react";
+import { FormalLetterhead } from "./FormalLetterhead";
+import { fmtDateId, fmtMonthId, fmtRp, TODAY_DATE } from "@/lib/seed";
+import type { AppSettings } from "@/lib/types";
+import type { FinancialStatements } from "@/lib/finance";
+
+export function FinancePrintModal({
+  open,
+  onClose,
+  settings,
+  statements,
+  preparedBy,
+}: {
+  open: boolean;
+  onClose: () => void;
+  settings: AppSettings;
+  statements: FinancialStatements;
+  preparedBy: string;
+}) {
+  if (!open) return null;
+  const s = statements;
+  const periodLabel = fmtMonthId(s.periode);
+
+  const lineRow = (label: string, value: number, opts?: { indent?: boolean; bold?: boolean; negative?: boolean; topBorder?: boolean }) => (
+    <tr className={opts?.topBorder ? "border-t border-slate-300" : ""}>
+      <td className={`py-1.5 ${opts?.indent ? "pl-5 text-slate-700" : "text-slate-900"} ${opts?.bold ? "font-bold" : ""}`}>
+        {label}
+      </td>
+      <td className={`py-1.5 text-right tabular whitespace-nowrap ${opts?.bold ? "font-bold text-slate-900" : opts?.negative ? "text-red-700" : "text-slate-800"}`}>
+        {opts?.negative && value > 0 ? `(${fmtRp(value)})` : fmtRp(value)}
+      </td>
+    </tr>
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-3xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 no-print shrink-0">
+          <div>
+            <h3 className="font-semibold text-sm text-slate-900">Cetak Laporan Keuangan — {periodLabel}</h3>
+            <p className="text-[11px] text-slate-500">Laba Rugi, Arus Kas &amp; Neraca Sederhana ber-kop surat resmi.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" /> Cetak / PDF
+            </button>
+            <button
+              type="button"
+              aria-label="Tutup"
+              onClick={onClose}
+              className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="p-5 sm:p-8 overflow-y-auto space-y-6 text-xs text-slate-800 print-sheet">
+          <FormalLetterhead settings={settings} />
+
+          <div className="text-center space-y-0.5">
+            <div className="text-base font-bold text-slate-900 uppercase tracking-wide">
+              Laporan Keuangan Ringkas
+            </div>
+            <div className="text-xs text-slate-600">Periode: {periodLabel}</div>
+          </div>
+
+          <section className="space-y-1.5">
+            <h4 className="font-bold text-[13px] text-brand border-b border-slate-300 pb-1">
+              1. Laporan Laba Rugi (Akrual)
+            </h4>
+            <table className="w-full">
+              <tbody>
+                {s.revenueUccDpp > 0 && lineRow("Pendapatan Jasa / Invoice Mitra (DPP)", s.revenueUccDpp, { indent: true })}
+                {s.revenueDirect > 0 && lineRow("Penjualan / Pendapatan Usaha", s.revenueDirect, { indent: true })}
+                {s.revenueLoanAdmin > 0 && lineRow("Pendapatan Admin Koperasi", s.revenueLoanAdmin, { indent: true })}
+                {s.revenueRecovery > 0 && lineRow("Pemulihan Biaya (Seragam / Admin Bank)", s.revenueRecovery, { indent: true })}
+                {s.revenueOther > 0 && lineRow("Pendapatan Lain-lain", s.revenueOther, { indent: true })}
+                {lineRow("Total Pendapatan", s.totalRevenue, { bold: true, topBorder: true })}
+                {lineRow("HPP — Gaji Karyawan Mitra / Lapangan", s.cogsMitraSalary, { indent: true, negative: true })}
+                {s.cogsSiteExpenses > 0 && lineRow("HPP — Biaya Operasional & APD Site", s.cogsSiteExpenses, { indent: true, negative: true })}
+                {lineRow("Laba Kotor", s.grossProfit, { bold: true, topBorder: true })}
+                {lineRow("OPEX — Gaji Staff Internal", s.opexInternalSalary, { indent: true, negative: true })}
+                {s.opexOffice > 0 && lineRow("OPEX — Biaya Operasional Kantor", s.opexOffice, { indent: true, negative: true })}
+                {s.opexBankFee > 0 && lineRow("OPEX — Biaya Admin & Transfer Bank", s.opexBankFee, { indent: true, negative: true })}
+                {s.opexInterest > 0 && lineRow("OPEX — Beban Bunga Pinjaman / Leasing", s.opexInterest, { indent: true, negative: true })}
+                {s.opexDepreciation > 0 && lineRow("OPEX — Penyusutan Aset Tetap", s.opexDepreciation, { indent: true, negative: true })}
+                {lineRow("Laba / (Rugi) Bersih", s.netProfit, { bold: true, topBorder: true })}
+              </tbody>
+            </table>
+          </section>
+
+          <section className="space-y-1.5">
+            <h4 className="font-bold text-[13px] text-brand border-b border-slate-300 pb-1">
+              2. Laporan Arus Kas (Cash Flow Riil)
+            </h4>
+            <table className="w-full">
+              <tbody>
+                {lineRow("Arus Kas Bersih Operasional", s.cashFlowOperating, { indent: true })}
+                {lineRow("Arus Kas Investasi (Aset Tetap)", s.cashFlowInvesting, { indent: true })}
+                {lineRow("Arus Kas Pendanaan (Modal / Prive / Pokok Hutang)", s.cashFlowFinancing, { indent: true })}
+                {lineRow("Perubahan Kas Bersih Periode Ini", s.netCashFlow, { bold: true, topBorder: true })}
+              </tbody>
+            </table>
+          </section>
+
+          <section className="space-y-1.5">
+            <h4 className="font-bold text-[13px] text-brand border-b border-slate-300 pb-1">
+              3. Ringkasan Posisi Keuangan (Neraca Sederhana)
+            </h4>
+            <table className="w-full">
+              <tbody>
+                {lineRow("Kas & Saldo Bank", s.balanceCashTotal, { indent: true })}
+                {s.balanceArOutstanding > 0 && lineRow("Piutang Invoice Mitra (AR)", s.balanceArOutstanding, { indent: true })}
+                {s.balanceKasbonReceivable > 0 && lineRow("Piutang Kasbon Karyawan", s.balanceKasbonReceivable, { indent: true })}
+                {s.balancePph23Asset > 0 && lineRow("PPh 23 Dibayar di Muka", s.balancePph23Asset, { indent: true })}
+                {s.balanceFixedAssetBookValue > 0 && lineRow("Nilai Buku Aset Tetap", s.balanceFixedAssetBookValue, { indent: true })}
+                {lineRow("Total Aset", s.totalAssets, { bold: true, topBorder: true })}
+                {lineRow("Hutang Gaji (Terkunci Belum Bayar)", s.balancePayrollPayable, { indent: true })}
+                {lineRow("Kewajiban Setor BPJS", s.balanceBpjsPayable, { indent: true })}
+                {lineRow("PPN Keluaran Neto", s.balancePpnPayable, { indent: true })}
+                {s.balanceOtherLiabilities > 0 && lineRow("Hutang Usaha & Pinjaman / Leasing", s.balanceOtherLiabilities, { indent: true })}
+                {lineRow("Total Kewajiban", s.totalLiabilities, { bold: true, topBorder: true })}
+                {lineRow("Ekuitas Bersih (Modal + Laba Ditahan − Prive)", s.balanceEquityNet, { bold: true, topBorder: true })}
+              </tbody>
+            </table>
+          </section>
+
+          <div className="pt-6 grid grid-cols-2 gap-8 text-center text-xs">
+            <div className="space-y-14">
+              <div>Disusun Oleh,</div>
+              <div>
+                <div className="font-semibold text-slate-900 underline">{preparedBy}</div>
+                <div className="text-slate-500">Bagian Keuangan</div>
+              </div>
+            </div>
+            <div className="space-y-14">
+              <div>
+                {settings.companyCity || "Bandung"}, {fmtDateId(TODAY_DATE)}
+                <br />
+                Mengetahui,
+              </div>
+              <div>
+                <div className="font-semibold text-slate-900 underline">Pimpinan / Direktur</div>
+                <div className="text-slate-500">{settings.companyName}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -38,6 +38,7 @@ import {
   resolveDeductionPresets,
 } from "@/lib/payrollConfig";
 import type { DeductionRecord } from "@/lib/types";
+import { canViewInternalStaff, getSessionScopedLocationIds } from "@/lib/staffConfig";
 import { NumericInput } from "./NumericInput";
 import {
   PayrollPeriodsPanel,
@@ -80,6 +81,9 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
 
   const [subTab, setSubTab] = useState<PayrollSubTab>(() => parseInitialTab(initialTab));
   const [locFilter, setLocFilter] = useState("");
+  const [staffGroupFilter, setStaffGroupFilter] = useState<"all" | "internal" | "mitra">("all");
+  const canSeeInternal = canViewInternalStaff(session);
+  const scopedLocIds = getSessionScopedLocationIds(session);
 
   // Filter tab Potongan Gaji: bulanan, lokasi, perorangan, dan jenis (dari klik kartu ringkasan)
   const [potMonth, setPotMonth] = useState<string>(currentPeriodObj?.periodeBulan || CURRENT_PERIOD);
@@ -102,6 +106,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   // State form terpadu (1 kotak untuk 1 orang maupun banyak dengan sistem ceklis)
   const [pickSearch, setPickSearch] = useState("");
   const [pickLoc, setPickLoc] = useState("");
+  const [pickGroup, setPickGroup] = useState<"all" | "internal" | "mitra">("all");
   const [selectedEmpIds, setSelectedEmpIds] = useState<string[]>([]);
   const [formJenis, setFormJenis] = useState<string>(() => deductionPresets[0]?.nama || "");
   const [formValueMode, setFormValueMode] = useState<"nominal" | "percent">("nominal");
@@ -134,11 +139,27 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
     }
   }, [potEmpFilter]);
 
-  const activeEmployees = useMemo(() => data.employees.filter((e) => e.status !== "Resign"), [data.employees]);
+  const activeEmployees = useMemo(
+    () =>
+      data.employees.filter((e) => {
+        if (e.status === "Resign") return false;
+        if (!canSeeInternal && e.isInternalStaff) return false;
+        if (scopedLocIds && !scopedLocIds.includes(e.lokasiId)) return false;
+        return true;
+      }),
+    [data.employees, canSeeInternal, scopedLocIds]
+  );
 
   // --- Data Rekap Payroll ---
   const effectiveLocFilter = currentPeriodObj?.lokasiId || locFilter;
-  const emps = activeEmployees.filter((e) => !effectiveLocFilter || e.lokasiId === effectiveLocFilter);
+  const locEmps = activeEmployees.filter((e) => !effectiveLocFilter || e.lokasiId === effectiveLocFilter);
+  const internalEmpCount = locEmps.filter((e) => e.isInternalStaff).length;
+  const mitraEmpCount = locEmps.filter((e) => !e.isInternalStaff).length;
+  const emps = locEmps.filter((e) => {
+    if (canSeeInternal && staffGroupFilter === "internal") return Boolean(e.isInternalStaff);
+    if (canSeeInternal && staffGroupFilter === "mitra") return !e.isInternalStaff;
+    return true;
+  });
   let totKotor = 0;
   let totLembur = 0;
   let totTunjangan = 0;
@@ -146,6 +167,8 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   let totDenda = 0;
   let totKasbon = 0;
   let totBersih = 0;
+  let totBersihInternal = 0;
+  let totBersihMitra = 0;
   const rows = emps.map((emp) => {
     const sum = getPayrollSummary(
       data,
@@ -156,10 +179,12 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
     totKotor += sum.gajiKotor;
     totLembur += sum.upahLembur;
     totTunjangan += sum.tunjanganTotal;
-    totPotNon += sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal;
+    totPotNon += sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal + (sum.potonganAlpa || 0);
     totDenda += sum.dendaTelat;
     totKasbon += sum.potKasbon;
     totBersih += sum.gajiBersih;
+    if (emp.isInternalStaff) totBersihInternal += sum.gajiBersih;
+    else totBersihMitra += sum.gajiBersih;
     return { emp, sum };
   });
 
@@ -247,15 +272,23 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
     [filteredPots]
   );
 
+  const allInternalCount = useMemo(
+    () => activeEmployees.filter((e) => e.isInternalStaff).length,
+    [activeEmployees]
+  );
+  const allMitraCount = activeEmployees.length - allInternalCount;
+
   // Daftar karyawan untuk ceklis di kotak input terpadu
   const pickCandidates = useMemo(() => {
     const q = pickSearch.trim().toLowerCase();
     return activeEmployees.filter((e) => {
+      if (canSeeInternal && pickGroup === "internal" && !e.isInternalStaff) return false;
+      if (canSeeInternal && pickGroup === "mitra" && e.isInternalStaff) return false;
       if (pickLoc && e.lokasiId !== pickLoc) return false;
       if (q && !(e.nama.toLowerCase().includes(q) || e.nik.includes(q))) return false;
       return true;
     });
-  }, [activeEmployees, pickLoc, pickSearch]);
+  }, [activeEmployees, canSeeInternal, pickGroup, pickLoc, pickSearch]);
 
   // Nilai potongan saat ini per karyawan untuk jenis & bulan yang sedang diisi
   const currentJenisMap = useMemo(() => {
@@ -358,6 +391,16 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   const selectAllCandidates = () => {
     const ids = selectableCandidates.map((e) => e.id);
     setSelectedEmpIds((prev) => Array.from(new Set([...prev, ...ids])));
+  };
+
+  const selectAllInternalStaff = () => {
+    setPickGroup("internal");
+    setPickLoc("");
+    setPickSearch("");
+    const internalIds = activeEmployees
+      .filter((e) => e.isInternalStaff && (!isFormBpjs || !structureBpjsMap.get(e.id)?.hasBpjs))
+      .map((e) => e.id);
+    setSelectedEmpIds(internalIds);
   };
 
   const clearSelected = () => setSelectedEmpIds([]);
@@ -467,6 +510,41 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
 
       {subTab === "rekap" && (
         <div className="space-y-3.5">
+          {canSeeInternal && internalEmpCount > 0 && (
+            <div className="bg-white border border-slate-200 rounded-lg px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: "all" as const, label: `Semua (${locEmps.length})` },
+                  { id: "internal" as const, label: `Staff Internal (${internalEmpCount})` },
+                  { id: "mitra" as const, label: `Karyawan Lapangan / Mitra (${mitraEmpCount})` },
+                ].map((seg) => (
+                  <button
+                    key={seg.id}
+                    type="button"
+                    onClick={() => setStaffGroupFilter(seg.id)}
+                    className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition ${
+                      staffGroupFilter === seg.id
+                        ? "bg-brand text-white"
+                        : "bg-slate-100 text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {seg.label}
+                  </button>
+                ))}
+              </div>
+              {staffGroupFilter === "all" && (
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 tabular">
+                  <span>
+                    Staff Internal: <strong className="text-brand">{fmtRp(totBersihInternal)}</strong>
+                  </span>
+                  <span className="text-slate-300">|</span>
+                  <span>
+                    Karyawan Mitra: <strong className="text-slate-900">{fmtRp(totBersihMitra)}</strong>
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
           <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 text-[13px]">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
               {periods.length > 0 && (
@@ -623,15 +701,34 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               </div>
             </div>
             {pg.rows.map(({ emp, sum }) => {
-              const potNonDanDenda = sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal;
+              const potNonDanDenda =
+                sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal + (sum.potonganAlpa || 0);
               return (
                 <div key={emp.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-semibold text-[15px] text-slate-900 truncate">{emp.nama}</div>
+                      <div className="font-semibold text-[15px] text-slate-900 truncate flex items-center gap-1.5">
+                        <span className="truncate">{emp.nama}</span>
+                        {emp.isInternalStaff && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-brand/10 text-brand shrink-0">
+                            Staff Internal
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-slate-500 truncate mt-0.5">
-                        {data.locations.find((l) => l.id === emp.lokasiId)?.nama} &bull; {sum.hadir} hr ({sum.totalJam} j
-                        {sum.totalJamLembur > 0 ? ` +${sum.totalJamLembur}j lembur` : ""})
+                        {emp.jabatan ? `${emp.jabatan} • ` : ""}
+                        {data.locations.find((l) => l.id === emp.lokasiId)?.nama} &bull; {sum.hadir} hr
+                        {sum.isIndividualStaffPackage ? (
+                          (sum.monthlyBaseSalary || 0) > 0 ? (
+                            <span className="text-brand font-medium"> · Paket Individual</span>
+                          ) : (
+                            <span className="text-amber-700 font-semibold"> · Paket Gaji Belum Diatur</span>
+                          )
+                        ) : sum.salaryType === "monthly_fixed" ? (
+                          " · Bulanan Tetap"
+                        ) : (
+                          ` (${sum.totalJam} j${sum.totalJamLembur > 0 ? ` +${sum.totalJamLembur}j lembur` : ""})`
+                        )}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -695,18 +792,47 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {pg.rows.map(({ emp, sum }) => {
-                  const potNonDanDenda = sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal;
+                  const potNonDanDenda =
+                    sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal + (sum.potonganAlpa || 0);
                   return (
                     <tr key={emp.id} className="hover:bg-slate-50">
                       <td className="py-3 px-2.5 2xl:px-3.5">
-                        <div className="font-semibold text-slate-900">{emp.nama}</div>
+                        <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                          <span>{emp.nama}</span>
+                          {emp.isInternalStaff && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-brand/10 text-brand">
+                              Internal
+                            </span>
+                          )}
+                        </div>
+                        {emp.jabatan && (
+                          <div className="text-[11px] text-slate-600">{emp.jabatan}</div>
+                        )}
                         <div className="text-xs text-slate-500 tabular">{emp.bank} &bull; {emp.noRek}</div>
                       </td>
-                      <td className="py-3 px-2.5 2xl:px-3.5 text-slate-700">{data.locations.find((l) => l.id === emp.lokasiId)?.nama}</td>
+                      <td className="py-3 px-2.5 2xl:px-3.5 text-slate-700">
+                        <div>{data.locations.find((l) => l.id === emp.lokasiId)?.nama}</div>
+                        {sum.isIndividualStaffPackage ? (
+                          (sum.monthlyBaseSalary || 0) > 0 ? (
+                            <div className="text-[11px] font-medium text-brand">
+                              Paket Individual ({fmtRp(sum.monthlyBaseSalary || 0)})
+                            </div>
+                          ) : (
+                            <div className="text-[11px] font-semibold text-amber-700">
+                              Paket Gaji Belum Diatur
+                            </div>
+                          )
+                        ) : sum.salaryType === "monthly_fixed" ? (
+                          <div className="text-[11px] font-medium text-brand">Bulanan Tetap</div>
+                        ) : null}
+                      </td>
                       <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap text-slate-700">
                         <div>{sum.hadir} hr / {sum.totalJam} j</div>
-                        {sum.totalJamLembur > 0 && (
+                        {sum.totalJamLembur > 0 && !sum.isAllInOvertime && (
                           <div className="text-[11px] text-emerald-700">+{sum.totalJamLembur}j lembur</div>
+                        )}
+                        {sum.isAllInOvertime && (
+                          <div className="text-[11px] text-slate-400">All-in</div>
                         )}
                       </td>
                       <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap text-slate-800">
@@ -720,6 +846,9 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                       </td>
                       <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap text-slate-500">
                         <div>- {fmtRp(potNonDanDenda)}</div>
+                        {(sum.potonganAlpa || 0) > 0 && (
+                          <div className="text-[11px] text-red-700">Alpa -{fmtRp(sum.potonganAlpa || 0)}</div>
+                        )}
                         {sum.potonganStrukturTotal > 0 && (
                           <div className="text-[11px] text-slate-500">BPJS/Str -{fmtRp(sum.potonganStrukturTotal)}</div>
                         )}
@@ -774,7 +903,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
               <div className="flex items-start gap-2 min-w-0">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <span>
-                  Terdeteksi <strong>{duplicateBpjsCount} potongan BPJS manual</strong> pada karyawan yang sudah mengikuti BPJS otomatis di Struktur Gaji.
+                  Terdeteksi <strong>{duplicateBpjsCount} potongan BPJS manual</strong> pada karyawan yang sudah mengikuti BPJS otomatis di Struktur Gaji / Kebijakan Staff Internal.
                 </span>
               </div>
               {!locked && (
@@ -950,7 +1079,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
             <div className="px-3 py-2.5 rounded-md bg-sky-50 border border-sky-200 text-xs text-sky-900 flex items-start gap-2">
               <Info className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
               <span>
-                <strong>Khusus bulan terpilih ({fmtMonthId(potMonth)})</strong> — tidak otomatis terbawa ke bulan depan, dan bersifat <strong>rahasia / tidak tampil di UCC maupun Portal Mitra</strong>. Untuk potongan rutin bulanan tetap, gunakan menu <em>Struktur Gaji</em>.
+                <strong>Khusus bulan terpilih ({fmtMonthId(potMonth)})</strong> — tidak otomatis terbawa ke bulan depan, dan bersifat <strong>rahasia / tidak tampil di UCC maupun Portal Mitra</strong>. Untuk potongan rutin bulanan tetap, gunakan menu <em>Struktur Gaji</em> (karyawan lapangan) atau <em>Kebijakan Potongan Staff Internal</em> di Pengaturan Sistem.
               </span>
             </div>
 
@@ -999,6 +1128,41 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                   </div>
                 </div>
 
+                {/* Filter cepat kelompok Staff Internal / Karyawan Mitra */}
+                {canSeeInternal && allInternalCount > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="inline-flex flex-wrap items-center gap-1 text-[11px]">
+                      {[
+                        { id: "all" as const, label: `Semua (${activeEmployees.length})` },
+                        { id: "internal" as const, label: `Staff Internal (${allInternalCount})` },
+                        { id: "mitra" as const, label: `Mitra (${allMitraCount})` },
+                      ].map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          disabled={locked}
+                          onClick={() => setPickGroup(g.id)}
+                          className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer disabled:opacity-50 ${
+                            pickGroup === g.id
+                              ? "bg-brand text-white"
+                              : "bg-slate-100 text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={locked}
+                      onClick={selectAllInternalStaff}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-brand/30 bg-brand/5 text-brand text-[11px] font-semibold hover:bg-brand/10 disabled:opacity-50 cursor-pointer"
+                    >
+                      <CheckSquare className="w-3 h-3" /> Pilih Semua Staff Internal
+                    </button>
+                  </div>
+                )}
+
                 {/* Filter pencarian & lokasi khusus daftar ceklis */}
                 <div className="compact-controls grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div className="relative">
@@ -1030,7 +1194,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                   <div className="px-3 py-2 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
                     <span>
-                      Proteksi anti-dobel aktif: karyawan yang sudah ikut <strong>BPJS Struktur Gaji</strong> otomatis dikunci agar tidak terpotong 2×.
+                      Proteksi anti-dobel aktif: karyawan yang sudah ikut <strong>BPJS Struktur Gaji / Kebijakan Kantor</strong> otomatis dikunci agar tidak terpotong 2×.
                     </span>
                   </div>
                 )}
@@ -1075,9 +1239,14 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <span className="font-medium text-[13px] text-slate-900 truncate">{emp.nama}</span>
+                                {emp.isInternalStaff && (
+                                  <span className="px-1.5 py-0.5 rounded bg-brand/10 text-brand text-[10px] font-semibold shrink-0">
+                                    Internal
+                                  </span>
+                                )}
                                 {isFormBpjs && bpjsStruct?.hasBpjs && (
                                   <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold shrink-0">
-                                    BPJS Struktur
+                                    {emp.isInternalStaff ? "BPJS Kantor" : "BPJS Struktur"}
                                   </span>
                                 )}
                               </div>
@@ -1092,7 +1261,11 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                               {isBlockedBpjs ? "Otomatis" : fmtRp(curVal)}
                             </div>
                             <div className="text-[10px] text-slate-400 truncate max-w-[90px]">
-                              {isBlockedBpjs ? "Struktur Gaji" : formJenis.trim() || "Saat ini"}
+                              {isBlockedBpjs
+                                ? emp.isInternalStaff
+                                  ? "BPJS Kantor"
+                                  : "Struktur Gaji"
+                                : formJenis.trim() || "Saat ini"}
                             </div>
                           </div>
                         </label>

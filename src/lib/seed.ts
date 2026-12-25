@@ -30,6 +30,8 @@ import {
 } from "./ucc";
 import {
   DEFAULT_SALARY_COMPONENTS,
+  DEFAULT_STAFF_DEDUCTION_POLICY,
+  computeIndividualStaffPackageLines,
   computeStructureComponents,
   createDefaultPayrollPeriods,
   createDefaultSalaryStructures,
@@ -37,7 +39,18 @@ import {
   getStructureBpjsInfo,
   resolveActivePayrollPeriod,
   resolveEmployeeSalaryStructure,
+  resolveStaffDeductionPolicy,
 } from "./payrollConfig";
+import { createDefaultStaffAccounts } from "./staffConfig";
+import {
+  DEFAULT_FINANCE_CATEGORIES,
+  DEFAULT_FINANCE_SETTINGS,
+  createDefaultFinanceAccounts,
+  createDefaultFinanceLiabilities,
+  createDefaultFixedAssets,
+  createDefaultRecurringExpenses,
+  createSeedFinanceTransactions,
+} from "./finance";
 
 /** Kembalikan tanggal lokal hari ini dalam format "YYYY-MM-DD" (tanpa geser timezone UTC). */
 export function getLocalTodayIso(): string {
@@ -125,6 +138,7 @@ export function createSeedData(): AppDataState {
     { id: "loc-6", kode: "RYL-SRG", nama: "ROYAL", alamat: "Jl. Raya Soreang-Banjaran Km 3, Soreang", lat: -7.02684, lng: 107.53192, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "20:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-panjang-12"], defaultWorkRuleId: "wr-12h-hourly", graceMinutes: 10, latePenaltyMode: "per_minute", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, unitType: "mitra", active: true },
     { id: "loc-7", kode: "AMD-BDG", nama: "AMIDIS", alamat: "Jl. Soekarno-Hatta No. 720, Gedebage, Bandung", lat: -6.94218, lng: 107.68452, radiusMeters: 200, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 15, latePenaltyMode: "per_block", latePenaltyPerMinute: 500, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, unitType: "mitra", active: true },
     { id: "loc-8", kode: "MSK-KTP", nama: "MASKINDO (UNIT INTERNAL)", alamat: "Kawasan Industri Katapang Blok C2, Kab. Bandung", lat: -6.99874, lng: 107.55409, radiusMeters: 150, rate12h: 100000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8", "shf-siang-8", "shf-malam-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 10, latePenaltyMode: "per_minute", latePenaltyPerMinute: 750, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 15000, earlyOutPenaltyEnabled: false, unitType: "internal", active: true },
+    { id: "loc-hq", kode: "HQ-BDG", nama: "KANTOR PUSAT (STAFF INTERNAL)", alamat: "Jl. Terusan Kopo No. 118, Katapang, Kab. Bandung", lat: -6.9945, lng: 107.5608, radiusMeters: 120, rate12h: 180000, jamMasuk: "08:00", jamPulang: "16:00", shiftIds: ["shf-pagi-8"], defaultWorkRuleId: "wr-8h-block", graceMinutes: 15, latePenaltyMode: "none", latePenaltyPerMinute: 0, latePenaltyBlockMinutes: 30, latePenaltyPerBlock: 0, earlyOutPenaltyEnabled: false, unitType: "internal", active: true },
   ];
 
   const locations: LocationItem[] = baseLocations.map((loc) => {
@@ -218,6 +232,106 @@ export function createSeedData(): AppDataState {
     { id: "emp-10", nik: "3204091106950010", noKk: "3204091106950100", nama: "Taufik Hidayat", tempatLahir: "Bandung", tglLahir: "1995-06-11", alamat: "Kp. Cingcin RT 02/04, Soreang", noHp: "081220110010", pendidikan: "SMA/SMK", ibuKandung: "Euis Komalasari", tglJoin: "2024-03-18", lokasiId: "loc-6", defaultShiftId: "shf-panjang-12", bank: "BTN", noRek: "0014201500890", status: "Aktif", password: "12345" },
     { id: "emp-11", nik: "3204100402970011", noKk: "3204100402970101", nama: "Wulan Sari", tempatLahir: "Bandung", tglLahir: "1997-02-04", alamat: "Jl. Moch. Toha Km 5, Baleendah", noHp: "081220110011", pendidikan: "D3", ibuKandung: "Yeti Rohayati", tglJoin: "2023-10-05", lokasiId: "loc-3", defaultShiftId: "shf-pagi-8", bank: "NeoBank", noRek: "880019283711", status: "Cuti", password: "12345" },
     { id: "emp-12", nik: "3204111510920012", noKk: "3204111510920102", nama: "Dedi Kurniawan", tempatLahir: "Bandung", tglLahir: "1992-10-15", alamat: "Kp. Cangkuang RT 01/02, Cangkuang", noHp: "081220110012", pendidikan: "SMA/SMK", ibuKandung: "Cicih Sukaesih", tglJoin: "2022-07-01", lokasiId: "loc-1", defaultShiftId: "shf-panjang-12", bank: "BRI", noRek: "040701028819512", status: "Resign", password: "12345" },
+    {
+      id: "emp-staff-hr",
+      nik: "3204990105940001",
+      noKk: "3204990105940101",
+      nama: "Siti Rahmawati",
+      tempatLahir: "Bandung",
+      tglLahir: "1994-05-01",
+      alamat: "Jl. Kopo Bihbul No. 14, Kab. Bandung",
+      noHp: "081220001002",
+      pendidikan: "S1",
+      ibuKandung: "Mimin Aminah",
+      tglJoin: "2023-02-01",
+      lokasiId: "loc-hq",
+      jabatan: "HRD / Personalia",
+      isInternalStaff: true,
+      staffAccountId: "usr-hr",
+      attendanceGpsMode: "locked",
+      staffSalaryPackage: {
+        monthlyBaseSalary: 4500000,
+        allowances: [
+          { id: "alw-hr-1", nama: "Tunjangan Jabatan", nominal: 500000 },
+          { id: "alw-hr-2", nama: "Tunjangan Makan & Transport", nominal: 400000 },
+        ],
+        allowOvertime: false,
+        overtimeHourlyRate: 0,
+        enrollBpjs: true,
+      },
+      defaultShiftId: "shf-pagi-8",
+      bank: "BCA",
+      noRek: "2820991002",
+      status: "Aktif",
+      password: "12345",
+    },
+    {
+      id: "emp-staff-korlap",
+      nik: "3204990208910002",
+      noKk: "3204990208910102",
+      nama: "Asep Supriatna",
+      tempatLahir: "Bandung",
+      tglLahir: "1991-08-02",
+      alamat: "Jl. Terusan Kopo Km 10, Katapang",
+      noHp: "081220001003",
+      pendidikan: "D3",
+      ibuKandung: "Enung Suryati",
+      tglJoin: "2022-06-15",
+      lokasiId: "loc-hq",
+      jabatan: "Korlap Operasional",
+      isInternalStaff: true,
+      staffAccountId: "usr-korlap",
+      attendanceGpsMode: "multi",
+      allowedAttendanceLokasiIds: ["loc-hq", "loc-1"],
+      staffSalaryPackage: {
+        monthlyBaseSalary: 3800000,
+        allowances: [
+          { id: "alw-korlap-1", nama: "Tunjangan Lapangan & BBM", nominal: 600000 },
+          { id: "alw-korlap-2", nama: "Tunjangan Pulsa & Komunikasi", nominal: 150000 },
+        ],
+        allowOvertime: true,
+        overtimeHourlyRate: 25000,
+        enrollBpjs: true,
+      },
+      defaultShiftId: "shf-pagi-8",
+      bank: "Mandiri",
+      noRek: "13000991003",
+      status: "Aktif",
+      password: "12345",
+    },
+    {
+      id: "emp-staff-fin",
+      nik: "3204990311930003",
+      noKk: "3204990311930103",
+      nama: "Rina Marlina",
+      tempatLahir: "Cimahi",
+      tglLahir: "1993-11-03",
+      alamat: "Jl. Cibaduyut Raya No. 72, Bandung",
+      noHp: "081220001004",
+      pendidikan: "S1",
+      ibuKandung: "Tati Haryati",
+      tglJoin: "2022-09-01",
+      lokasiId: "loc-hq",
+      jabatan: "Admin Keuangan",
+      isInternalStaff: true,
+      staffAccountId: "usr-finance",
+      attendanceGpsMode: "locked",
+      staffSalaryPackage: {
+        monthlyBaseSalary: 4800000,
+        allowances: [
+          { id: "alw-fin-1", nama: "Tunjangan Jabatan", nominal: 600000 },
+          { id: "alw-fin-2", nama: "Tunjangan Makan", nominal: 350000 },
+        ],
+        allowOvertime: false,
+        overtimeHourlyRate: 0,
+        enrollBpjs: true,
+      },
+      defaultShiftId: "shf-pagi-8",
+      bank: "BCA",
+      noRek: "2820991004",
+      status: "Aktif",
+      password: "12345",
+    },
   ];
 
   // Roster mingguan (Senin – Minggu pada minggu aktif) yang menampilkan rotasi beda shift dalam 1 minggu
@@ -635,6 +749,10 @@ export function createSeedData(): AppDataState {
     payrollLocked: false,
     payrollLockedBy: "",
     payrollLockedAt: "",
+    staffDeductionPolicy: {
+      ...DEFAULT_STAFF_DEDUCTION_POLICY,
+      routineDeductions: [],
+    },
   };
 
   const auditLogs: AuditLog[] = [
@@ -743,6 +861,8 @@ export function createSeedData(): AppDataState {
     },
   ];
 
+  const staffAccounts = createDefaultStaffAccounts();
+
   const draftState: AppDataState = {
     session: null,
     locations,
@@ -760,6 +880,7 @@ export function createSeedData(): AppDataState {
     leaveRequests,
     loans,
     deductions,
+    staffAccounts,
     mitraAccounts,
     uccRecords: [],
     settings,
@@ -802,9 +923,29 @@ export function createSeedData(): AppDataState {
     },
   ];
 
+  const financeAccounts = createDefaultFinanceAccounts(
+    settings.invoiceBankName,
+    settings.invoiceBankAccount,
+    settings.invoiceBankHolder
+  );
+  const financeCategories = DEFAULT_FINANCE_CATEGORIES.map((c) => ({ ...c }));
+  const fixedAssets = createDefaultFixedAssets();
+  const financeLiabilities = createDefaultFinanceLiabilities();
+  const recurringExpenses = createDefaultRecurringExpenses();
+  const financeTransactions = createSeedFinanceTransactions();
+
   return {
     ...draftState,
     uccRecords,
+    financeAccounts,
+    financeCategories,
+    financeTransactions,
+    invoicePayments: [],
+    fixedAssets,
+    financeLiabilities,
+    recurringExpenses,
+    financePeriodLocks: [],
+    financeSettings: { ...DEFAULT_FINANCE_SETTINGS },
   };
 }
 
@@ -892,13 +1033,86 @@ export function getPayrollSummary(
     }
   });
 
-  const structure = emp ? resolveEmployeeSalaryStructure(data, emp) : null;
-  const { earningLines, deductionLines, tunjanganTotal, potonganStrukturTotal } =
-    computeStructureComponents(structure, data.salaryComponents, {
+  const alpaDays = att.filter((a) => a.status === "Alpa").length;
+  let monthlyBaseSalary: number | undefined;
+  let potonganAlpa = 0;
+  let isAllInOvertime = false;
+  let isMonthlyFixed = false;
+  let isIndividualStaffPackage = false;
+  let structureId: string | undefined;
+  let structureName: string | undefined;
+  let earningLines: ReturnType<typeof computeStructureComponents>["earningLines"] = [];
+  let deductionLines: ReturnType<typeof computeStructureComponents>["deductionLines"] = [];
+  let tunjanganTotal = 0;
+  let potonganStrukturTotal = 0;
+
+  if (emp?.isInternalStaff) {
+    // Staff Internal: Gaji Pokok & Tunjangan bersifat Individual (eksplisit tanpa fallback),
+    // sedangkan Aturan Potongan (Alpa Prorata, BPJS, Potongan Rutin) terpusat di Kebijakan Kantor.
+    isIndividualStaffPackage = true;
+    isMonthlyFixed = true;
+    const pkg = emp.staffSalaryPackage;
+    const policy = resolveStaffDeductionPolicy(data.settings);
+    if (pkg && pkg.monthlyBaseSalary > 0) {
+      structureName = "Paket Gaji Individual";
+      monthlyBaseSalary = Math.max(0, Math.round(pkg.monthlyBaseSalary));
+      const workingDays = policy.monthlyWorkingDays;
+      potonganAlpa =
+        policy.deductAlpaProrata && alpaDays > 0
+          ? Math.round((monthlyBaseSalary / workingDays) * alpaDays)
+          : 0;
+      upahPokok = Math.max(0, monthlyBaseSalary - potonganAlpa);
+      if (!pkg.allowOvertime) {
+        upahLembur = 0;
+        isAllInOvertime = true;
+      } else {
+        upahLembur = Math.round(totalJamLembur * Math.max(0, Math.round(pkg.overtimeHourlyRate || 0)));
+      }
+      const pkgLines = computeIndividualStaffPackageLines(pkg, policy);
+      earningLines = pkgLines.earningLines;
+      deductionLines = pkgLines.deductionLines;
+      tunjanganTotal = pkgLines.tunjanganTotal;
+      potonganStrukturTotal = pkgLines.potonganStrukturTotal;
+    } else {
+      // Eksplisit 0 jika paket belum dikonfigurasi (anti-ambigu / anti-fallback diam-diam)
+      structureName = "Paket Gaji Belum Diatur";
+      monthlyBaseSalary = 0;
+      upahPokok = 0;
+      upahLembur = 0;
+      tunjanganTotal = 0;
+      potonganStrukturTotal = 0;
+    }
+  } else {
+    const structure = emp ? resolveEmployeeSalaryStructure(data, emp) : null;
+    structureId = structure?.id;
+    structureName = structure?.nama;
+    isMonthlyFixed = structure?.salaryType === "monthly_fixed";
+
+    if (isMonthlyFixed && structure) {
+      monthlyBaseSalary = Math.max(0, Math.round(structure.monthlyBaseSalary || 0));
+      const workingDays = Math.max(1, Math.round(structure.monthlyWorkingDays || 25));
+      const deductProrata = structure.deductAlpaProrata !== false;
+      potonganAlpa =
+        deductProrata && alpaDays > 0
+          ? Math.round((monthlyBaseSalary / workingDays) * alpaDays)
+          : 0;
+      upahPokok = Math.max(0, monthlyBaseSalary - potonganAlpa);
+      if (structure.allowOvertime === false) {
+        upahLembur = 0;
+        isAllInOvertime = true;
+      }
+    }
+
+    const compResult = computeStructureComponents(structure, data.salaryComponents, {
       hadir,
       hariPenuh,
       upahPokok,
     });
+    earningLines = compResult.earningLines;
+    deductionLines = compResult.deductionLines;
+    tunjanganTotal = compResult.tunjanganTotal;
+    potonganStrukturTotal = compResult.potonganStrukturTotal;
+  }
 
   const gajiKotor = upahPokok + upahLembur + tunjanganTotal;
   const pots = data.deductions.filter((d) => d.karyawanId === empId && d.periode === effectiveMonth);
@@ -939,8 +1153,14 @@ export function getPayrollSummary(
     pots,
     earningLines,
     deductionLines,
-    structureId: structure?.id,
-    structureName: structure?.nama,
+    structureId,
+    structureName,
+    salaryType: isMonthlyFixed ? "monthly_fixed" : "daily",
+    isIndividualStaffPackage,
+    monthlyBaseSalary,
+    alpaDays,
+    potonganAlpa,
+    isAllInOvertime,
     periodId: periodObj?.id,
     periodLabel: periodObj?.nama || fmtMonthId(effectiveMonth),
     periodRange: periodObj ? `${fmtDateId(periodObj.startDate)} – ${fmtDateId(periodObj.endDate)}` : undefined,

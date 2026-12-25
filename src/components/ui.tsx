@@ -301,12 +301,26 @@ export function SlipGajiModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
             <div className="flex justify-between gap-2"><span className="text-slate-500">Nama</span><strong className="text-slate-900 text-right">{emp.nama}</strong></div>
             <div className="flex justify-between gap-2"><span className="text-slate-500">Lokasi</span><strong className="text-slate-900 text-right">{loc?.nama || "-"}</strong></div>
+            {emp.jabatan && (
+              <div className="flex justify-between gap-2 sm:col-span-2">
+                <span className="text-slate-500">Jabatan</span>
+                <strong className="text-slate-900 text-right">
+                  {emp.jabatan}{emp.isInternalStaff ? " (Staff Internal)" : ""}
+                </strong>
+              </div>
+            )}
             <div className="flex justify-between gap-2"><span className="text-slate-500">NIK</span><span className="tabular text-slate-800">{emp.nik}</span></div>
             <div className="flex justify-between gap-2"><span className="text-slate-500">Rekening</span><span className="tabular text-slate-800">{emp.bank} &bull; {emp.noRek}</span></div>
             <div className="flex justify-between gap-2 sm:col-span-2 pt-1 border-t border-slate-100">
-              <span className="text-slate-500">Struktur &amp; Skema</span>
+              <span className="text-slate-500">Skema Penggajian</span>
               <span className="font-medium text-slate-800 text-right">
-                {sum.structureName || rule.nama} ({rule.wageMode === "block" ? "Gaji Blok" : "Proporsional Per Jam"} &bull; {rule.standardHours}j)
+                {sum.isIndividualStaffPackage
+                  ? `${sum.structureName || "Paket Gaji Individual"} (Bulanan Tetap)`
+                  : `${sum.structureName || rule.nama} (${
+                      sum.salaryType === "monthly_fixed"
+                        ? "Gaji Bulanan Tetap"
+                        : `${rule.wageMode === "block" ? "Gaji Blok" : "Proporsional Per Jam"} • ${rule.standardHours}j`
+                    })`}
               </span>
             </div>
             {sum.periodRange && (
@@ -327,14 +341,28 @@ export function SlipGajiModal({
                   {sum.totalJam} jam{sum.totalJamLembur > 0 ? ` (+${sum.totalJamLembur}j lembur)` : ""}
                 </span>
               </div>
-              <div className="flex justify-between"><span>Tarif Harian ({rule.standardHours}j)</span><span className="tabular">{fmtRp(rule.dailyRate)}</span></div>
-              <div className="flex justify-between"><span>Upah Pokok</span><span className="tabular font-medium text-slate-900">{fmtRp(sum.upahPokok)}</span></div>
-              {sum.upahLembur > 0 && (
+              {sum.salaryType === "monthly_fixed" ? (
+                <div className="flex justify-between">
+                  <span>Gaji Pokok Bulanan (Tetap)</span>
+                  <span className="tabular font-medium text-slate-900">{fmtRp(sum.monthlyBaseSalary || sum.upahPokok)}</span>
+                </div>
+              ) : (
+                <>
+                  <div className="flex justify-between"><span>Tarif Harian ({rule.standardHours}j)</span><span className="tabular">{fmtRp(rule.dailyRate)}</span></div>
+                  <div className="flex justify-between"><span>Upah Pokok</span><span className="tabular font-medium text-slate-900">{fmtRp(sum.upahPokok)}</span></div>
+                </>
+              )}
+              {sum.upahLembur > 0 ? (
                 <div className="flex justify-between text-emerald-700">
                   <span>Upah Lembur ({sum.totalJamLembur}j)</span>
                   <span className="tabular font-medium">+ {fmtRp(sum.upahLembur)}</span>
                 </div>
-              )}
+              ) : sum.isAllInOvertime ? (
+                <div className="flex justify-between text-slate-500 text-xs">
+                  <span>Lembur</span>
+                  <span>All-in (termasuk gaji pokok)</span>
+                </div>
+              ) : null}
               {sum.earningLines?.map((el) => (
                 <div key={el.id} className="flex justify-between gap-2 text-emerald-700">
                   <span className="truncate">{el.nama} <span className="text-[11px] text-slate-500">({el.detail})</span></span>
@@ -348,10 +376,16 @@ export function SlipGajiModal({
 
             <div className="border border-slate-200 rounded-md p-3.5 space-y-2">
               <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 pb-1.5 border-b border-slate-200">Potongan</div>
-              {sum.dendaTelat === 0 && sum.pots.length === 0 && (!sum.deductionLines || sum.deductionLines.length === 0) ? (
+              {sum.dendaTelat === 0 && (sum.potonganAlpa || 0) === 0 && sum.pots.length === 0 && (!sum.deductionLines || sum.deductionLines.length === 0) ? (
                 <div className="text-slate-500">Tidak ada potongan bulan ini.</div>
               ) : (
                 <>
+                  {(sum.potonganAlpa || 0) > 0 && (
+                    <div className="flex justify-between gap-2 text-red-700">
+                      <span className="truncate">Potongan Alpa Prorata ({sum.alpaDays || 0} hari)</span>
+                      <span className="tabular shrink-0">- {fmtRp(sum.potonganAlpa || 0)}</span>
+                    </div>
+                  )}
                   {sum.dendaTelat > 0 && (
                     <div className="flex justify-between gap-2 text-amber-800">
                       <span className="truncate">Denda Keterlambatan ({sum.totalMenitTelat} mnt)</span>

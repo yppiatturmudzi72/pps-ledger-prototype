@@ -18,7 +18,8 @@ import {
   CreditCard,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { DEFAULT_COMPANY_LOGO, DEMO_EMPLOYEE_LOGIN, STAFF_ACCOUNTS, TODAY_DATE, resolveCompanyLogo } from "@/lib/seed";
+import { DEFAULT_COMPANY_LOGO, DEMO_EMPLOYEE_LOGIN, TODAY_DATE, resolveCompanyLogo } from "@/lib/seed";
+import { createDefaultStaffAccounts, getStaffRoleMeta } from "@/lib/staffConfig";
 import { formatFileSize, readKtpFileAsDataUrl, readPdfAsDataUrl } from "@/lib/imageUtils";
 import { NumericInput } from "./NumericInput";
 import Select from "./Select";
@@ -55,7 +56,13 @@ export function LoginView() {
   const [regKtpError, setRegKtpError] = useState<string | null>(null);
   const ktpInputRef = useRef<HTMLInputElement | null>(null);
 
-  const outsourcingEnabled = (data.settings.businessMode || "hybrid") !== "direct";
+  const businessMode = data.settings.businessMode || "hybrid";
+  const outsourcingEnabled = businessMode !== "direct";
+  const demoStaffAccounts = (
+    data.staffAccounts && data.staffAccounts.length > 0
+      ? data.staffAccounts
+      : createDefaultStaffAccounts()
+  ).filter((s) => s.active);
   const demoMitraAccounts = outsourcingEnabled
     ? (data.mitraAccounts || []).filter((m) => m.active).slice(0, 2)
     : [];
@@ -317,7 +324,7 @@ export function LoginView() {
           >
             <span className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-brand" />
-              Akun Demo Pengujian ({outsourcingEnabled ? "5 Peran · Termasuk PIC Mitra" : "4 Peran"})
+              Akun Demo Pengujian ({demoStaffAccounts.length + 1 + (outsourcingEnabled ? 1 : 0)} Peran{outsourcingEnabled ? " · Termasuk HR & PIC Mitra" : " · Termasuk HR"})
             </span>
             {showDemoHelp ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
           </button>
@@ -328,23 +335,33 @@ export function LoginView() {
                 Ketuk salah satu peran di bawah untuk masuk langsung, atau ketik manual di form atas:
               </p>
               <div className="space-y-2">
-                {STAFF_ACCOUNTS.map((acc) => (
-                  <button
-                    key={acc.username}
-                    type="button"
-                    onClick={() => quickLogin(acc.username, acc.password)}
-                    className="w-full text-left p-3 rounded-md border border-slate-200 hover:border-brand hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm text-slate-900">{acc.user.roleLabel}</div>
-                      <div className="text-xs text-slate-500 truncate mt-0.5">{acc.hint}</div>
-                    </div>
-                    <div className="text-right shrink-0 tabular text-xs text-slate-600">
-                      <div>ID: <strong className="text-slate-900">{acc.username}</strong></div>
-                      <div>PW: <strong className="text-slate-900">{acc.password}</strong></div>
-                    </div>
-                  </button>
-                ))}
+                {demoStaffAccounts.map((acc) => {
+                  const meta = getStaffRoleMeta(acc.role, businessMode);
+                  const pw = data.settings.accountPasswords?.[acc.id] ?? acc.password;
+                  return (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      onClick={() => quickLogin(acc.username, pw)}
+                      className="w-full text-left p-3 rounded-md border border-slate-200 hover:border-brand hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-slate-900">
+                          {meta.label}{" "}
+                          <span className="text-xs font-normal text-slate-500">({acc.nama})</span>
+                        </div>
+                        <div className="text-xs text-slate-500 truncate mt-0.5">
+                          {acc.jabatan}
+                          {acc.linkedEmployeeId ? " · Bisa Absen & Slip Mandiri" : ""}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 tabular text-xs text-slate-600">
+                        <div>ID: <strong className="text-slate-900">{acc.username}</strong></div>
+                        <div>PW: <strong className="text-slate-900">{pw}</strong></div>
+                      </div>
+                    </button>
+                  );
+                })}
                 {demoMitraAccounts.map((m) => {
                   const loc = data.locations.find((l) => l.id === m.lokasiId);
                   return (

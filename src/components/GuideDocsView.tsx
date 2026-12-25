@@ -34,9 +34,14 @@ const ROLE_META: Record<Role, { label: string; subtitle: string; searchHint: str
     subtitle: "Panduan khusus Karyawan untuk absen foto & GPS, cek shift/riwayat, slip gaji, dan pengajuan kasbon.",
     searchHint: "Cari panduan karyawan (absen, shift, izin, slip gaji, kasbon)...",
   },
+  hr_admin: {
+    label: "Admin HR / Personalia",
+    subtitle: "Panduan khusus Admin HR untuk mengelola data karyawan & staff internal, absensi, jadwal shift, koreksi, dan UCC.",
+    searchHint: "Cari panduan HR (karyawan, staff internal, absensi, koreksi, shift, izin)...",
+  },
   korlap: {
-    label: "Korlap / Admin HR",
-    subtitle: "Panduan khusus Korlap / Admin HR untuk absensi lapangan, ACC koreksi/izin, roster shift, dan data tim.",
+    label: "Korlap / Operasional",
+    subtitle: "Panduan khusus Korlap / Operasional untuk absensi lapangan, ACC koreksi/izin, roster shift, dan data tim.",
     searchHint: "Cari panduan korlap (absensi, koreksi, izin, shift, karyawan)...",
   },
   finance: {
@@ -138,6 +143,54 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       ],
       tips: [
         "Kasbon yang sudah berstatus Dicairkan akan otomatis terpotong di slip gaji bulan berjalan sesuai nominal kewajiban.",
+      ],
+    },
+  ],
+
+  hr_admin: [
+    {
+      id: "hr-dashboard",
+      title: "Dashboard HR & Pemantauan Kehadiran",
+      summary: "Memantau kehadiran karyawan lapangan maupun staff internal, antrean ACC, dan status penempatan unit.",
+      screenId: "dashboard",
+      screenCaption: "Pratinjau Dashboard HR — Pantau kehadiran harian, antrean persetujuan, dan ringkasan unit.",
+      steps: [
+        "Periksa ringkasan Hadir Hari Ini, Perlu Dicek, dan Antrean ACC di halaman Dashboard.",
+        "Gunakan filter lokasi atau kategori Internal / Mitra pada menu Data Karyawan untuk mengecek status tim.",
+        "Proses persetujuan koreksi absensi, izin/sakit/cuti, dan pendaftaran karyawan baru secara langsung.",
+      ],
+      tips: [
+        "Jika akun HR Anda ditautkan ke absensi & gaji internal, gunakan menu Absen & Slip Saya untuk check-in harian dan melihat slip gaji pribadi.",
+      ],
+    },
+    {
+      id: "hr-karyawan",
+      title: "Kelola Data Karyawan & Staff Internal",
+      summary: "Mendaftarkan karyawan baru, memperbarui jabatan/shift/rekening, dan mengelola data lintas unit.",
+      screenId: "karyawan",
+      screenCaption: "Pratinjau Data Karyawan — Filter Semua, Staff Internal, atau Karyawan Mitra dengan cepat.",
+      steps: [
+        "Buka menu Data Karyawan dan pilih filter Semua, Staff Internal, atau Karyawan Mitra.",
+        "Klik + Tambah Karyawan untuk mendaftarkan personel baru lengkap dengan NIK 16 digit, jabatan, dan penempatan.",
+        "Gunakan tombol detail atau edit untuk memperbarui shift, mode GPS absen, rekening, atau status kerja.",
+      ],
+      tips: [
+        "Staff Internal otomatis terpisah dari rekap UCC & tagihan Mitra sehingga tidak ikut tertagih ke klien.",
+      ],
+    },
+    {
+      id: "hr-absensi-shift",
+      title: "Absensi Harian, Roster Shift & ACC Izin/Lembur",
+      summary: "Memverifikasi foto selfie GPS, menyusun jadwal shift, dan menindaklanjuti koreksi absensi tim.",
+      screenId: "shift",
+      screenCaption: "Pratinjau Absensi & Shift — Verifikasi kehadiran dan kelola jadwal kerja tim.",
+      steps: [
+        "Buka menu Absensi & Shift untuk memantau log harian dan melakukan input batch bila diperlukan.",
+        "Buka sub-tab Koreksi & Izin untuk menyetujui atau menolak koreksi, sakit, cuti, serta lembur.",
+        "Susun jadwal shift mingguan pada sub-tab Jadwal Shift agar perhitungan keterlambatan tetap akurat.",
+      ],
+      tips: [
+        "Pastikan seluruh pengajuan koreksi dan lembur selesai diproses sebelum periode payroll dikunci oleh Keuangan.",
       ],
     },
   ],

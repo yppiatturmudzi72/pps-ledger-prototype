@@ -48,6 +48,7 @@ import {
 } from "@/lib/backupZip";
 import { NumericInput } from "./NumericInput";
 import { UccBuilderModal } from "./UccBuilderModal";
+import { StaffManagementPanel } from "./StaffManagementPanel";
 
 interface LocationFormState {
   id: string | null;
@@ -73,7 +74,7 @@ const EMPTY_LOC_FORM: LocationFormState = {
   active: true,
 };
 
-type SettingsTabId = "umum" | "perusahaan" | "mitra" | "koperasi" | "backup";
+type SettingsTabId = "umum" | "perusahaan" | "staff" | "mitra" | "koperasi" | "backup";
 
 export function SettingsView() {
   const {
@@ -418,6 +419,7 @@ export function SettingsView() {
   const tabs: { id: SettingsTabId; label: string }[] = [
     { id: "umum", label: "Umum & Mode Bisnis" },
     { id: "perusahaan", label: `Perusahaan & Geofence (${data.locations.length})` },
+    { id: "staff", label: `Akun & Staff Internal (${(data.staffAccounts || []).length || 4})` },
     ...(outsourcingEnabled
       ? [{ id: "mitra" as SettingsTabId, label: `Akses PIC Mitra (${(data.mitraAccounts || []).length})` }]
       : []),
@@ -931,6 +933,9 @@ export function SettingsView() {
           </div>
         </div>
       )}
+
+      {/* TAB: AKUN & STAFF INTERNAL */}
+      {effectiveTab === "staff" && <StaffManagementPanel />}
 
       {/* TAB 3: AKSES PIC MITRA / KLIEN */}
       {effectiveTab === "mitra" && outsourcingEnabled && (

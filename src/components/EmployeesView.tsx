@@ -15,6 +15,8 @@ import {
   resolveWorkRuleForLocation,
 } from "@/lib/workRules";
 import type { Employee } from "@/lib/types";
+import { canViewInternalStaff, getSessionScopedLocationIds } from "@/lib/staffConfig";
+import { resolveEmployeeSalaryStructure } from "@/lib/payrollConfig";
 import { CvPdfPreviewModal, KtpPreviewModal, StatusBadge } from "./ui";
 import { NumericInput } from "./NumericInput";
 import { AdminEmployeeDetailView } from "./AdminEmployeeDetailView";
@@ -33,11 +35,16 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   } = useApp();
   const session = data.session!;
   const isKorlap = session.role === "korlap";
-  const canEdit = session.role === "super_admin" || isKorlap;
+  const canEdit = session.role === "super_admin" || session.role === "hr_admin" || isKorlap;
+  const canSeeInternal = canViewInternalStaff(session);
+  const scopedLocIds = getSessionScopedLocationIds(session);
 
   const [listTab, setListTab] = useState<"master" | "pending">("master");
+  const [groupFilter, setGroupFilter] = useState<"all" | "internal" | "mitra">("all");
   const [search, setSearch] = useState("");
-  const [lokasi, setLokasi] = useState(isKorlap ? session.lokasiId || "loc-1" : initialLokasi || "");
+  const [lokasi, setLokasi] = useState(
+    scopedLocIds && scopedLocIds.length === 1 ? scopedLocIds[0] : initialLokasi || ""
+  );
   const [statusFilter, setStatusFilter] = useState("");
   const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<Employee | null>(null);
@@ -68,14 +75,22 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const [bulkRuleId, setBulkRuleId] = useState<string>("");
 
   // Strict numeric form fields + dynamic add-modal location
-  const [addLokasiId, setAddLokasiId] = useState(isKorlap ? session.lokasiId || "loc-1" : data.locations[0]?.id || "loc-1");
+  const [addLokasiId, setAddLokasiId] = useState(
+    scopedLocIds?.[0] || data.locations[0]?.id || "loc-1"
+  );
   const [nikVal, setNikVal] = useState("");
   const [noKkVal, setNoKkVal] = useState("");
   const [noHpVal, setNoHpVal] = useState("");
   const [noRekVal, setNoRekVal] = useState("");
 
-  const scopedLocs = isKorlap ? data.locations.filter((l) => l.id === session.lokasiId) : data.locations;
-  const allScoped = isKorlap ? data.employees.filter((e) => e.lokasiId === session.lokasiId) : data.employees;
+  const scopedLocs = scopedLocIds
+    ? data.locations.filter((l) => scopedLocIds.includes(l.id))
+    : data.locations;
+  const allScoped = data.employees.filter((e) => {
+    if (!canSeeInternal && e.isInternalStaff) return false;
+    if (scopedLocIds && !scopedLocIds.includes(e.lokasiId)) return false;
+    return true;
+  });
   const pendingList = allScoped
     .filter((e) => e.status === "Menunggu ACC")
     .sort((a, b) => a.nama.localeCompare(b.nama, "id", { sensitivity: "base" }));
@@ -86,12 +101,27 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
     .filter((e) => e.status !== "Menunggu ACC" && e.status !== "Ditolak")
     .sort((a, b) => a.nama.localeCompare(b.nama, "id", { sensitivity: "base" }));
 
+  const internalCount = base.filter((e) => e.isInternalStaff).length;
+  const mitraEmpCount = base.filter((e) => !e.isInternalStaff).length;
+
   const q = search.toLowerCase();
   const filtered = base
     .filter((e) => {
+      if (canSeeInternal && groupFilter === "internal" && !e.isInternalStaff) return false;
+      if (canSeeInternal && groupFilter === "mitra" && e.isInternalStaff) return false;
       if (lokasi && e.lokasiId !== lokasi) return false;
       if (statusFilter && e.status !== statusFilter) return false;
-      if (q && !(e.nama.toLowerCase().includes(q) || e.nik.includes(q) || e.noKk.includes(q))) return false;
+      if (
+        q &&
+        !(
+          e.nama.toLowerCase().includes(q) ||
+          e.nik.includes(q) ||
+          e.noKk.includes(q) ||
+          (e.jabatan || "").toLowerCase().includes(q)
+        )
+      ) {
+        return false;
+      }
       return true;
     })
     .sort((a, b) => a.nama.localeCompare(b.nama, "id", { sensitivity: "base" }));
@@ -158,6 +188,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       nik: nikVal,
       noKk: noKkVal,
       nama: String(fd.get("nama")),
+      jabatan: String(fd.get("jabatan") || "").trim() || undefined,
       tempatLahir: String(fd.get("tempatLahir")),
       tglLahir: String(fd.get("tglLahir")),
       alamat: String(fd.get("alamat")),
@@ -390,7 +421,30 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
         <>
 
       {/* Controls */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-[13px]">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 text-[13px]">
+        {canSeeInternal && internalCount > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pb-2.5 border-b border-slate-100">
+            {[
+              { id: "all" as const, label: `Semua (${base.length})` },
+              { id: "internal" as const, label: `Staff Internal (${internalCount})` },
+              { id: "mitra" as const, label: `Karyawan Lapangan / Mitra (${mitraEmpCount})` },
+            ].map((seg) => (
+              <button
+                key={seg.id}
+                type="button"
+                onClick={() => setGroupFilter(seg.id)}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer transition ${
+                  groupFilter === seg.id
+                    ? "bg-brand text-white"
+                    : "bg-slate-100 text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {seg.label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
         <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 flex-1">
           <div className="relative col-span-2 lg:w-56">
             <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -398,12 +452,12 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama, NIK, No KK..."
+              placeholder="Cari nama, jabatan, NIK..."
               className="w-full pl-9 pr-3 py-2 rounded-md border border-slate-300 focus:outline-none focus:border-brand"
             />
           </div>
           <Select
-            disabled={isKorlap}
+            disabled={Boolean(scopedLocIds && scopedLocIds.length === 1)}
             value={lokasi}
             onChange={(e) => setLokasi(e.target.value)}
             className="lg:w-48 px-3 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50"
@@ -480,6 +534,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
             </button>
           </div>
         )}
+        </div>
       </div>
 
       {/* Bar Ubah Skema Kerja Massal (muncul saat ada karyawan diceklis) */}
@@ -559,7 +614,17 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                       </div>
                     )}
                     <div className="min-w-0">
-                      <div className="font-semibold text-[15px] text-slate-900 truncate">{e.nama}</div>
+                      <div className="font-semibold text-[15px] text-slate-900 truncate flex items-center gap-1.5">
+                        <span className="truncate">{e.nama}</span>
+                        {e.isInternalStaff && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-brand/10 text-brand shrink-0">
+                            Staff Internal
+                          </span>
+                        )}
+                      </div>
+                      {e.jabatan && (
+                        <div className="text-xs font-medium text-slate-600 truncate">{e.jabatan}</div>
+                      )}
                       <div className="text-xs text-slate-500 tabular mt-0.5">NIK: {e.nik}</div>
                     </div>
                   </div>
@@ -570,10 +635,24 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                     <div className="text-xs text-slate-500">Lokasi &amp; Skema</div>
                     <div className="font-medium text-slate-900 truncate">{loc?.nama}</div>
                     <div className="text-xs text-slate-500 tabular truncate">
-                      {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"} &middot;{" "}
-                      <span className={isCustom ? "text-amber-700 font-semibold" : "text-slate-500"}>
-                        {isCustom ? "Khusus" : "Default"}
-                      </span>
+                      {e.isInternalStaff ? (
+                        e.staffSalaryPackage && e.staffSalaryPackage.monthlyBaseSalary > 0 ? (
+                          <span className="text-brand font-medium">
+                            Paket Individual &middot; {fmtRp(e.staffSalaryPackage.monthlyBaseSalary)}/bln
+                          </span>
+                        ) : (
+                          <span className="text-amber-700 font-semibold">Paket Gaji Belum Diatur</span>
+                        )
+                      ) : resolveEmployeeSalaryStructure(data, e)?.salaryType === "monthly_fixed" ? (
+                        <span className="text-brand font-medium">Gaji Bulanan Tetap</span>
+                      ) : (
+                        <>
+                          {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"} &middot;{" "}
+                          <span className={isCustom ? "text-amber-700 font-semibold" : "text-slate-500"}>
+                            {isCustom ? "Khusus" : "Default"}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <div className="min-w-0"><div className="text-xs text-slate-500">Rekening</div><div className="tabular text-slate-800 truncate">{e.bank} &bull; {e.noRek}</div></div>
@@ -648,7 +727,17 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                         </div>
                       )}
                       <div className="min-w-0">
-                        <div className="font-semibold text-slate-900 truncate">{e.nama}</div>
+                        <div className="font-semibold text-slate-900 truncate flex items-center gap-1.5">
+                          <span className="truncate">{e.nama}</span>
+                          {e.isInternalStaff && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-brand/10 text-brand shrink-0">
+                              Internal
+                            </span>
+                          )}
+                        </div>
+                        {e.jabatan && (
+                          <div className="text-[11px] font-medium text-slate-600 truncate">{e.jabatan}</div>
+                        )}
                         <div className="text-xs text-slate-500 tabular">{e.nik}</div>
                       </div>
                     </div>
@@ -656,10 +745,39 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                   <td className="py-3 px-2.5 2xl:px-3.5">
                     <div className="text-slate-900">{loc?.nama}</div>
                     <div className="text-xs text-slate-500 tabular">
-                      {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"} &middot; {fmtRp(rule.dailyRate)}/hr &middot;{" "}
-                      <span className={isCustom ? "text-amber-700 font-semibold" : "text-slate-500"}>
-                        {isCustom ? "Khusus" : "Default"}
-                      </span>
+                      {(() => {
+                        if (e.isInternalStaff) {
+                          const pkg = e.staffSalaryPackage;
+                          if (pkg && pkg.monthlyBaseSalary > 0) {
+                            return (
+                              <span className="text-brand font-medium">
+                                Paket Individual &middot; {fmtRp(pkg.monthlyBaseSalary)}/bln
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="text-amber-700 font-semibold">
+                              Paket Gaji Belum Diatur
+                            </span>
+                          );
+                        }
+                        const empStr = resolveEmployeeSalaryStructure(data, e);
+                        if (empStr?.salaryType === "monthly_fixed") {
+                          return (
+                            <span className="text-brand font-medium">
+                              Bulanan Tetap &middot; {fmtRp(empStr.monthlyBaseSalary || 0)}/bln
+                            </span>
+                          );
+                        }
+                        return (
+                          <>
+                            {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"} &middot; {fmtRp(rule.dailyRate)}/hr &middot;{" "}
+                            <span className={isCustom ? "text-amber-700 font-semibold" : "text-slate-500"}>
+                              {isCustom ? "Khusus" : "Default"}
+                            </span>
+                          </>
+                        );
+                      })()}
                     </div>
                   </td>
                   <td className="py-3 px-2.5 2xl:px-3.5">
@@ -799,6 +917,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                   />
                 </div>
                 <div><label className="block text-[13px] font-medium text-slate-700 mb-1">Nama Lengkap*</label><input name="nama" required className="w-full px-3 py-2 rounded-md border border-slate-300" /></div>
+                <div><label className="block text-[13px] font-medium text-slate-700 mb-1">Jabatan / Posisi (Opsional)</label><input name="jabatan" placeholder="Misal: Operator Gudang / Admin" className="w-full px-3 py-2 rounded-md border border-slate-300" /></div>
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1">No HP / WA*</label>
                   <NumericInput

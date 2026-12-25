@@ -1,5 +1,6 @@
 import type {
   AppDataState,
+  AppSettings,
   DeductionPreset,
   Employee,
   LocationItem,
@@ -9,6 +10,8 @@ import type {
   SalaryComponent,
   SalaryComponentCalcType,
   SalaryStructure,
+  StaffDeductionPolicy,
+  StaffSalaryPackage,
   WorkRule,
 } from "./types";
 import { DEFAULT_WORK_RULES, resolveLocationDefaultWorkRule } from "./workRules";
@@ -162,10 +165,171 @@ export function structureHasBpjs(
   return labels;
 }
 
+export const DEFAULT_STAFF_DEDUCTION_POLICY: StaffDeductionPolicy = {
+  deductAlpaProrata: true,
+  monthlyWorkingDays: 25,
+  bpjsJhtEnabled: true,
+  bpjsJhtPercent: 2,
+  bpjsKesEnabled: true,
+  bpjsKesPercent: 1,
+  bpjsJpEnabled: false,
+  bpjsJpPercent: 1,
+  routineDeductions: [],
+};
+
+export function resolveStaffDeductionPolicy(
+  settings?: Pick<AppSettings, "staffDeductionPolicy">
+): StaffDeductionPolicy {
+  const raw = settings?.staffDeductionPolicy;
+  if (!raw) {
+    return {
+      ...DEFAULT_STAFF_DEDUCTION_POLICY,
+      routineDeductions: [],
+    };
+  }
+  return {
+    deductAlpaProrata: raw.deductAlpaProrata !== false,
+    monthlyWorkingDays: Math.max(1, Math.min(31, Math.round(Number(raw.monthlyWorkingDays) || 25))),
+    bpjsJhtEnabled: Boolean(raw.bpjsJhtEnabled),
+    bpjsJhtPercent: Math.max(0, Number(raw.bpjsJhtPercent) || 0),
+    bpjsKesEnabled: Boolean(raw.bpjsKesEnabled),
+    bpjsKesPercent: Math.max(0, Number(raw.bpjsKesPercent) || 0),
+    bpjsJpEnabled: Boolean(raw.bpjsJpEnabled),
+    bpjsJpPercent: Math.max(0, Number(raw.bpjsJpPercent) || 0),
+    routineDeductions: Array.isArray(raw.routineDeductions)
+      ? raw.routineDeductions.map((r) => ({
+          id: r.id,
+          nama: (r.nama || "").trim(),
+          nominal: Math.max(0, Math.round(Number(r.nominal) || 0)),
+          active: r.active !== false,
+        }))
+      : [],
+  };
+}
+
+export function isStaffEnrolledBpjs(pkg: StaffSalaryPackage | undefined): boolean {
+  if (!pkg) return false;
+  if (typeof pkg.enrollBpjs === "boolean") return pkg.enrollBpjs;
+  return Boolean(
+    (pkg.bpjsJhtPercent || 0) > 0 || (pkg.bpjsKesPercent || 0) > 0 || (pkg.bpjsJpPercent || 0) > 0
+  );
+}
+
+export function getStaffPackageBpjsLabels(
+  pkg: StaffSalaryPackage | undefined,
+  policy: StaffDeductionPolicy
+): string[] {
+  if (!isStaffEnrolledBpjs(pkg)) return [];
+  const labels: string[] = [];
+  if (policy.bpjsJhtEnabled && policy.bpjsJhtPercent > 0) {
+    labels.push(`BPJS TK — JHT Karyawan (${policy.bpjsJhtPercent}%)`);
+  }
+  if (policy.bpjsJpEnabled && policy.bpjsJpPercent > 0) {
+    labels.push(`BPJS TK — Jaminan Pensiun (${policy.bpjsJpPercent}%)`);
+  }
+  if (policy.bpjsKesEnabled && policy.bpjsKesPercent > 0) {
+    labels.push(`BPJS Kesehatan Karyawan (${policy.bpjsKesPercent}%)`);
+  }
+  return labels;
+}
+
+export function computeIndividualStaffPackageLines(
+  pkg: StaffSalaryPackage,
+  policy: StaffDeductionPolicy
+): {
+  earningLines: PayrollComponentLine[];
+  deductionLines: PayrollComponentLine[];
+  tunjanganTotal: number;
+  potonganStrukturTotal: number;
+} {
+  const earningLines: PayrollComponentLine[] = [];
+  const deductionLines: PayrollComponentLine[] = [];
+  const base = Math.max(0, Math.round(pkg.monthlyBaseSalary || 0));
+
+  for (const alw of pkg.allowances || []) {
+    const nom = Math.max(0, Math.round(Number(alw.nominal) || 0));
+    const nama = (alw.nama || "").trim();
+    if (!nama || nom <= 0) continue;
+    earningLines.push({
+      id: alw.id,
+      kode: "TJ-IND",
+      nama,
+      kategori: "earning",
+      nominal: nom,
+      detail: "Tunjangan tetap individual / bulan",
+    });
+  }
+
+  // Potongan BPJS mengikuti Kebijakan Kantor terpusat jika staff dicentang "Ikut BPJS Kantor"
+  if (isStaffEnrolledBpjs(pkg) && base > 0) {
+    if (policy.bpjsJhtEnabled && policy.bpjsJhtPercent > 0) {
+      deductionLines.push({
+        id: "staff-bpjs-jht",
+        kode: "PT-JHT",
+        nama: "BPJS TK — JHT Karyawan",
+        kategori: "deduction",
+        nominal: Math.round((base * policy.bpjsJhtPercent) / 100),
+        detail: `${policy.bpjsJhtPercent}% × gaji pokok (Kebijakan Kantor)`,
+      });
+    }
+    if (policy.bpjsJpEnabled && policy.bpjsJpPercent > 0) {
+      deductionLines.push({
+        id: "staff-bpjs-jp",
+        kode: "PT-JP",
+        nama: "BPJS TK — Jaminan Pensiun",
+        kategori: "deduction",
+        nominal: Math.round((base * policy.bpjsJpPercent) / 100),
+        detail: `${policy.bpjsJpPercent}% × gaji pokok (Kebijakan Kantor)`,
+      });
+    }
+    if (policy.bpjsKesEnabled && policy.bpjsKesPercent > 0) {
+      deductionLines.push({
+        id: "staff-bpjs-kes",
+        kode: "PT-KES",
+        nama: "BPJS Kesehatan Karyawan",
+        kategori: "deduction",
+        nominal: Math.round((base * policy.bpjsKesPercent) / 100),
+        detail: `${policy.bpjsKesPercent}% × gaji pokok (Kebijakan Kantor)`,
+      });
+    }
+  }
+
+  // Potongan rutin seragam se-kantor dari Kebijakan Potongan Staff Internal
+  for (const rd of policy.routineDeductions || []) {
+    if (!rd.active || !rd.nama || rd.nominal <= 0) continue;
+    deductionLines.push({
+      id: `staff-rd-${rd.id}`,
+      kode: "PT-STF",
+      nama: rd.nama,
+      kategori: "deduction",
+      nominal: Math.round(rd.nominal),
+      detail: "Potongan rutin kantor / bulan",
+    });
+  }
+
+  return {
+    earningLines,
+    deductionLines,
+    tunjanganTotal: earningLines.reduce((s, l) => s + l.nominal, 0),
+    potonganStrukturTotal: deductionLines.reduce((s, l) => s + l.nominal, 0),
+  };
+}
+
 export function getStructureBpjsInfo(
-  data: Pick<AppDataState, "salaryStructures" | "salaryComponents" | "locations" | "workRules">,
+  data: Pick<AppDataState, "salaryStructures" | "salaryComponents" | "locations" | "workRules"> & {
+    settings?: AppSettings;
+  },
   emp: Employee
 ): { hasBpjs: boolean; structureName: string; labels: string[] } {
+  if (emp.isInternalStaff) {
+    const policy = resolveStaffDeductionPolicy(data.settings);
+    const labels = getStaffPackageBpjsLabels(emp.staffSalaryPackage, policy);
+    return {
+      hasBpjs: labels.length > 0,
+      structureName: "Kebijakan BPJS Staff Internal",
+      labels,
+    };
+  }
   const st = resolveEmployeeSalaryStructure(data, emp);
   const labels = structureHasBpjs(st, data.salaryComponents);
   return {
@@ -188,12 +352,31 @@ export function resolveDeductionPresets(presets?: DeductionPreset[]): DeductionP
 }
 
 export function getMatchingStructureDeductionLabels(
-  data: Pick<AppDataState, "salaryStructures" | "salaryComponents" | "locations" | "workRules">,
+  data: Pick<AppDataState, "salaryStructures" | "salaryComponents" | "locations" | "workRules"> & {
+    settings?: AppSettings;
+  },
   emp: Employee,
   jenis: string
 ): { structureName: string; labels: string[] } {
   const query = (jenis || "").trim().toLowerCase();
   if (query.length < 3) return { structureName: "Default Perusahaan", labels: [] };
+  if (emp.isInternalStaff) {
+    const policy = resolveStaffDeductionPolicy(data.settings);
+    const labels: string[] = [];
+    for (const rd of policy.routineDeductions || []) {
+      if (!rd.active || rd.nominal <= 0) continue;
+      const rdNama = (rd.nama || "").trim().toLowerCase();
+      if (!rdNama) continue;
+      const isMatch =
+        rdNama === query ||
+        rdNama.includes(query) ||
+        (rdNama.length >= 4 && query.includes(rdNama));
+      if (isMatch) {
+        labels.push(`${rd.nama} (Rp ${Math.round(rd.nominal).toLocaleString("id-ID")})`);
+      }
+    }
+    return { structureName: "Kebijakan Potongan Staff Internal", labels };
+  }
   const st = resolveEmployeeSalaryStructure(data, emp);
   if (!st || !st.components?.length) {
     return { structureName: st?.nama || "Default Perusahaan", labels: [] };
@@ -267,11 +450,48 @@ export function createDefaultStructureForLocation(
   };
 }
 
+export function createDefaultStaffMonthlyStructure(hqLocId = "loc-hq"): SalaryStructure {
+  return {
+    id: "str-staff-bulanan",
+    kode: "STR-STAFF",
+    nama: "Struktur Gaji Bulanan — Staff Internal",
+    lokasiId: hqLocId,
+    salaryType: "monthly_fixed",
+    monthlyBaseSalary: 4500000,
+    monthlyWorkingDays: 25,
+    deductAlpaProrata: true,
+    allowOvertime: false,
+    workRuleId: "wr-8h-block",
+    dailyRate: 180000,
+    overtimeHourlyRate: 25000,
+    graceMinutes: 15,
+    latePenaltyMode: "none",
+    latePenaltyPerMinute: 0,
+    latePenaltyBlockMinutes: 30,
+    latePenaltyPerBlock: 0,
+    earlyOutPenaltyEnabled: false,
+    components: [
+      { componentId: "cmp-jabatan", value: 500000, active: true },
+      { componentId: "cmp-makan", value: 20000, active: true },
+      { componentId: "cmp-transport", value: 15000, active: true },
+      { componentId: "cmp-bpjs-jht", value: 2, active: true },
+      { componentId: "cmp-bpjs-kes", value: 1, active: true },
+    ],
+    isDefaultForLocation: true,
+    active: true,
+  };
+}
+
 export function createDefaultSalaryStructures(
   locations: LocationItem[],
   workRules: WorkRule[]
 ): SalaryStructure[] {
-  return locations.map((loc) => createDefaultStructureForLocation(loc, workRules));
+  const list: SalaryStructure[] = [];
+  for (const loc of locations) {
+    if (loc.id === "loc-hq") continue; // Staff internal menggunakan Paket Gaji Individual eksplisit, bukan template lokasi
+    list.push(createDefaultStructureForLocation(loc, workRules));
+  }
+  return list;
 }
 
 function monthLastDayIso(ym: string): string {

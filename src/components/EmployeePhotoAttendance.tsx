@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, TODAY_DATE, calcAutoShiftDuration, fmtDateId, fmtMonthId, fmtRp, haversineMeters } from "@/lib/seed";
-import type { AttendanceRecord, Employee, LocationItem } from "@/lib/types";
+import type { AttendanceGpsMode, AttendanceRecord, Employee, LocationItem } from "@/lib/types";
 import {
   calcDailyWageByRule,
   calcLateMinutes,
@@ -25,6 +25,8 @@ import {
   resolveEmployeeShiftForDate,
   resolveEmployeeWorkRule,
 } from "@/lib/workRules";
+import { resolveEmployeeSalaryStructure } from "@/lib/payrollConfig";
+import { ATTENDANCE_GPS_MODE_LABELS } from "@/lib/staffConfig";
 import { StatusBadge } from "./ui";
 
 interface GpsFix {
@@ -413,7 +415,51 @@ export function EmployeePhotoAttendance({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gps]);
 
-  const isInsideRadius = gps !== null && gps.distanceMeters <= locRadius;
+  const gpsMode: AttendanceGpsMode = emp.attendanceGpsMode || "locked";
+  const empStructure = resolveEmployeeSalaryStructure(data, emp);
+  const isMonthlySalary = Boolean(emp.isInternalStaff) || empStructure?.salaryType === "monthly_fixed";
+
+  const multiEvaluation = (() => {
+    if (!gps || gpsMode !== "multi") return null;
+    const allowedIds = Array.from(new Set([emp.lokasiId, ...(emp.allowedAttendanceLokasiIds || [])]));
+    const candidates = data.locations.filter((l) => allowedIds.includes(l.id));
+    const evaluated = candidates.map((c) => {
+      const dist =
+        c.id === loc.id && gps.isSimulated
+          ? gps.distanceMeters
+          : haversineMeters(gps.lat, gps.lng, c.lat, c.lng);
+      return { loc: c, dist, inside: dist <= c.radiusMeters };
+    });
+    const insideHit = evaluated.filter((x) => x.inside).sort((a, b) => a.dist - b.dist)[0];
+    const nearest = evaluated.sort((a, b) => a.dist - b.dist)[0];
+    return { insideHit, nearest, count: candidates.length };
+  })();
+
+  const isInsideRadius =
+    gps !== null &&
+    (gpsMode === "mobile"
+      ? true
+      : gpsMode === "multi"
+        ? Boolean(multiEvaluation?.insideHit)
+        : gps.distanceMeters <= locRadius);
+
+  const gpsStatusLabel = (() => {
+    if (!gps) return null;
+    if (gpsMode === "mobile") {
+      return `Mode Mobile / Dinas Luar (${gps.distanceMeters.toLocaleString("id-ID")} m)`;
+    }
+    if (gpsMode === "multi" && multiEvaluation?.insideHit) {
+      return `Dalam radius: ${multiEvaluation.insideHit.loc.nama} (${multiEvaluation.insideHit.dist} m)`;
+    }
+    if (gpsMode === "multi" && multiEvaluation?.nearest) {
+      return `Luar radius (${multiEvaluation.nearest.dist.toLocaleString("id-ID")} m dari ${multiEvaluation.nearest.loc.nama})`;
+    }
+    if (isInsideRadius) {
+      return `Dalam radius (${gps.distanceMeters} m)`;
+    }
+    return `Luar radius (${gps.distanceMeters.toLocaleString("id-ID")} m / maks ${locRadius} m)`;
+  })();
+
   const canSubmit = !locked && isInsideRadius && !!photoDataUrl && attendanceStage !== "done";
 
   const handleSubmitAttendance = () => {
@@ -461,10 +507,15 @@ export function EmployeePhotoAttendance({
             </div>
             <h2 className="text-lg font-bold tracking-tight text-slate-900 truncate mt-0.5">{loc.nama}</h2>
             <p className="text-xs text-slate-500 truncate mt-0.5">
-              {workRule.wageMode === "block"
-                ? `Gaji Blok ${workRule.standardHours}j (<${workRule.halfDayMinHours}j=0 · ${workRule.halfDayMinHours}–${workRule.fullDayMinHours - 1}j=50% · ≥${workRule.fullDayMinHours}j=100%)`
-                : `Proporsional ${workRule.standardHours}j (${fmtRp(workRule.dailyRate)}/hari)`}{" "}
+              {isMonthlySalary
+                ? emp.isInternalStaff
+                  ? "Gaji Bulanan Tetap (Paket Individual)"
+                  : `Gaji Bulanan Tetap (${empStructure?.nama || "Staff Internal"})`
+                : workRule.wageMode === "block"
+                  ? `Gaji Blok ${workRule.standardHours}j (<${workRule.halfDayMinHours}j=0 · ${workRule.halfDayMinHours}–${workRule.fullDayMinHours - 1}j=50% · ≥${workRule.fullDayMinHours}j=100%)`
+                  : `Proporsional ${workRule.standardHours}j (${fmtRp(workRule.dailyRate)}/hari)`}{" "}
               &middot; {formatLatePenaltySummary(workRule)}
+              {gpsMode !== "locked" ? ` · GPS: ${ATTENDANCE_GPS_MODE_LABELS[gpsMode].shortLabel}` : ""}
             </p>
           </div>
           <div className="flex items-center justify-between sm:flex-col sm:items-end gap-1.5 shrink-0">
@@ -565,9 +616,11 @@ export function EmployeePhotoAttendance({
               {hasPhotoOut && todayRec ? (
                 <div className="text-xs text-slate-600 tabular space-y-0.5">
                   <div className="font-semibold text-brand">
-                    {todayRec.durasiJam} Jam &bull; {fmtRp(todayRec.nominalUpah)}
+                    {isMonthlySalary
+                      ? `${todayRec.durasiJam} Jam • Gaji Bulanan Tetap`
+                      : `${todayRec.durasiJam} Jam • ${fmtRp(todayRec.nominalUpah)}`}
                   </div>
-                  <div>Jarak GPS: {todayRec.distanceOut ?? todayRec.distanceIn ?? 0} m dari pabrik</div>
+                  <div>Jarak GPS: {todayRec.distanceOut ?? todayRec.distanceIn ?? 0} m</div>
                 </div>
               ) : hasPhotoIn ? (
                 <div className="text-xs text-slate-600 tabular space-y-0.5">
@@ -727,11 +780,11 @@ export function EmployeePhotoAttendance({
                   </>
                 ) : gps && isInsideRadius ? (
                   <>
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Dalam radius ({gps.distanceMeters} m)
+                    <CheckCircle2 className="w-3.5 h-3.5" /> {gpsStatusLabel}
                   </>
                 ) : gps ? (
                   <>
-                    <AlertTriangle className="w-3.5 h-3.5" /> Luar radius ({gps.distanceMeters.toLocaleString("id-ID")} m / maks {locRadius} m)
+                    <AlertTriangle className="w-3.5 h-3.5" /> {gpsStatusLabel}
                   </>
                 ) : (
                   <>GPS otomatis saat kamera dibuka</>
@@ -992,11 +1045,9 @@ export function EmployeePhotoAttendance({
                     <Loader2 className="w-3.5 h-3.5 animate-spin" /> Mencari GPS...
                   </span>
                 ) : gps && isInsideRadius ? (
-                  <span className="text-teal-700 font-semibold">Dalam radius ({gps.distanceMeters} m)</span>
+                  <span className="text-teal-700 font-semibold">{gpsStatusLabel}</span>
                 ) : gps ? (
-                  <span className="text-red-700 font-semibold">
-                    Luar radius ({gps.distanceMeters.toLocaleString("id-ID")} m)
-                  </span>
+                  <span className="text-red-700 font-semibold">{gpsStatusLabel}</span>
                 ) : (
                   <span className="text-amber-700 font-medium">GPS belum aktif</span>
                 )}

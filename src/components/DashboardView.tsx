@@ -30,6 +30,7 @@ import {
 import { downloadFullExcelReport } from "@/lib/fullReportExcel";
 import { calculateLocationUcc } from "@/lib/ucc";
 import { resolveEmployeeShiftForDate } from "@/lib/workRules";
+import { canViewInternalStaff, getSessionScopedLocationIds } from "@/lib/staffConfig";
 import { StatusBadge } from "./ui";
 import { AttendanceReminderCard } from "./AttendanceReminderCard";
 
@@ -74,9 +75,18 @@ export function DashboardView() {
   const [rejectReason, setRejectReason] = useState("");
   const [disburseTargetId, setDisburseTargetId] = useState<string | null>(null);
 
-  const activeLocId = isKorlap ? session.lokasiId || "loc-1" : dashLokasi;
-  const scopedLocs = isKorlap ? data.locations.filter((l) => l.id === session.lokasiId) : data.locations;
-  const baseEmps = isKorlap ? data.employees.filter((e) => e.lokasiId === session.lokasiId) : data.employees;
+  const scopedLocIds = getSessionScopedLocationIds(session);
+  const canSeeInternal = canViewInternalStaff(session);
+  const activeLocId =
+    scopedLocIds && scopedLocIds.length === 1 ? scopedLocIds[0] : dashLokasi;
+  const scopedLocs = scopedLocIds
+    ? data.locations.filter((l) => scopedLocIds.includes(l.id))
+    : data.locations;
+  const baseEmps = data.employees.filter((e) => {
+    if (!canSeeInternal && e.isInternalStaff) return false;
+    if (scopedLocIds && !scopedLocIds.includes(e.lokasiId)) return false;
+    return true;
+  });
   const emps = activeLocId ? baseEmps.filter((e) => e.lokasiId === activeLocId) : baseEmps;
   const empIdSet = new Set(emps.map((e) => e.id));
 

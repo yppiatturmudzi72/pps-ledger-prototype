@@ -3,20 +3,34 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import type {
   AppDataState,
+  AppModulePermission,
   AppSettings,
+  AttendanceGpsMode,
   Employee,
   EmployeeStatus,
+  FinanceAccount,
+  FinanceCategory,
+  FinanceLiability,
+  FinanceSettings,
+  FinanceTransaction,
+  FixedAsset,
+  InvoicePayment,
   LeaveRequest,
   LeaveType,
   LocationItem,
   MitraAccount,
   PayrollPeriod,
   PayrollPeriodStatus,
+  RecurringExpense,
   SalaryComponent,
   SalaryStructure,
   SessionUser,
   ShiftAssignment,
   ShiftDefinition,
+  StaffAccount,
+  StaffDeductionPolicy,
+  StaffRoleTemplate,
+  StaffSalaryPackage,
   UccConfig,
   UccDocumentRecord,
   WorkRule,
@@ -32,6 +46,7 @@ import {
   fmtRp,
   getPayrollSummary,
   getWeekMondayIso,
+  haversineMeters,
 } from "./seed";
 import {
   DEFAULT_SHIFTS,
@@ -57,12 +72,31 @@ import {
   createDefaultSalaryStructures,
   createDefaultStructureForLocation,
   DEFAULT_SALARY_COMPONENTS,
+  DEFAULT_STAFF_DEDUCTION_POLICY,
   getPreviousMonthStr,
   getStructureBpjsInfo,
   isBpjsDeductionName,
   isRoutineDeductionName,
   resolveDeductionPresets,
 } from "./payrollConfig";
+import {
+  createDefaultStaffAccounts,
+  formatStaffScopeLabel,
+  getStaffRoleMeta,
+} from "./staffConfig";
+import {
+  DEFAULT_FINANCE_CATEGORIES,
+  DEFAULT_FINANCE_SETTINGS,
+  computeAccountBalances,
+  createDefaultFinanceAccounts,
+  createDefaultFinanceLiabilities,
+  createDefaultFixedAssets,
+  createDefaultRecurringExpenses,
+  createSeedFinanceTransactions,
+  isFinanceMonthLocked,
+  resolveFinanceAccounts,
+  resolveFinanceSettings,
+} from "./finance";
 
 const STORAGE_KEY = "pps_ledger_app_v2";
 
@@ -101,7 +135,14 @@ interface AppContextValue {
   ) => void;
   updateEmployeeWorkConfig: (
     empId: string,
-    patch: { workRuleId?: string; defaultShiftId?: string; salaryStructureId?: string }
+    patch: {
+      workRuleId?: string;
+      defaultShiftId?: string;
+      salaryStructureId?: string;
+      jabatan?: string;
+      attendanceGpsMode?: AttendanceGpsMode;
+      allowedAttendanceLokasiIds?: string[];
+    }
   ) => void;
   updateEmployeePhoto: (empId: string, photoDataUrl?: string) => void;
   updateAccountPhoto: (photoDataUrl?: string) => void;
@@ -236,6 +277,65 @@ interface AppContextValue {
   deletePayrollPeriod: (id: string) => { ok: boolean; error?: string };
   setActivePayrollPeriod: (id: string) => void;
   updatePayrollPeriodStatus: (id: string, status: PayrollPeriodStatus) => { ok: boolean; error?: string };
+  saveStaffAccount: (input: {
+    id?: string;
+    username: string;
+    password: string;
+    nama: string;
+    jabatan: string;
+    noHp?: string;
+    role: StaffRoleTemplate;
+    customPermissions?: AppModulePermission[];
+    lokasiIds?: string[];
+    active: boolean;
+    includeInAttendancePayroll: boolean;
+    attendanceLokasiId?: string;
+    attendanceGpsMode?: AttendanceGpsMode;
+    allowedAttendanceLokasiIds?: string[];
+    staffSalaryPackage?: StaffSalaryPackage;
+    nik?: string;
+    bank?: string;
+    noRek?: string;
+  }) => { ok: boolean; error?: string };
+  toggleStaffAccount: (id: string) => { ok: boolean; error?: string };
+  deleteStaffAccount: (id: string) => { ok: boolean; error?: string };
+  resetStaffPassword: (id: string) => string | null;
+  updateStaffDeductionPolicy: (policy: StaffDeductionPolicy) => { ok: boolean; error?: string };
+  saveFinanceAccount: (input: Omit<FinanceAccount, "id"> & { id?: string }) => { ok: boolean; error?: string };
+  deleteFinanceAccount: (id: string) => { ok: boolean; error?: string };
+  saveFinanceCategory: (input: Omit<FinanceCategory, "id"> & { id?: string }) => { ok: boolean; error?: string };
+  saveFinanceTransaction: (
+    input: Omit<FinanceTransaction, "id" | "kode" | "createdBy" | "createdAt" | "status"> & {
+      id?: string;
+      status?: FinanceTransaction["status"];
+    }
+  ) => { ok: boolean; error?: string; status?: FinanceTransaction["status"] };
+  approveFinanceTransaction: (id: string) => { ok: boolean; error?: string };
+  rejectFinanceTransaction: (id: string, reason: string) => { ok: boolean; error?: string };
+  markFinanceTransactionPaid: (id: string, accountId?: string, paidDate?: string) => { ok: boolean; error?: string };
+  deleteFinanceTransaction: (id: string) => { ok: boolean; error?: string };
+  recordInvoicePayment: (
+    input: Omit<InvoicePayment, "id" | "createdBy" | "createdAt" | "periodeBayar">
+  ) => { ok: boolean; error?: string };
+  deleteInvoicePayment: (id: string) => { ok: boolean; error?: string };
+  saveFixedAsset: (input: Omit<FixedAsset, "id"> & { id?: string }) => { ok: boolean; error?: string };
+  deleteFixedAsset: (id: string) => { ok: boolean; error?: string };
+  saveFinanceLiability: (
+    input: Omit<FinanceLiability, "id" | "payments"> & { id?: string }
+  ) => { ok: boolean; error?: string };
+  recordLiabilityPayment: (
+    liabilityId: string,
+    payload: { tanggal: string; accountId: string; principalNominal: number; interestNominal: number; notes?: string }
+  ) => { ok: boolean; error?: string };
+  deleteFinanceLiability: (id: string) => { ok: boolean; error?: string };
+  saveRecurringExpense: (input: Omit<RecurringExpense, "id"> & { id?: string }) => { ok: boolean; error?: string };
+  deleteRecurringExpense: (id: string) => { ok: boolean; error?: string };
+  generateRecurringExpenseTx: (recurringId: string, periode: string) => { ok: boolean; error?: string };
+  reconcileFinanceAccount: (accountId: string, actualBalance: number, tanggal: string, notes?: string) => { ok: boolean; error?: string; diff?: number };
+  settlePayrollObligation: (periode: string, accountId: string, tanggal: string, totalNominal: number, periodIds: string[]) => { ok: boolean; error?: string };
+  settleBpjsObligation: (periode: string, accountId: string, tanggal: string, nominal: number, notes?: string) => { ok: boolean; error?: string };
+  toggleFinancePeriodLock: (periode: string, lock: boolean, notes?: string) => { ok: boolean; error?: string };
+  updateFinanceSettings: (patch: Partial<FinanceSettings>) => { ok: boolean; error?: string };
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -313,6 +413,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   : fallback.uccConfig || createPresetUccConfig(loc, "simple_mandays"),
               };
             });
+            // Pastikan Kantor Pusat (Staff Internal) tersedia bila belum ada
+            if (!parsed.locations.some((l) => l.id === "loc-hq")) {
+              const hqSeed = seedLocs.find((l) => l.id === "loc-hq");
+              if (hqSeed) {
+                parsed.locations = [hqSeed, ...parsed.locations];
+              }
+            }
           }
           // Migrasi otomatis pengajuan izin/sakit/cuti bila belum ada di localStorage lama
           if (!Array.isArray(parsed.leaveRequests)) {
@@ -345,6 +452,65 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               parsed.locations || seedFresh.locations,
               parsed.workRules || seedFresh.workRules
             );
+          } else {
+            // Hapus template generik lama str-staff-bulanan yang tidak dipakai unit lapangan agar Struktur Gaji bersih khusus lapangan/mitra
+            parsed.salaryStructures = parsed.salaryStructures.filter((s) => s.id !== "str-staff-bulanan");
+          }
+          // Migrasi otomatis akun Staff Internal + profil karyawan internal yang terhubung
+          if (!Array.isArray(parsed.staffAccounts) || parsed.staffAccounts.length === 0) {
+            const defaultStaff = createDefaultStaffAccounts().map((acc) => ({
+              ...acc,
+              password: parsed.settings?.accountPasswords?.[acc.id] ?? acc.password,
+              photo: parsed.settings?.accountPhotos?.[acc.id] ?? acc.photo,
+            }));
+            parsed.staffAccounts = defaultStaff;
+            const existingEmpIds = new Set(parsed.employees.map((e) => e.id));
+            const internalSeedEmps = seedFresh.employees.filter(
+              (e) => e.isInternalStaff && !existingEmpIds.has(e.id)
+            );
+            if (internalSeedEmps.length > 0) {
+              parsed.employees = [...internalSeedEmps, ...parsed.employees];
+            }
+          }
+          // Migrasi otomatis Staff Internal lama agar memiliki staffSalaryPackage eksplisit (tanpa ketergantungan template)
+          const seedInternalById = new Map(
+            seedFresh.employees.filter((e) => e.isInternalStaff).map((e) => [e.id, e])
+          );
+          parsed.employees = parsed.employees.map((e) => {
+            if (!e.isInternalStaff) return e;
+            if (e.staffSalaryPackage && e.staffSalaryPackage.monthlyBaseSalary > 0) {
+              return { ...e, salaryStructureId: undefined };
+            }
+            const seedMatch = seedInternalById.get(e.id);
+            if (seedMatch?.staffSalaryPackage) {
+              return {
+                ...e,
+                staffSalaryPackage: {
+                  ...seedMatch.staffSalaryPackage,
+                  allowances: seedMatch.staffSalaryPackage.allowances.map((a) => ({ ...a })),
+                },
+                salaryStructureId: undefined,
+              };
+            }
+            return { ...e, salaryStructureId: undefined };
+          });
+          // Sinkronkan session lama dengan staffAccount terbaru bila ada
+          if (parsed.session && parsed.session.role !== "employee" && parsed.session.role !== "mitra") {
+            const matchedStaff = (parsed.staffAccounts || []).find((a) => a.id === parsed.session?.id);
+            if (matchedStaff) {
+              const mode = parsed.settings?.businessMode || "hybrid";
+              parsed.session = {
+                ...parsed.session,
+                jabatan: matchedStaff.jabatan,
+                role: matchedStaff.role,
+                roleLabel: getStaffRoleMeta(matchedStaff.role, mode).label,
+                scopeLabel: formatStaffScopeLabel(matchedStaff.lokasiIds, parsed.locations || [], matchedStaff.role),
+                lokasiIds: matchedStaff.lokasiIds,
+                lokasiId: matchedStaff.lokasiIds?.[0],
+                karyawanId: matchedStaff.linkedEmployeeId,
+                permissions: matchedStaff.customPermissions,
+              };
+            }
           }
           if (!Array.isArray(parsed.payrollPeriods) || parsed.payrollPeriods.length === 0) {
             parsed.payrollPeriods = createDefaultPayrollPeriods(CURRENT_PERIOD);
@@ -448,7 +614,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               invoiceBankName: s.invoiceBankName !== undefined ? s.invoiceBankName : fs.invoiceBankName,
               invoiceBankAccount: s.invoiceBankAccount !== undefined ? s.invoiceBankAccount : fs.invoiceBankAccount,
               invoiceBankHolder: s.invoiceBankHolder !== undefined ? s.invoiceBankHolder : fs.invoiceBankHolder,
+              staffDeductionPolicy:
+                s.staffDeductionPolicy !== undefined
+                  ? s.staffDeductionPolicy
+                  : { ...DEFAULT_STAFF_DEDUCTION_POLICY, routineDeductions: [] },
             };
+          }
+          // Migrasi otomatis modul Keuangan untuk data lama di localStorage
+          if (!Array.isArray(parsed.financeAccounts) || parsed.financeAccounts.length === 0) {
+            parsed.financeAccounts = createDefaultFinanceAccounts(
+              parsed.settings?.invoiceBankName,
+              parsed.settings?.invoiceBankAccount,
+              parsed.settings?.invoiceBankHolder
+            );
+          }
+          if (!Array.isArray(parsed.financeCategories) || parsed.financeCategories.length === 0) {
+            parsed.financeCategories = DEFAULT_FINANCE_CATEGORIES.map((c) => ({ ...c }));
+          }
+          if (!Array.isArray(parsed.financeTransactions)) {
+            parsed.financeTransactions = createSeedFinanceTransactions();
+          }
+          if (!Array.isArray(parsed.invoicePayments)) {
+            parsed.invoicePayments = [];
+          }
+          if (!Array.isArray(parsed.fixedAssets)) {
+            parsed.fixedAssets = createDefaultFixedAssets();
+          }
+          if (!Array.isArray(parsed.financeLiabilities)) {
+            parsed.financeLiabilities = createDefaultFinanceLiabilities();
+          }
+          if (!Array.isArray(parsed.recurringExpenses)) {
+            parsed.recurringExpenses = createDefaultRecurringExpenses();
+          }
+          if (!Array.isArray(parsed.financePeriodLocks)) {
+            parsed.financePeriodLocks = [];
+          }
+          if (!parsed.financeSettings) {
+            parsed.financeSettings = { ...DEFAULT_FINANCE_SETTINGS };
           }
           setData(parsed);
         }
@@ -504,15 +706,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const idTrim = identifier.trim();
       const pwTrim = password.trim();
 
-      // 1. Check staff accounts (respect custom password overrides if updated)
-      const staff = STAFF_ACCOUNTS.find((a) => {
-        const currentPw = data.settings.accountPasswords?.[a.user.id] ?? a.password;
-        return a.username.toLowerCase() === idTrim.toLowerCase() && currentPw === pwTrim;
-      });
-      if (staff) {
-        persist((prev) => ({ ...prev, session: staff.user }));
-        showToast(`Selamat datang, ${staff.user.name}`);
-        return { ok: true };
+      // 1. Check dynamic staff accounts (fallback to default accounts)
+      const staffList =
+        data.staffAccounts && data.staffAccounts.length > 0
+          ? data.staffAccounts
+          : createDefaultStaffAccounts();
+      const matchedStaff = staffList.find(
+        (a) => a.username.toLowerCase() === idTrim.toLowerCase()
+      );
+      if (matchedStaff) {
+        const currentPw = data.settings.accountPasswords?.[matchedStaff.id] ?? matchedStaff.password;
+        if (currentPw === pwTrim) {
+          if (!matchedStaff.active) {
+            return { ok: false, error: "Akun staff ini sedang dinonaktifkan oleh Admin." };
+          }
+          const mode = data.settings.businessMode || "hybrid";
+          const sessionUser: SessionUser = {
+            id: matchedStaff.id,
+            username: matchedStaff.username,
+            name: matchedStaff.nama,
+            jabatan: matchedStaff.jabatan,
+            role: matchedStaff.role,
+            roleLabel: getStaffRoleMeta(matchedStaff.role, mode).label,
+            scopeLabel: formatStaffScopeLabel(matchedStaff.lokasiIds, data.locations, matchedStaff.role),
+            lokasiIds: matchedStaff.lokasiIds,
+            lokasiId: matchedStaff.lokasiIds?.[0],
+            karyawanId: matchedStaff.linkedEmployeeId,
+            permissions: matchedStaff.customPermissions,
+          };
+          persist((prev) => ({ ...prev, session: sessionUser }));
+          showToast(`Selamat datang, ${matchedStaff.nama}`);
+          return { ok: true };
+        }
       }
 
       // 2. Check PIC Mitra / Klien accounts
@@ -587,7 +812,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: false, error: "Username / NIK atau password tidak sesuai." };
     },
-    [data.employees, data.locations, data.mitraAccounts, data.settings.accountPasswords, data.settings.businessMode, persist, showToast]
+    [
+      data.employees,
+      data.locations,
+      data.mitraAccounts,
+      data.settings.accountPasswords,
+      data.settings.businessMode,
+      data.staffAccounts,
+      persist,
+      showToast,
+    ]
   );
 
   const logout = useCallback(() => {
@@ -814,7 +1048,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateEmployeeWorkConfig = useCallback(
-    (empId: string, patch: { workRuleId?: string; defaultShiftId?: string; salaryStructureId?: string }) => {
+    (
+      empId: string,
+      patch: {
+        workRuleId?: string;
+        defaultShiftId?: string;
+        salaryStructureId?: string;
+        jabatan?: string;
+        attendanceGpsMode?: AttendanceGpsMode;
+        allowedAttendanceLokasiIds?: string[];
+      }
+    ) => {
       persist((prev) => {
         const emp = prev.employees.find((e) => e.id === empId);
         if (!emp) return prev;
@@ -822,6 +1066,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const nextRuleId = hasRulePatch ? (patch.workRuleId || undefined) : emp.workRuleId;
         const hasStructPatch = "salaryStructureId" in patch;
         const nextStructId = hasStructPatch ? (patch.salaryStructureId || undefined) : emp.salaryStructureId;
+        const nextJabatan = "jabatan" in patch ? (patch.jabatan?.trim() || undefined) : emp.jabatan;
+        const nextGpsMode = "attendanceGpsMode" in patch ? patch.attendanceGpsMode : emp.attendanceGpsMode;
+        const nextAllowedLocs =
+          "allowedAttendanceLokasiIds" in patch
+            ? patch.allowedAttendanceLokasiIds
+            : emp.allowedAttendanceLokasiIds;
         const nextRuleLabel = nextRuleId
           ? prev.workRules.find((r) => r.id === nextRuleId)?.nama || nextRuleId
           : "Ikuti Default Perusahaan";
@@ -838,6 +1088,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   workRuleId: nextRuleId,
                   salaryStructureId: nextStructId,
                   defaultShiftId: patch.defaultShiftId ?? e.defaultShiftId,
+                  jabatan: nextJabatan,
+                  attendanceGpsMode: nextGpsMode,
+                  allowedAttendanceLokasiIds: nextAllowedLocs,
                 }
               : e
           ),
@@ -846,7 +1099,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             "Karyawan",
             "Ubah Skema, Struktur & Shift",
             emp.nama,
-            `Struktur: ${nextStructLabel} • Skema: ${nextRuleLabel} • Shift: ${nextShift?.nama || "-"}`
+            `Struktur: ${nextStructLabel} • Skema: ${nextRuleLabel} • Shift: ${nextShift?.nama || "-"}${nextJabatan ? ` • Jabatan: ${nextJabatan}` : ""}`
           ),
         };
       });
@@ -911,8 +1164,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } else {
           delete nextPhotos[activeSession.id];
         }
+        const nextStaffAccounts = (prev.staffAccounts || []).map((st) =>
+          st.id === activeSession.id ? { ...st, photo: photoDataUrl || undefined } : st
+        );
+        const nextEmployees = activeSession.karyawanId
+          ? prev.employees.map((e) =>
+              e.id === activeSession.karyawanId ? { ...e, photo: photoDataUrl || undefined } : e
+            )
+          : prev.employees;
         return {
           ...prev,
+          staffAccounts: nextStaffAccounts,
+          employees: nextEmployees,
           settings: {
             ...prev.settings,
             accountPhotos: nextPhotos,
@@ -1149,12 +1412,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         showToast("Password berhasil diperbarui.");
         return { ok: true };
       }
-      const staff = STAFF_ACCOUNTS.find((a) => a.user.id === ses.id);
-      if (!staff) return { ok: false, error: "Akun tidak ditemukan." };
-      const currentPw = data.settings.accountPasswords?.[ses.id] ?? staff.password;
+      const staffList =
+        data.staffAccounts && data.staffAccounts.length > 0
+          ? data.staffAccounts
+          : createDefaultStaffAccounts();
+      const staffAcc = staffList.find((a) => a.id === ses.id);
+      const legacyStaff = STAFF_ACCOUNTS.find((a) => a.user.id === ses.id);
+      if (!staffAcc && !legacyStaff) return { ok: false, error: "Akun tidak ditemukan." };
+      const currentPw =
+        data.settings.accountPasswords?.[ses.id] ?? staffAcc?.password ?? legacyStaff?.password;
       if (currentPw !== oldPw) return { ok: false, error: "Password saat ini salah." };
       persist((prev) => ({
         ...prev,
+        staffAccounts: (prev.staffAccounts || createDefaultStaffAccounts()).map((st) =>
+          st.id === ses.id ? { ...st, password: newPw } : st
+        ),
         settings: {
           ...prev.settings,
           accountPasswords: {
@@ -1167,7 +1439,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast("Password berhasil diperbarui.");
       return { ok: true };
     },
-    [changeEmployeePassword, data.mitraAccounts, data.session, data.settings.accountPasswords, persist, showToast]
+    [changeEmployeePassword, data.mitraAccounts, data.session, data.settings.accountPasswords, data.staffAccounts, persist, showToast]
   );
 
   const saveBatchAttendance = useCallback(
@@ -2394,11 +2666,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const loc = data.locations.find((l) => l.id === emp.lokasiId);
       if (!loc) return { ok: false, error: "Lokasi pabrik karyawan belum diatur." };
       if (!payload.photoDataUrl) return { ok: false, error: "Foto kehadiran wajib diambil terlebih dahulu." };
-      if (payload.distanceMeters > loc.radiusMeters) {
-        return {
-          ok: false,
-          error: `Anda berada ${payload.distanceMeters} m dari ${loc.nama} (maksimal radius ${loc.radiusMeters} m).`,
-        };
+
+      const gpsMode: AttendanceGpsMode = emp.attendanceGpsMode || "locked";
+      let effectiveDistance = payload.distanceMeters;
+      let matchedLocName = loc.nama;
+      let gpsTag = `Foto GPS (${payload.distanceMeters}m)`;
+
+      if (gpsMode === "mobile") {
+        gpsTag = `Mode Mobile / Dinas Luar (${payload.distanceMeters}m dari ${loc.nama})`;
+      } else if (gpsMode === "multi") {
+        const allowedIds = Array.from(
+          new Set([emp.lokasiId, ...(emp.allowedAttendanceLokasiIds || [])])
+        );
+        const candidates = data.locations.filter((l) => allowedIds.includes(l.id));
+        const evaluated = candidates.map((c) => {
+          const dist =
+            c.id === loc.id && payload.isSimulatedGps
+              ? payload.distanceMeters
+              : haversineMeters(payload.lat, payload.lng, c.lat, c.lng);
+          return { loc: c, dist, inside: dist <= c.radiusMeters };
+        });
+        const insideHit = evaluated.filter((x) => x.inside).sort((a, b) => a.dist - b.dist)[0];
+        if (!insideHit) {
+          const nearest = evaluated.sort((a, b) => a.dist - b.dist)[0];
+          return {
+            ok: false,
+            error: nearest
+              ? `Di luar radius lokasi tugas. Terdekat: ${nearest.loc.nama} (${nearest.dist} m, maks ${nearest.loc.radiusMeters} m).`
+              : `Anda berada ${payload.distanceMeters} m dari ${loc.nama} (maksimal radius ${loc.radiusMeters} m).`,
+          };
+        }
+        effectiveDistance = insideHit.dist;
+        matchedLocName = insideHit.loc.nama;
+        gpsTag = `Multi-Lokasi: ${insideHit.loc.nama} (${insideHit.dist}m)`;
+      } else {
+        if (payload.distanceMeters > loc.radiusMeters) {
+          return {
+            ok: false,
+            error: `Anda berada ${payload.distanceMeters} m dari ${loc.nama} (maksimal radius ${loc.radiusMeters} m).`,
+          };
+        }
       }
 
       const now = new Date();
@@ -2453,12 +2760,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             jamPulang: "-",
             catatan:
               payload.catatan?.trim() ||
-              `${shift.nama} • Foto GPS (${payload.distanceMeters}m)${lateNote}`,
+              `${shift.nama} • ${gpsTag}${lateNote}`,
             checkInMethod: "photo_gps" as const,
             photoIn: payload.photoDataUrl,
             latIn: payload.lat,
             lngIn: payload.lng,
-            distanceIn: payload.distanceMeters,
+            distanceIn: effectiveDistance,
             isSimulatedGps: payload.isSimulatedGps,
           };
           if (idx >= 0) updated[idx] = nextRec;
@@ -2471,8 +2778,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               prev,
               "Absensi",
               "Absen Masuk (Foto & GPS)",
-              `${emp.nama} — ${loc.nama}`,
-              `${shift.nama} • Masuk ${timeStr} WIB${lateNote} • Jarak ${payload.distanceMeters}m`
+              `${emp.nama} — ${matchedLocName}`,
+              `${shift.nama} • Masuk ${timeStr} WIB${lateNote} • ${gpsTag}`
             ),
           };
         }
@@ -2531,7 +2838,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           photoOut: payload.photoDataUrl,
           latOut: payload.lat,
           lngOut: payload.lng,
-          distanceOut: payload.distanceMeters,
+          distanceOut: effectiveDistance,
           isSimulatedGps: payload.isSimulatedGps || existing?.isSimulatedGps,
         };
         if (idx >= 0) updated[idx] = nextRec;
@@ -2544,8 +2851,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             prev,
             "Absensi",
             "Absen Pulang (Selfie & GPS)",
-            `${emp.nama} — ${loc.nama}`,
-            `${shift.nama} • Pulang ${timeStr} WIB • ${autoDur.elapsedLabel} (${wageCalc.status} / ${fmtRp(wageCalc.nominalUpah)})`
+            `${emp.nama} — ${matchedLocName}`,
+            `${shift.nama} • Pulang ${timeStr} WIB • ${autoDur.elapsedLabel} (${wageCalc.status} / ${fmtRp(wageCalc.nominalUpah)}) • ${gpsTag}`
           ),
         };
       });
@@ -3401,18 +3708,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!cleanName || !cleanKode) {
         return { ok: false, error: "Kode dan nama struktur gaji wajib diisi." };
       }
-      if (!input.dailyRate || input.dailyRate <= 0) {
+      const isMonthlyFixed = input.salaryType === "monthly_fixed";
+      const monthlyBase = Math.max(0, Math.round(Number(input.monthlyBaseSalary) || 0));
+      const monthlyDays = Math.max(1, Math.min(31, Math.round(Number(input.monthlyWorkingDays) || 25)));
+      if (isMonthlyFixed) {
+        if (monthlyBase <= 0) {
+          return { ok: false, error: "Gaji pokok bulanan harus lebih dari Rp 0." };
+        }
+      } else if (!input.dailyRate || input.dailyRate <= 0) {
         return { ok: false, error: "Tarif upah harian harus lebih dari Rp 0." };
       }
       const existing = data.salaryStructures || [];
       const isEdit = Boolean(input.id && existing.some((s) => s.id === input.id));
+      const effectiveDailyRate = isMonthlyFixed
+        ? Math.max(1, Math.round(monthlyBase / monthlyDays))
+        : Math.round(Number(input.dailyRate) || 100000);
       const item: SalaryStructure = {
         ...input,
         id: input.id || "str-" + Date.now(),
         kode: cleanKode,
         nama: cleanName,
         lokasiId: input.lokasiId || "",
-        dailyRate: Math.round(Number(input.dailyRate) || 100000),
+        salaryType: isMonthlyFixed ? "monthly_fixed" : "daily",
+        monthlyBaseSalary: isMonthlyFixed ? monthlyBase : undefined,
+        monthlyWorkingDays: isMonthlyFixed ? monthlyDays : undefined,
+        deductAlpaProrata: isMonthlyFixed ? input.deductAlpaProrata ?? true : undefined,
+        allowOvertime: input.allowOvertime ?? (isMonthlyFixed ? false : true),
+        dailyRate: effectiveDailyRate,
         overtimeHourlyRate: Math.max(0, Math.round(Number(input.overtimeHourlyRate) || 0)),
         graceMinutes: Math.max(0, Math.round(Number(input.graceMinutes) || 0)),
         latePenaltyPerMinute: Math.max(0, Math.round(Number(input.latePenaltyPerMinute) || 0)),
@@ -3465,6 +3787,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             : prev.employees;
 
         const locObj = prev.locations.find((l) => l.id === item.lokasiId);
+        const rateSummary = isMonthlyFixed
+          ? `Gaji Pokok ${fmtRp(monthlyBase)}/bln`
+          : `Upah ${fmtRp(item.dailyRate)}/hr`;
         return {
           ...prev,
           salaryStructures: nextList,
@@ -3475,7 +3800,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             "Struktur Gaji",
             isEdit ? "Perbarui Struktur Gaji" : "Tambah Struktur Gaji",
             item.nama,
-            `${locObj ? locObj.nama : "Template Global"} • Upah ${fmtRp(item.dailyRate)}/hr • ${item.components.filter((c) => c.active).length} komponen aktif`
+            `${locObj ? locObj.nama : "Template Global"} • ${rateSummary} • ${item.components.filter((c) => c.active).length} komponen aktif`
           ),
         };
       });
@@ -3795,6 +4120,1176 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [data.session?.role, persist, showToast]
   );
 
+  // --- MANAJEMEN AKUN STAFF INTERNAL & ROLE ---
+  const saveStaffAccount = useCallback(
+    (input: {
+      id?: string;
+      username: string;
+      password: string;
+      nama: string;
+      jabatan: string;
+      noHp?: string;
+      role: StaffRoleTemplate;
+      customPermissions?: AppModulePermission[];
+      lokasiIds?: string[];
+      active: boolean;
+      includeInAttendancePayroll: boolean;
+      attendanceLokasiId?: string;
+      attendanceGpsMode?: AttendanceGpsMode;
+      allowedAttendanceLokasiIds?: string[];
+      staffSalaryPackage?: StaffSalaryPackage;
+      nik?: string;
+      bank?: string;
+      noRek?: string;
+    }): { ok: boolean; error?: string } => {
+      const cleanUser = input.username.trim().toLowerCase().replace(/\s+/g, "");
+      const cleanName = input.nama.trim();
+      const cleanJabatan = input.jabatan.trim();
+      const cleanPw = input.password.trim();
+
+      if (!cleanName || !cleanUser || !cleanJabatan) {
+        return { ok: false, error: "Nama lengkap, jabatan, dan username login wajib diisi." };
+      }
+      if (cleanPw.length < 4) {
+        return { ok: false, error: "Password login minimal 4 karakter." };
+      }
+
+      // Validasi eksplisit Paket Gaji Individual bila staff diikutkan absensi & payroll
+      let sanitizedPackage: StaffSalaryPackage | undefined;
+      if (input.includeInAttendancePayroll) {
+        const pkg = input.staffSalaryPackage;
+        const baseSal = Math.round(Number(pkg?.monthlyBaseSalary) || 0);
+        if (baseSal <= 0) {
+          return {
+            ok: false,
+            error: "Gaji Pokok Bulanan wajib diisi (> Rp 0) secara eksplisit agar tidak ambigu.",
+          };
+        }
+        const allowOt = Boolean(pkg?.allowOvertime);
+        const otRate = allowOt ? Math.round(Number(pkg?.overtimeHourlyRate) || 0) : 0;
+        if (allowOt && otRate <= 0) {
+          return {
+            ok: false,
+            error: "Tarif Lembur per Jam wajib diisi (> Rp 0) jika aturan lembur dipilih Dibayar.",
+          };
+        }
+        const cleanAllowances = (pkg?.allowances || [])
+          .map((a, idx) => ({
+            id: a.id || `alw-${Date.now()}-${idx}`,
+            nama: (a.nama || "").trim(),
+            nominal: Math.max(0, Math.round(Number(a.nominal) || 0)),
+          }))
+          .filter((a) => a.nama.length > 0 && a.nominal > 0);
+
+        sanitizedPackage = {
+          monthlyBaseSalary: baseSal,
+          allowances: cleanAllowances,
+          allowOvertime: allowOt,
+          overtimeHourlyRate: otRate,
+          enrollBpjs: pkg?.enrollBpjs !== false,
+        };
+      }
+
+      const currentStaff =
+        data.staffAccounts && data.staffAccounts.length > 0
+          ? data.staffAccounts
+          : createDefaultStaffAccounts();
+      const existing = input.id ? currentStaff.find((s) => s.id === input.id) : undefined;
+
+      const dupStaff = currentStaff.some(
+        (s) => s.username.toLowerCase() === cleanUser && s.id !== existing?.id
+      );
+      const dupMitra = (data.mitraAccounts || []).some(
+        (m) => m.username.toLowerCase() === cleanUser
+      );
+      if (dupStaff || dupMitra) {
+        return { ok: false, error: `Username "${cleanUser}" sudah digunakan akun lain.` };
+      }
+
+      if (existing && !input.active && existing.id === data.session?.id) {
+        return { ok: false, error: "Tidak dapat menonaktifkan akun Anda sendiri yang sedang login." };
+      }
+
+      const staffId = existing?.id || `u-staff-${Date.now()}`;
+      const cleanedLocIds =
+        input.lokasiIds && input.lokasiIds.length > 0
+          ? Array.from(new Set(input.lokasiIds))
+          : undefined;
+      const cleanedCustomPerms =
+        input.customPermissions && input.customPermissions.length > 0
+          ? Array.from(new Set(input.customPermissions))
+          : undefined;
+
+      persist((prev) => {
+        const list =
+          prev.staffAccounts && prev.staffAccounts.length > 0
+            ? prev.staffAccounts
+            : createDefaultStaffAccounts();
+        const prevStaff = list.find((s) => s.id === staffId);
+        let nextEmployees = [...prev.employees];
+        let linkedEmployeeId = prevStaff?.linkedEmployeeId;
+
+        if (input.includeInAttendancePayroll && sanitizedPackage) {
+          const hqLoc =
+            prev.locations.find((l) => l.id === "loc-hq") ||
+            prev.locations.find((l) => l.unitType === "internal") ||
+            prev.locations[0];
+          const targetLocId = input.attendanceLokasiId || cleanedLocIds?.[0] || hqLoc?.id || "loc-hq";
+          const gpsMode: AttendanceGpsMode = input.attendanceGpsMode || "locked";
+          const allowedLocs =
+            gpsMode === "multi"
+              ? Array.from(new Set([targetLocId, ...(input.allowedAttendanceLokasiIds || [])]))
+              : undefined;
+
+          const existingEmpIdx = linkedEmployeeId
+            ? nextEmployees.findIndex((e) => e.id === linkedEmployeeId)
+            : -1;
+
+          if (existingEmpIdx >= 0) {
+            const curEmp = nextEmployees[existingEmpIdx];
+            nextEmployees[existingEmpIdx] = {
+              ...curEmp,
+              nama: cleanName,
+              jabatan: cleanJabatan,
+              noHp: input.noHp?.trim() || curEmp.noHp,
+              lokasiId: targetLocId,
+              bank: input.bank?.trim() || curEmp.bank,
+              noRek: input.noRek?.trim() || curEmp.noRek,
+              nik: input.nik?.trim() || curEmp.nik,
+              status: input.active ? "Aktif" : "Nonaktif",
+              isInternalStaff: true,
+              staffAccountId: staffId,
+              attendanceGpsMode: gpsMode,
+              allowedAttendanceLokasiIds: allowedLocs,
+              salaryStructureId: undefined,
+              staffSalaryPackage: sanitizedPackage,
+            };
+          } else {
+            const newEmpId = `emp-staff-${Date.now()}`;
+            const generatedNik =
+              input.nik?.trim() ||
+              `327300${String(Date.now()).slice(-10)}`;
+            const newEmp: Employee = {
+              id: newEmpId,
+              nik: generatedNik,
+              noKk: generatedNik,
+              nama: cleanName,
+              jabatan: cleanJabatan,
+              tempatLahir: "-",
+              tglLahir: "1995-01-01",
+              alamat: "-",
+              pendidikan: "S1",
+              ibuKandung: "-",
+              lokasiId: targetLocId,
+              bank: input.bank?.trim() || prev.banks[0] || "BCA",
+              noRek: input.noRek?.trim() || "-",
+              noHp: input.noHp?.trim() || "-",
+              tglJoin: TODAY_DATE,
+              status: input.active ? "Aktif" : "Nonaktif",
+              password: cleanPw,
+              workRuleId: "wr-8h-block",
+              defaultShiftId: prev.shifts.find((s) => s.id === "shf-pagi-8")?.id || prev.shifts[0]?.id || "shf-pagi-8",
+              salaryStructureId: undefined,
+              staffSalaryPackage: sanitizedPackage,
+              isInternalStaff: true,
+              staffAccountId: staffId,
+              attendanceGpsMode: gpsMode,
+              allowedAttendanceLokasiIds: allowedLocs,
+            };
+            nextEmployees = [newEmp, ...nextEmployees];
+            linkedEmployeeId = newEmpId;
+          }
+        } else if (linkedEmployeeId) {
+          // Putus tautan dari absensi & payroll aktif tanpa menghapus riwayat historis
+          nextEmployees = nextEmployees.map((e) =>
+            e.id === linkedEmployeeId ? { ...e, status: "Nonaktif" } : e
+          );
+          linkedEmployeeId = undefined;
+        }
+
+        const nextStaffObj: StaffAccount = {
+          id: staffId,
+          username: cleanUser,
+          password: cleanPw,
+          nama: cleanName,
+          jabatan: cleanJabatan,
+          noHp: input.noHp?.trim() || undefined,
+          role: input.role,
+          customPermissions: cleanedCustomPerms,
+          lokasiIds: cleanedLocIds,
+          active: input.active,
+          linkedEmployeeId,
+          photo: prevStaff?.photo,
+          isSystemDefault: prevStaff?.isSystemDefault,
+        };
+
+        const nextStaffList = prevStaff
+          ? list.map((s) => (s.id === staffId ? nextStaffObj : s))
+          : [...list, nextStaffObj];
+
+        // Sinkronkan password override agar login selalu konsisten
+        const nextPasswords = { ...(prev.settings.accountPasswords || {}) };
+        nextPasswords[staffId] = cleanPw;
+
+        // Sinkronkan sesi aktif jika admin sedang mengedit akunnya sendiri
+        let nextSession = prev.session;
+        if (prev.session && prev.session.id === staffId) {
+          const mode = prev.settings.businessMode || "hybrid";
+          nextSession = {
+            ...prev.session,
+            username: cleanUser,
+            name: cleanName,
+            jabatan: cleanJabatan,
+            role: input.role,
+            roleLabel: getStaffRoleMeta(input.role, mode).label,
+            scopeLabel: formatStaffScopeLabel(cleanedLocIds, prev.locations, input.role),
+            lokasiIds: cleanedLocIds,
+            lokasiId: cleanedLocIds?.[0],
+            karyawanId: linkedEmployeeId,
+            permissions: cleanedCustomPerms,
+          };
+        }
+
+        const mode = prev.settings.businessMode || "hybrid";
+        return {
+          ...prev,
+          session: nextSession,
+          staffAccounts: nextStaffList,
+          employees: nextEmployees,
+          settings: {
+            ...prev.settings,
+            accountPasswords: nextPasswords,
+          },
+          auditLogs: withAudit(
+            prev,
+            "Staff Internal",
+            prevStaff ? "Perbarui Akun Staff" : "Tambah Akun Staff",
+            `${cleanName} (@${cleanUser})`,
+            `Jabatan: ${cleanJabatan} • Role: ${getStaffRoleMeta(input.role, mode).label} • ${linkedEmployeeId ? "Ikut Absensi & Payroll" : "Pengelola Saja"}`
+          ),
+        };
+      });
+
+      showToast(existing ? `Akun staff ${cleanName} diperbarui.` : `Akun staff ${cleanName} berhasil dibuat.`);
+      return { ok: true };
+    },
+    [data.mitraAccounts, data.session?.id, data.staffAccounts, persist, showToast]
+  );
+
+  const toggleStaffAccount = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const list =
+        data.staffAccounts && data.staffAccounts.length > 0
+          ? data.staffAccounts
+          : createDefaultStaffAccounts();
+      const target = list.find((s) => s.id === id);
+      if (!target) return { ok: false, error: "Akun staff tidak ditemukan." };
+      if (target.id === data.session?.id && target.active) {
+        return { ok: false, error: "Tidak dapat menonaktifkan akun Anda sendiri yang sedang digunakan." };
+      }
+      if (target.active && target.role === "super_admin") {
+        const activeAdmins = list.filter((s) => s.active && s.role === "super_admin");
+        if (activeAdmins.length <= 1) {
+          return { ok: false, error: "Minimal harus ada 1 Admin Perusahaan yang aktif." };
+        }
+      }
+      const nextActive = !target.active;
+      persist((prev) => ({
+        ...prev,
+        staffAccounts: (prev.staffAccounts || createDefaultStaffAccounts()).map((s) =>
+          s.id === id ? { ...s, active: nextActive } : s
+        ),
+        employees: target.linkedEmployeeId
+          ? prev.employees.map((e) =>
+              e.id === target.linkedEmployeeId
+                ? { ...e, status: nextActive ? "Aktif" : "Nonaktif" }
+                : e
+            )
+          : prev.employees,
+        auditLogs: withAudit(
+          prev,
+          "Staff Internal",
+          nextActive ? "Aktifkan Akun Staff" : "Nonaktifkan Akun Staff",
+          `${target.nama} (@${target.username})`,
+          nextActive ? "Akun staff diaktifkan kembali." : "Akun staff dinonaktifkan."
+        ),
+      }));
+      showToast(`Akun ${target.nama} ${nextActive ? "diaktifkan" : "dinonaktifkan"}.`);
+      return { ok: true };
+    },
+    [data.session?.id, data.staffAccounts, persist, showToast]
+  );
+
+  const deleteStaffAccount = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const list =
+        data.staffAccounts && data.staffAccounts.length > 0
+          ? data.staffAccounts
+          : createDefaultStaffAccounts();
+      const target = list.find((s) => s.id === id);
+      if (!target) return { ok: false, error: "Akun staff tidak ditemukan." };
+      if (target.id === data.session?.id) {
+        return { ok: false, error: "Tidak dapat menghapus akun yang sedang login." };
+      }
+      if (target.role === "super_admin") {
+        const otherAdmins = list.filter((s) => s.id !== id && s.role === "super_admin" && s.active);
+        if (otherAdmins.length === 0) {
+          return { ok: false, error: "Minimal harus tersisa 1 Admin Perusahaan aktif." };
+        }
+      }
+      persist((prev) => ({
+        ...prev,
+        staffAccounts: (prev.staffAccounts || createDefaultStaffAccounts()).filter((s) => s.id !== id),
+        employees: target.linkedEmployeeId
+          ? prev.employees.map((e) =>
+              e.id === target.linkedEmployeeId
+                ? { ...e, status: "Nonaktif", staffAccountId: undefined }
+                : e
+            )
+          : prev.employees,
+        auditLogs: withAudit(
+          prev,
+          "Staff Internal",
+          "Hapus Akun Staff",
+          `${target.nama} (@${target.username})`,
+          "Akun login staff dihapus. Riwayat absensi & payroll tetap tersimpan."
+        ),
+      }));
+      showToast(`Akun staff ${target.nama} dihapus.`);
+      return { ok: true };
+    },
+    [data.session?.id, data.staffAccounts, persist, showToast]
+  );
+
+  const resetStaffPassword = useCallback(
+    (id: string): string | null => {
+      const list =
+        data.staffAccounts && data.staffAccounts.length > 0
+          ? data.staffAccounts
+          : createDefaultStaffAccounts();
+      const target = list.find((s) => s.id === id);
+      if (!target) return null;
+      const newPw = `STF-${String(Math.floor(1000 + Math.random() * 9000))}`;
+      persist((prev) => ({
+        ...prev,
+        staffAccounts: (prev.staffAccounts || createDefaultStaffAccounts()).map((s) =>
+          s.id === id ? { ...s, password: newPw } : s
+        ),
+        settings: {
+          ...prev.settings,
+          accountPasswords: {
+            ...(prev.settings.accountPasswords || {}),
+            [id]: newPw,
+          },
+        },
+        auditLogs: withAudit(
+          prev,
+          "Staff Internal",
+          "Reset Password Staff",
+          `${target.nama} (@${target.username})`,
+          "Password login staff direset oleh Admin."
+        ),
+      }));
+      showToast(`Password baru ${target.nama}: ${newPw}`);
+      return newPw;
+    },
+    [data.staffAccounts, persist, showToast]
+  );
+
+  const updateStaffDeductionPolicy = useCallback(
+    (policy: StaffDeductionPolicy): { ok: boolean; error?: string } => {
+      const workDays = Math.max(1, Math.min(31, Math.round(Number(policy.monthlyWorkingDays) || 25)));
+      const jhtPct = Math.max(0, Math.min(20, Number(policy.bpjsJhtPercent) || 0));
+      const kesPct = Math.max(0, Math.min(20, Number(policy.bpjsKesPercent) || 0));
+      const jpPct = Math.max(0, Math.min(20, Number(policy.bpjsJpPercent) || 0));
+      const cleanRoutines = (policy.routineDeductions || [])
+        .map((r, idx) => ({
+          id: r.id || `stf-rd-${Date.now()}-${idx}`,
+          nama: (r.nama || "").trim(),
+          nominal: Math.max(0, Math.round(Number(r.nominal) || 0)),
+          active: r.active !== false,
+        }))
+        .filter((r) => r.nama.length > 0 && r.nominal > 0);
+
+      const sanitized: StaffDeductionPolicy = {
+        deductAlpaProrata: Boolean(policy.deductAlpaProrata),
+        monthlyWorkingDays: workDays,
+        bpjsJhtEnabled: Boolean(policy.bpjsJhtEnabled),
+        bpjsJhtPercent: jhtPct,
+        bpjsKesEnabled: Boolean(policy.bpjsKesEnabled),
+        bpjsKesPercent: kesPct,
+        bpjsJpEnabled: Boolean(policy.bpjsJpEnabled),
+        bpjsJpPercent: jpPct,
+        routineDeductions: cleanRoutines,
+      };
+
+      persist((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          staffDeductionPolicy: sanitized,
+        },
+        auditLogs: withAudit(
+          prev,
+          "Staff Internal",
+          "Perbarui Kebijakan Potongan Staff",
+          "Seluruh Staff Internal",
+          `Alpa: ${sanitized.deductAlpaProrata ? `Prorata ÷${sanitized.monthlyWorkingDays} hr` : "Tidak dipotong"} • BPJS: ${
+            [
+              sanitized.bpjsJhtEnabled ? `JHT ${sanitized.bpjsJhtPercent}%` : null,
+              sanitized.bpjsKesEnabled ? `Kes ${sanitized.bpjsKesPercent}%` : null,
+              sanitized.bpjsJpEnabled ? `JP ${sanitized.bpjsJpPercent}%` : null,
+            ]
+              .filter(Boolean)
+              .join(", ") || "Nonaktif"
+          } • Potongan rutin: ${cleanRoutines.length} item`
+        ),
+      }));
+      showToast("Kebijakan potongan Staff Internal berhasil disimpan & berlaku untuk semua staff.");
+      return { ok: true };
+    },
+    [persist, showToast]
+  );
+
+  const saveFinanceAccount = useCallback(
+    (input: Omit<FinanceAccount, "id"> & { id?: string }): { ok: boolean; error?: string } => {
+      const nama = input.nama.trim();
+      const kode = input.kode.trim().toUpperCase();
+      if (!nama || !kode) return { ok: false, error: "Kode dan nama akun kas/bank wajib diisi." };
+      const acc: FinanceAccount = {
+        ...input,
+        id: input.id || `acc-${Date.now()}`,
+        kode,
+        nama,
+        openingBalance: Math.round(Number(input.openingBalance) || 0),
+        openingDate: input.openingDate || `${CURRENT_PERIOD}-01`,
+      };
+      persist((prev) => {
+        const list = resolveFinanceAccounts(prev);
+        const exists = list.some((a) => a.id === acc.id);
+        return {
+          ...prev,
+          financeAccounts: exists ? list.map((a) => (a.id === acc.id ? acc : a)) : [...list, acc],
+          auditLogs: withAudit(prev, "Keuangan", exists ? "Edit Akun Kas/Bank" : "Tambah Akun Kas/Bank", `${acc.kode} — ${acc.nama}`, `Saldo awal: ${fmtRp(acc.openingBalance)}`),
+        };
+      });
+      showToast(`Akun ${acc.nama} berhasil disimpan.`);
+      return { ok: true };
+    },
+    [persist, showToast]
+  );
+
+  const deleteFinanceAccount = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const usedInTx = (data.financeTransactions || []).some((t) => t.accountId === id || t.toAccountId === id);
+      const usedInPay = (data.invoicePayments || []).some((p) => p.accountId === id);
+      if (usedInTx || usedInPay) {
+        return { ok: false, error: "Akun ini sudah memiliki riwayat transaksi. Nonaktifkan saja agar pembukuan tetap konsisten." };
+      }
+      persist((prev) => {
+        const list = resolveFinanceAccounts(prev);
+        const target = list.find((a) => a.id === id);
+        return {
+          ...prev,
+          financeAccounts: list.filter((a) => a.id !== id),
+          auditLogs: withAudit(prev, "Keuangan", "Hapus Akun Kas/Bank", target?.nama || id, "Akun tanpa transaksi dihapus."),
+        };
+      });
+      showToast("Akun kas/bank dihapus.");
+      return { ok: true };
+    },
+    [data.financeTransactions, data.invoicePayments, persist, showToast]
+  );
+
+  const saveFinanceCategory = useCallback(
+    (input: Omit<FinanceCategory, "id"> & { id?: string }): { ok: boolean; error?: string } => {
+      const nama = input.nama.trim();
+      const kode = input.kode.trim().toUpperCase();
+      if (!nama || !kode) return { ok: false, error: "Kode dan nama kategori wajib diisi." };
+      const cat: FinanceCategory = { ...input, id: input.id || `cat-${Date.now()}`, kode, nama };
+      persist((prev) => {
+        const list = prev.financeCategories || DEFAULT_FINANCE_CATEGORIES;
+        const exists = list.some((c) => c.id === cat.id);
+        return {
+          ...prev,
+          financeCategories: exists ? list.map((c) => (c.id === cat.id ? cat : c)) : [...list, cat],
+          auditLogs: withAudit(prev, "Keuangan", exists ? "Edit Kategori" : "Tambah Kategori", `${cat.kode} ${cat.nama}`, `Kelompok: ${cat.group}`),
+        };
+      });
+      showToast(`Kategori "${cat.nama}" disimpan.`);
+      return { ok: true };
+    },
+    [persist, showToast]
+  );
+
+  const saveFinanceTransaction = useCallback(
+    (
+      input: Omit<FinanceTransaction, "id" | "kode" | "createdBy" | "createdAt" | "status"> & {
+        id?: string;
+        status?: FinanceTransaction["status"];
+      }
+    ): { ok: boolean; error?: string; status?: FinanceTransaction["status"] } => {
+      const periode = input.periode || input.tanggal.slice(0, 7);
+      if (isFinanceMonthLocked(data, periode)) {
+        return { ok: false, error: `Buku keuangan periode ${periode} sudah ditutup/dikunci.` };
+      }
+      const nom = Math.round(Number(input.nominal) || 0);
+      if (nom <= 0) return { ok: false, error: "Nominal transaksi harus lebih dari Rp 0." };
+      if (!input.description.trim()) return { ok: false, error: "Deskripsi / keterangan wajib diisi." };
+      if (input.kind === "transfer" && (!input.toAccountId || input.toAccountId === input.accountId)) {
+        return { ok: false, error: "Pilih rekening tujuan yang berbeda dari rekening asal." };
+      }
+
+      const finSet = resolveFinanceSettings(data);
+      const isSuperAdmin = data.session?.role === "super_admin";
+      const isKorlap = data.session?.role === "korlap";
+      let nextStatus: FinanceTransaction["status"] = input.status || "Dibayar";
+      if (!input.id && !input.status) {
+        if (input.kind === "out" && (input.sourceType === "manual" || input.sourceType === "reimbursement")) {
+          if (isKorlap) {
+            nextStatus = "Menunggu Approval";
+          } else if (!isSuperAdmin && nom > finSet.autoApproveLimit) {
+            nextStatus = "Menunggu Approval";
+          } else {
+            nextStatus = "Dibayar";
+          }
+        }
+      }
+
+      const prefix =
+        input.kind === "in"
+          ? "INC"
+          : input.kind === "transfer"
+            ? "TRF"
+            : input.kind === "equity_in" || input.kind === "equity_out"
+              ? "EQT"
+              : input.sourceType === "reimbursement"
+                ? "RMB"
+                : "OPX";
+      const seq = String((data.financeTransactions || []).length + 1).padStart(3, "0");
+      const txId = input.id || `ftx-${Date.now()}`;
+      const actor = data.session?.name || "Sistem";
+      const ts = makeTimestamp();
+
+      const tx: FinanceTransaction = {
+        ...input,
+        id: txId,
+        kode: `${prefix}-${periode.replace("-", "").slice(2)}-${seq}`,
+        periode,
+        nominal: nom,
+        ppnNominal: Math.max(0, Math.round(Number(input.ppnNominal) || 0)),
+        pphNominal: Math.max(0, Math.round(Number(input.pphNominal) || 0)),
+        description: input.description.trim(),
+        counterparty: input.counterparty?.trim() || undefined,
+        status: nextStatus,
+        createdBy: actor,
+        createdAt: ts,
+        ...(nextStatus === "Dibayar" ? { approvedBy: actor, approvedAt: ts, paidAt: ts } : {}),
+      };
+
+      persist((prev) => {
+        const list = prev.financeTransactions || [];
+        const existing = list.find((t) => t.id === txId);
+        const finalTx = existing ? { ...existing, ...tx, kode: existing.kode, createdBy: existing.createdBy, createdAt: existing.createdAt } : tx;
+        return {
+          ...prev,
+          financeTransactions: existing
+            ? list.map((t) => (t.id === txId ? finalTx : t))
+            : [finalTx, ...list],
+          auditLogs: withAudit(
+            prev,
+            "Keuangan",
+            existing ? "Edit Transaksi Keuangan" : `Catat Transaksi (${nextStatus})`,
+            finalTx.kode,
+            `${finalTx.description} • ${fmtRp(finalTx.nominal)}`
+          ),
+        };
+      });
+      showToast(
+        nextStatus === "Menunggu Approval"
+          ? `Pengajuan ${tx.kode} dikirim untuk persetujuan (${fmtRp(nom)}).`
+          : `Transaksi ${tx.kode} (${fmtRp(nom)}) berhasil disimpan.`
+      );
+      return { ok: true, status: nextStatus };
+    },
+    [data, persist, showToast]
+  );
+
+  const approveFinanceTransaction = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const target = (data.financeTransactions || []).find((t) => t.id === id);
+      if (!target) return { ok: false, error: "Transaksi tidak ditemukan." };
+      if (isFinanceMonthLocked(data, target.periode)) {
+        return { ok: false, error: `Buku keuangan periode ${target.periode} sudah ditutup.` };
+      }
+      const actor = data.session?.name || "Admin";
+      const ts = makeTimestamp();
+      persist((prev) => ({
+        ...prev,
+        financeTransactions: (prev.financeTransactions || []).map((t) =>
+          t.id === id ? { ...t, status: "Disetujui", approvedBy: actor, approvedAt: ts, rejectReason: undefined } : t
+        ),
+        auditLogs: withAudit(prev, "Keuangan", "Setujui Pengeluaran", target.kode, `${target.description} • ${fmtRp(target.nominal)}`),
+      }));
+      showToast(`Pengajuan ${target.kode} disetujui.`);
+      return { ok: true };
+    },
+    [data, persist, showToast]
+  );
+
+  const rejectFinanceTransaction = useCallback(
+    (id: string, reason: string): { ok: boolean; error?: string } => {
+      const target = (data.financeTransactions || []).find((t) => t.id === id);
+      if (!target) return { ok: false, error: "Transaksi tidak ditemukan." };
+      persist((prev) => ({
+        ...prev,
+        financeTransactions: (prev.financeTransactions || []).map((t) =>
+          t.id === id ? { ...t, status: "Ditolak", rejectReason: reason.trim() || "Ditolak oleh Admin." } : t
+        ),
+        auditLogs: withAudit(prev, "Keuangan", "Tolak Pengeluaran", target.kode, `Alasan: ${reason.trim() || "-"}`),
+      }));
+      showToast(`Pengajuan ${target.kode} ditolak.`);
+      return { ok: true };
+    },
+    [data.financeTransactions, persist, showToast]
+  );
+
+  const markFinanceTransactionPaid = useCallback(
+    (id: string, accountId?: string, paidDate?: string): { ok: boolean; error?: string } => {
+      const target = (data.financeTransactions || []).find((t) => t.id === id);
+      if (!target) return { ok: false, error: "Transaksi tidak ditemukan." };
+      const finalDate = paidDate || target.tanggal || TODAY_DATE;
+      const finalPeriode = finalDate.slice(0, 7);
+      if (isFinanceMonthLocked(data, finalPeriode)) {
+        return { ok: false, error: `Buku keuangan periode ${finalPeriode} sudah ditutup.` };
+      }
+      const actor = data.session?.name || "Admin";
+      const ts = makeTimestamp();
+      persist((prev) => ({
+        ...prev,
+        financeTransactions: (prev.financeTransactions || []).map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                status: "Dibayar",
+                accountId: accountId || t.accountId,
+                tanggal: finalDate,
+                periode: finalPeriode,
+                approvedBy: t.approvedBy || actor,
+                approvedAt: t.approvedAt || ts,
+                paidAt: ts,
+              }
+            : t
+        ),
+        auditLogs: withAudit(prev, "Keuangan", "Tandai Dibayar", target.kode, `${target.description} • ${fmtRp(target.nominal)}`),
+      }));
+      showToast(`Transaksi ${target.kode} ditandai Dibayar.`);
+      return { ok: true };
+    },
+    [data, persist, showToast]
+  );
+
+  const deleteFinanceTransaction = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const target = (data.financeTransactions || []).find((t) => t.id === id);
+      if (!target) return { ok: false, error: "Transaksi tidak ditemukan." };
+      if (isFinanceMonthLocked(data, target.periode)) {
+        return { ok: false, error: `Buku keuangan periode ${target.periode} sudah ditutup.` };
+      }
+      persist((prev) => ({
+        ...prev,
+        financeTransactions: (prev.financeTransactions || []).filter((t) => t.id !== id),
+        auditLogs: withAudit(prev, "Keuangan", "Hapus Transaksi", target.kode, `${target.description} • ${fmtRp(target.nominal)}`),
+      }));
+      showToast(`Transaksi ${target.kode} dihapus.`);
+      return { ok: true };
+    },
+    [data, persist, showToast]
+  );
+
+  const recordInvoicePayment = useCallback(
+    (
+      input: Omit<InvoicePayment, "id" | "createdBy" | "createdAt" | "periodeBayar">
+    ): { ok: boolean; error?: string } => {
+      const periodeBayar = input.tanggalBayar.slice(0, 7);
+      if (isFinanceMonthLocked(data, periodeBayar)) {
+        return { ok: false, error: `Buku keuangan periode ${periodeBayar} sudah ditutup.` };
+      }
+      const totalSettled =
+        Math.round(input.nominalKas || 0) +
+        Math.round(input.pph23Nominal || 0) +
+        Math.round(input.bankFeeOrAdjustment || 0);
+      if (totalSettled <= 0) {
+        return { ok: false, error: "Total nilai pelunasan harus lebih dari Rp 0." };
+      }
+      const payment: InvoicePayment = {
+        ...input,
+        id: `invp-${Date.now()}`,
+        periodeBayar,
+        nominalKas: Math.max(0, Math.round(input.nominalKas || 0)),
+        pph23Nominal: Math.max(0, Math.round(input.pph23Nominal || 0)),
+        bankFeeOrAdjustment: Math.max(0, Math.round(input.bankFeeOrAdjustment || 0)),
+        createdBy: data.session?.name || "Admin",
+        createdAt: makeTimestamp(),
+      };
+      persist((prev) => ({
+        ...prev,
+        invoicePayments: [payment, ...(prev.invoicePayments || [])],
+        auditLogs: withAudit(
+          prev,
+          "Keuangan",
+          "Terima Pembayaran Invoice",
+          payment.invoiceNumber,
+          `Kas: ${fmtRp(payment.nominalKas)}${payment.pph23Nominal > 0 ? ` • PPh 23: ${fmtRp(payment.pph23Nominal)}` : ""}${payment.bankFeeOrAdjustment > 0 ? ` • Biaya/Penyesuaian: ${fmtRp(payment.bankFeeOrAdjustment)}` : ""}`
+        ),
+      }));
+      showToast(`Pembayaran invoice ${payment.invoiceNumber} tercatat.`);
+      return { ok: true };
+    },
+    [data, persist, showToast]
+  );
+
+  const deleteInvoicePayment = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const target = (data.invoicePayments || []).find((p) => p.id === id);
+      if (!target) return { ok: false, error: "Data pembayaran tidak ditemukan." };
+      if (isFinanceMonthLocked(data, target.periodeBayar)) {
+        return { ok: false, error: `Buku keuangan periode ${target.periodeBayar} sudah ditutup.` };
+      }
+      persist((prev) => ({
+        ...prev,
+        invoicePayments: (prev.invoicePayments || []).filter((p) => p.id !== id),
+        auditLogs: withAudit(prev, "Keuangan", "Batalkan Pembayaran Invoice", target.invoiceNumber, `Nominal dibatalkan: ${fmtRp(target.nominalKas)}`),
+      }));
+      showToast(`Pembayaran ${target.invoiceNumber} dibatalkan.`);
+      return { ok: true };
+    },
+    [data, persist, showToast]
+  );
+
+  const saveFixedAsset = useCallback(
+    (input: Omit<FixedAsset, "id"> & { id?: string }): { ok: boolean; error?: string } => {
+      const nama = input.nama.trim();
+      const cost = Math.round(Number(input.purchaseCost) || 0);
+      const life = Math.max(1, Math.round(Number(input.usefulLifeMonths) || 12));
+      if (!nama || cost <= 0) return { ok: false, error: "Nama aset dan harga perolehan wajib valid." };
+      const asset: FixedAsset = {
+        ...input,
+        id: input.id || `ast-${Date.now()}`,
+        kode: input.kode.trim().toUpperCase() || `AST-${String((data.fixedAssets || []).length + 1).padStart(3, "0")}`,
+        nama,
+        purchaseCost: cost,
+        residualValue: Math.max(0, Math.min(cost, Math.round(Number(input.residualValue) || 0))),
+        usefulLifeMonths: life,
+      };
+      persist((prev) => {
+        const list = prev.fixedAssets || [];
+        const exists = list.some((a) => a.id === asset.id);
+        let nextTxs = prev.financeTransactions || [];
+        if (!exists && asset.recordPurchaseCashOut && asset.accountId) {
+          const per = asset.purchaseDate.slice(0, 7);
+          const actor = prev.session?.name || "Admin";
+          const ts = makeTimestamp();
+          nextTxs = [
+            {
+              id: `ftx-ast-${asset.id}`,
+              kode: `AST-${per.replace("-", "").slice(2)}-${String(nextTxs.length + 1).padStart(3, "0")}`,
+              tanggal: asset.purchaseDate,
+              periode: per,
+              kind: "out",
+              status: "Dibayar",
+              accountId: asset.accountId,
+              categoryId: "cat-ast-fixed",
+              lokasiId: asset.lokasiId,
+              nominal: asset.purchaseCost,
+              description: `Pembelian aset tetap: ${asset.nama}`,
+              sourceType: "asset_purchase",
+              sourceId: asset.id,
+              createdBy: actor,
+              createdAt: ts,
+              approvedBy: actor,
+              approvedAt: ts,
+              paidAt: ts,
+            },
+            ...nextTxs,
+          ];
+        }
+        return {
+          ...prev,
+          fixedAssets: exists ? list.map((a) => (a.id === asset.id ? asset : a)) : [asset, ...list],
+          financeTransactions: nextTxs,
+          auditLogs: withAudit(prev, "Keuangan", exists ? "Edit Aset Tetap" : "Tambah Aset Tetap", `${asset.kode} — ${asset.nama}`, `${fmtRp(asset.purchaseCost)} • Umur ${asset.usefulLifeMonths} bln`),
+        };
+      });
+      showToast(`Aset "${asset.nama}" disimpan.`);
+      return { ok: true };
+    },
+    [data.fixedAssets, persist, showToast]
+  );
+
+  const deleteFixedAsset = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const target = (data.fixedAssets || []).find((a) => a.id === id);
+      if (!target) return { ok: false, error: "Aset tidak ditemukan." };
+      persist((prev) => ({
+        ...prev,
+        fixedAssets: (prev.fixedAssets || []).filter((a) => a.id !== id),
+        financeTransactions: (prev.financeTransactions || []).filter((t) => !(t.sourceType === "asset_purchase" && t.sourceId === id)),
+        auditLogs: withAudit(prev, "Keuangan", "Hapus Aset Tetap", target.nama, "Data aset dihapus."),
+      }));
+      showToast(`Aset "${target.nama}" dihapus.`);
+      return { ok: true };
+    },
+    [data.fixedAssets, persist, showToast]
+  );
+
+  const saveFinanceLiability = useCallback(
+    (input: Omit<FinanceLiability, "id" | "payments"> & { id?: string }): { ok: boolean; error?: string } => {
+      const nama = input.nama.trim();
+      const principal = Math.round(Number(input.principalTotal) || 0);
+      if (!nama || principal <= 0) return { ok: false, error: "Nama kewajiban dan pokok hutang wajib valid." };
+      persist((prev) => {
+        const list = prev.financeLiabilities || [];
+        const existing = input.id ? list.find((l) => l.id === input.id) : undefined;
+        const item: FinanceLiability = {
+          ...input,
+          id: existing?.id || `lib-${Date.now()}`,
+          kode: input.kode.trim().toUpperCase() || `HTG-${String(list.length + 1).padStart(3, "0")}`,
+          nama,
+          principalTotal: principal,
+          payments: existing?.payments || [],
+        };
+        return {
+          ...prev,
+          financeLiabilities: existing ? list.map((l) => (l.id === item.id ? item : l)) : [item, ...list],
+          auditLogs: withAudit(prev, "Keuangan", existing ? "Edit Hutang/Cicilan" : "Tambah Hutang/Cicilan", item.nama, `Pokok: ${fmtRp(item.principalTotal)} • Kreditur: ${item.creditor}`),
+        };
+      });
+      showToast(`Data hutang/cicilan "${nama}" disimpan.`);
+      return { ok: true };
+    },
+    [persist, showToast]
+  );
+
+  const recordLiabilityPayment = useCallback(
+    (
+      liabilityId: string,
+      payload: { tanggal: string; accountId: string; principalNominal: number; interestNominal: number; notes?: string }
+    ): { ok: boolean; error?: string } => {
+      const periode = payload.tanggal.slice(0, 7);
+      if (isFinanceMonthLocked(data, periode)) {
+        return { ok: false, error: `Buku keuangan periode ${periode} sudah ditutup.` };
+      }
+      const prin = Math.max(0, Math.round(Number(payload.principalNominal) || 0));
+      const intr = Math.max(0, Math.round(Number(payload.interestNominal) || 0));
+      if (prin + intr <= 0) return { ok: false, error: "Nominal pokok atau bunga harus lebih dari Rp 0." };
+      const target = (data.financeLiabilities || []).find((l) => l.id === liabilityId);
+      if (!target) return { ok: false, error: "Data hutang tidak ditemukan." };
+      persist((prev) => ({
+        ...prev,
+        financeLiabilities: (prev.financeLiabilities || []).map((l) =>
+          l.id === liabilityId
+            ? {
+                ...l,
+                payments: [
+                  ...l.payments,
+                  {
+                    id: `lbp-${Date.now()}`,
+                    tanggal: payload.tanggal,
+                    periode,
+                    accountId: payload.accountId,
+                    principalNominal: prin,
+                    interestNominal: intr,
+                    notes: payload.notes?.trim() || undefined,
+                    createdBy: prev.session?.name || "Admin",
+                    createdAt: makeTimestamp(),
+                  },
+                ],
+              }
+            : l
+        ),
+        auditLogs: withAudit(prev, "Keuangan", "Bayar Cicilan Hutang", target.nama, `Pokok ${fmtRp(prin)} + Bunga ${fmtRp(intr)}`),
+      }));
+      showToast(`Pembayaran cicilan ${target.nama} berhasil dicatat.`);
+      return { ok: true };
+    },
+    [data, persist, showToast]
+  );
+
+  const deleteFinanceLiability = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const target = (data.financeLiabilities || []).find((l) => l.id === id);
+      if (!target) return { ok: false, error: "Data hutang tidak ditemukan." };
+      persist((prev) => ({
+        ...prev,
+        financeLiabilities: (prev.financeLiabilities || []).filter((l) => l.id !== id),
+        auditLogs: withAudit(prev, "Keuangan", "Hapus Hutang/Cicilan", target.nama, "Data hutang dihapus."),
+      }));
+      showToast(`Data hutang "${target.nama}" dihapus.`);
+      return { ok: true };
+    },
+    [data.financeLiabilities, persist, showToast]
+  );
+
+  const saveRecurringExpense = useCallback(
+    (input: Omit<RecurringExpense, "id"> & { id?: string }): { ok: boolean; error?: string } => {
+      const nama = input.nama.trim();
+      const nominal = Math.round(Number(input.nominal) || 0);
+      if (!nama || nominal <= 0) return { ok: false, error: "Nama biaya rutin dan nominal wajib valid." };
+      const item: RecurringExpense = {
+        ...input,
+        id: input.id || `rec-${Date.now()}`,
+        nama,
+        nominal,
+        dueDay: Math.max(1, Math.min(28, Math.round(Number(input.dueDay) || 1))),
+      };
+      persist((prev) => {
+        const list = prev.recurringExpenses || [];
+        const exists = list.some((r) => r.id === item.id);
+        return {
+          ...prev,
+          recurringExpenses: exists ? list.map((r) => (r.id === item.id ? item : r)) : [...list, item],
+          auditLogs: withAudit(prev, "Keuangan", exists ? "Edit Biaya Rutin" : "Tambah Biaya Rutin", item.nama, `${fmtRp(item.nominal)} / bln (tgl ${item.dueDay})`),
+        };
+      });
+      showToast(`Template biaya rutin "${nama}" disimpan.`);
+      return { ok: true };
+    },
+    [persist, showToast]
+  );
+
+  const deleteRecurringExpense = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      persist((prev) => ({
+        ...prev,
+        recurringExpenses: (prev.recurringExpenses || []).filter((r) => r.id !== id),
+      }));
+      showToast("Template biaya rutin dihapus.");
+      return { ok: true };
+    },
+    [persist, showToast]
+  );
+
+  const generateRecurringExpenseTx = useCallback(
+    (recurringId: string, periode: string): { ok: boolean; error?: string } => {
+      if (isFinanceMonthLocked(data, periode)) {
+        return { ok: false, error: `Buku keuangan periode ${periode} sudah ditutup.` };
+      }
+      const rec = (data.recurringExpenses || []).find((r) => r.id === recurringId);
+      if (!rec) return { ok: false, error: "Template biaya rutin tidak ditemukan." };
+      const srcKey = `${rec.id}:${periode}`;
+      if ((data.financeTransactions || []).some((t) => t.sourceType === "recurring" && t.sourceId === srcKey)) {
+        return { ok: false, error: `Tagihan rutin "${rec.nama}" periode ${periode} sudah tercatat.` };
+      }
+      const tgl = `${periode}-${String(rec.dueDay).padStart(2, "0")}`;
+      const actor = data.session?.name || "Admin";
+      const ts = makeTimestamp();
+      const kode = `OPX-${periode.replace("-", "").slice(2)}-${String((data.financeTransactions || []).length + 1).padStart(3, "0")}`;
+      persist((prev) => ({
+        ...prev,
+        financeTransactions: [
+          {
+            id: `ftx-rec-${Date.now()}`,
+            kode,
+            tanggal: tgl,
+            periode,
+            kind: "out",
+            status: "Dibayar",
+            accountId: rec.accountId,
+            categoryId: rec.categoryId,
+            lokasiId: rec.lokasiId,
+            nominal: rec.nominal,
+            description: `${rec.nama} (biaya rutin ${periode})`,
+            counterparty: rec.counterparty,
+            sourceType: "recurring",
+            sourceId: srcKey,
+            createdBy: actor,
+            createdAt: ts,
+            approvedBy: actor,
+            approvedAt: ts,
+            paidAt: ts,
+          },
+          ...(prev.financeTransactions || []),
+        ],
+        auditLogs: withAudit(prev, "Keuangan", "Catat Biaya Rutin", rec.nama, `${periode} • ${fmtRp(rec.nominal)}`),
+      }));
+      showToast(`Biaya rutin "${rec.nama}" (${fmtRp(rec.nominal)}) dicatat & dibayar.`);
+      return { ok: true };
+    },
+    [data, persist, showToast]
+  );
+
+  const reconcileFinanceAccount = useCallback(
+    (accountId: string, actualBalance: number, tanggal: string, notes?: string): { ok: boolean; error?: string; diff?: number } => {
+      const periode = tanggal.slice(0, 7);
+      if (isFinanceMonthLocked(data, periode)) {
+        return { ok: false, error: `Buku keuangan periode ${periode} sudah ditutup.` };
+      }
+      const bal = computeAccountBalances(data).find((b) => b.account.id === accountId);
+      if (!bal) return { ok: false, error: "Akun tidak ditemukan." };
+      const diff = Math.round(actualBalance - bal.currentBalance);
+      if (diff === 0) {
+        showToast(`Saldo ${bal.account.nama} sudah sesuai mutasi bank (selisih Rp 0).`);
+        return { ok: true, diff: 0 };
+      }
+      const actor = data.session?.name || "Admin";
+      const ts = makeTimestamp();
+      persist((prev) => ({
+        ...prev,
+        financeTransactions: [
+          {
+            id: `ftx-rcn-${Date.now()}`,
+            kode: `RCN-${periode.replace("-", "").slice(2)}-${String((prev.financeTransactions || []).length + 1).padStart(3, "0")}`,
+            tanggal,
+            periode,
+            kind: diff > 0 ? "in" : "out",
+            status: "Dibayar",
+            accountId,
+            categoryId: diff > 0 ? "cat-inc-other" : "cat-opex-bank",
+            nominal: Math.abs(diff),
+            description: notes?.trim() || `Penyesuaian rekonsiliasi saldo ${bal.account.nama}`,
+            sourceType: "reconciliation",
+            createdBy: actor,
+            createdAt: ts,
+            approvedBy: actor,
+            approvedAt: ts,
+            paidAt: ts,
+          },
+          ...(prev.financeTransactions || []),
+        ],
+        auditLogs: withAudit(prev, "Keuangan", "Rekonsiliasi Rekening", bal.account.nama, `Selisih ${diff > 0 ? "+" : ""}${fmtRp(diff)} disesuaikan otomatis.`),
+      }));
+      showToast(`Rekonsiliasi selesai. Penyesuaian ${diff > 0 ? "+" : ""}${fmtRp(diff)} tercatat.`);
+      return { ok: true, diff };
+    },
+    [data, persist, showToast]
+  );
+
+  const settlePayrollObligation = useCallback(
+    (periode: string, accountId: string, tanggal: string, totalNominal: number, periodIds: string[]): { ok: boolean; error?: string } => {
+      if (isFinanceMonthLocked(data, tanggal.slice(0, 7))) {
+        return { ok: false, error: `Buku keuangan periode ${tanggal.slice(0, 7)} sudah ditutup.` };
+      }
+      const nom = Math.round(totalNominal);
+      if (nom <= 0) return { ok: false, error: "Nominal transfer payroll harus lebih dari Rp 0." };
+      const actor = data.session?.name || "Admin";
+      const ts = makeTimestamp();
+      persist((prev) => ({
+        ...prev,
+        payrollPeriods: (prev.payrollPeriods || []).map((p) =>
+          periodIds.includes(p.id) || (p.periodeBulan === periode && p.status === "Terkunci")
+            ? { ...p, status: "Dibayar", paidAt: ts }
+            : p
+        ),
+        financeTransactions: [
+          {
+            id: `ftx-pay-${periode}-${Date.now()}`,
+            kode: `PAY-${periode.replace("-", "").slice(2)}-${String((prev.financeTransactions || []).length + 1).padStart(3, "0")}`,
+            tanggal,
+            periode,
+            kind: "out",
+            status: "Dibayar",
+            accountId,
+            categoryId: "cat-lib-gaji",
+            nominal: nom,
+            description: `Transfer Gaji Bersih Payroll periode ${periode}`,
+            counterparty: "Seluruh Karyawan & Staff",
+            sourceType: "payroll_settlement",
+            sourceId: periodIds[0] || periode,
+            createdBy: actor,
+            createdAt: ts,
+            approvedBy: actor,
+            approvedAt: ts,
+            paidAt: ts,
+          },
+          ...(prev.financeTransactions || []),
+        ],
+        auditLogs: withAudit(prev, "Keuangan", "Pembayaran Payroll", periode, `Transfer gaji bersih ${fmtRp(nom)} berhasil dibukukan.`),
+      }));
+      showToast(`Pembayaran Payroll ${periode} (${fmtRp(nom)}) dibukukan & saldo berkurang.`);
+      return { ok: true };
+    },
+    [data, persist, showToast]
+  );
+
+  const settleBpjsObligation = useCallback(
+    (periode: string, accountId: string, tanggal: string, nominal: number, notes?: string): { ok: boolean; error?: string } => {
+      if (isFinanceMonthLocked(data, tanggal.slice(0, 7))) {
+        return { ok: false, error: `Buku keuangan periode ${tanggal.slice(0, 7)} sudah ditutup.` };
+      }
+      const nom = Math.round(nominal);
+      if (nom <= 0) return { ok: false, error: "Nominal setoran BPJS harus lebih dari Rp 0." };
+      const actor = data.session?.name || "Admin";
+      const ts = makeTimestamp();
+      persist((prev) => ({
+        ...prev,
+        financeTransactions: [
+          {
+            id: `ftx-bpjs-${periode}-${Date.now()}`,
+            kode: `BPJ-${periode.replace("-", "").slice(2)}-${String((prev.financeTransactions || []).length + 1).padStart(3, "0")}`,
+            tanggal,
+            periode,
+            kind: "out",
+            status: "Dibayar",
+            accountId,
+            categoryId: "cat-tax-bpjs",
+            nominal: nom,
+            description: notes?.trim() || `Setoran iuran BPJS karyawan periode ${periode}`,
+            counterparty: "BPJS TK / Kesehatan",
+            sourceType: "bpjs_settlement",
+            sourceId: `bpjs:${periode}`,
+            createdBy: actor,
+            createdAt: ts,
+            approvedBy: actor,
+            approvedAt: ts,
+            paidAt: ts,
+          },
+          ...(prev.financeTransactions || []),
+        ],
+        auditLogs: withAudit(prev, "Keuangan", "Setor Iuran BPJS", periode, `Disetor ${fmtRp(nom)}.`),
+      }));
+      showToast(`Setoran BPJS ${periode} (${fmtRp(nom)}) dicatat.`);
+      return { ok: true };
+    },
+    [data, persist, showToast]
+  );
+
+  const toggleFinancePeriodLock = useCallback(
+    (periode: string, lock: boolean, notes?: string): { ok: boolean; error?: string } => {
+      if (data.session?.role !== "super_admin") {
+        return { ok: false, error: "Hanya Admin Perusahaan yang dapat menutup atau membuka buku keuangan." };
+      }
+      const actor = data.session?.name || "Admin";
+      const ts = makeTimestamp();
+      persist((prev) => {
+        const list = prev.financePeriodLocks || [];
+        const exists = list.some((l) => l.periode === periode);
+        const nextItem = { periode, locked: lock, lockedBy: actor, lockedAt: ts, notes };
+        return {
+          ...prev,
+          financePeriodLocks: exists ? list.map((l) => (l.periode === periode ? nextItem : l)) : [nextItem, ...list],
+          auditLogs: withAudit(prev, "Keuangan", lock ? "Tutup Buku Bulanan" : "Buka Tutup Buku", periode, notes || (lock ? "Periode dikunci dari perubahan transaksi." : "Periode dibuka kembali.")),
+        };
+      });
+      showToast(lock ? `Buku keuangan ${periode} ditutup & dikunci.` : `Buku keuangan ${periode} dibuka kembali.`);
+      return { ok: true };
+    },
+    [data.session, persist, showToast]
+  );
+
+  const updateFinanceSettings = useCallback(
+    (patch: Partial<FinanceSettings>): { ok: boolean; error?: string } => {
+      persist((prev) => ({
+        ...prev,
+        financeSettings: { ...resolveFinanceSettings(prev), ...patch },
+        auditLogs: withAudit(prev, "Keuangan", "Update Pengaturan Keuangan", "Preferensi Akun & Approval", `Batas auto-approve: ${fmtRp(patch.autoApproveLimit ?? resolveFinanceSettings(prev).autoApproveLimit)}`),
+      }));
+      showToast("Pengaturan keuangan disimpan.");
+      return { ok: true };
+    },
+    [persist, showToast]
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -3883,6 +5378,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deletePayrollPeriod,
         setActivePayrollPeriod,
         updatePayrollPeriodStatus,
+        saveStaffAccount,
+        toggleStaffAccount,
+        deleteStaffAccount,
+        resetStaffPassword,
+        updateStaffDeductionPolicy,
+        saveFinanceAccount,
+        deleteFinanceAccount,
+        saveFinanceCategory,
+        saveFinanceTransaction,
+        approveFinanceTransaction,
+        rejectFinanceTransaction,
+        markFinanceTransactionPaid,
+        deleteFinanceTransaction,
+        recordInvoicePayment,
+        deleteInvoicePayment,
+        saveFixedAsset,
+        deleteFixedAsset,
+        saveFinanceLiability,
+        recordLiabilityPayment,
+        deleteFinanceLiability,
+        saveRecurringExpense,
+        deleteRecurringExpense,
+        generateRecurringExpenseTx,
+        reconcileFinanceAccount,
+        settlePayrollObligation,
+        settleBpjsObligation,
+        toggleFinancePeriodLock,
+        updateFinanceSettings,
       }}
     >
       {children}

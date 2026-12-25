@@ -15,6 +15,8 @@ export interface BackupCounts {
   leaveRequests: number;
   corrections: number;
   uccRecords: number;
+  financeTransactions?: number;
+  invoicePayments?: number;
   auditLogs: number;
 }
 
@@ -68,6 +70,8 @@ function summarizeCounts(data: AppDataState): BackupCounts {
     leaveRequests: Array.isArray(data.leaveRequests) ? data.leaveRequests.length : 0,
     corrections: Array.isArray(data.corrections) ? data.corrections.length : 0,
     uccRecords: Array.isArray(data.uccRecords) ? data.uccRecords.length : 0,
+    financeTransactions: Array.isArray(data.financeTransactions) ? data.financeTransactions.length : 0,
+    invoicePayments: Array.isArray(data.invoicePayments) ? data.invoicePayments.length : 0,
     auditLogs: Array.isArray(data.auditLogs) ? data.auditLogs.length : 0,
   };
 }

@@ -200,8 +200,9 @@ export function calculateLocationUcc(
   const attEmpIds = new Set(periodAttLoc.map((a) => a.karyawanId));
   const locEmps = data.employees.filter(
     (e) =>
-      (e.lokasiId === loc.id && e.status !== "Resign" && e.status !== "Nonaktif") ||
-      attEmpIds.has(e.id)
+      !e.isInternalStaff &&
+      ((e.lokasiId === loc.id && e.status !== "Resign" && e.status !== "Nonaktif") ||
+        attEmpIds.has(e.id))
   );
 
   const lines: UccEmployeeLine[] = locEmps.map((emp) => {

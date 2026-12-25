@@ -28,6 +28,7 @@ import type {
   LatePenaltyMode,
   PayrollCycleType,
   PayrollPeriod,
+  SalaryBaseType,
   SalaryComponent,
   SalaryComponentCalcType,
   SalaryComponentCategory,
@@ -797,6 +798,11 @@ interface StructureFormState {
   nama: string;
   lokasiId: string;
   workRuleId: string;
+  salaryType: SalaryBaseType;
+  monthlyBaseSalary: string;
+  monthlyWorkingDays: string;
+  deductAlpaProrata: boolean;
+  allowOvertime: boolean;
   dailyRate: string;
   overtimeHourlyRate: string;
   graceMinutes: string;
@@ -892,12 +898,18 @@ export function SalaryStructuresPanel() {
     const defaultLoc = locFilter
       ? data.locations.find((l) => l.id === locFilter)
       : data.locations[0];
+    const isInternalLoc = defaultLoc?.unitType === "internal";
     setModal({
       id: null,
       kode: defaultLoc ? `STR-${defaultLoc.kode}-2` : "STR-BARU",
       nama: defaultLoc ? `Struktur Gaji — ${defaultLoc.nama}` : "Struktur Gaji Baru",
       lokasiId: defaultLoc?.id || "",
       workRuleId: defaultLoc?.defaultWorkRuleId || data.workRules[0]?.id || "wr-8h-block",
+      salaryType: isInternalLoc ? "monthly_fixed" : "daily",
+      monthlyBaseSalary: "4500000",
+      monthlyWorkingDays: "25",
+      deductAlpaProrata: true,
+      allowOvertime: !isInternalLoc,
       dailyRate: String(defaultLoc?.rate12h || 100000),
       overtimeHourlyRate: "15000",
       graceMinutes: String(defaultLoc?.graceMinutes ?? 10),
@@ -918,12 +930,18 @@ export function SalaryStructuresPanel() {
 
   const openEditStructure = (s: SalaryStructure) => {
     setErr(null);
+    const sType: SalaryBaseType = s.salaryType || "daily";
     setModal({
       id: s.id,
       kode: s.kode,
       nama: s.nama,
       lokasiId: s.lokasiId || "",
       workRuleId: s.workRuleId,
+      salaryType: sType,
+      monthlyBaseSalary: String(s.monthlyBaseSalary || s.dailyRate * 25),
+      monthlyWorkingDays: String(s.monthlyWorkingDays || 25),
+      deductAlpaProrata: s.deductAlpaProrata ?? true,
+      allowOvertime: s.allowOvertime ?? (sType === "monthly_fixed" ? false : true),
       dailyRate: String(s.dailyRate),
       overtimeHourlyRate: String(s.overtimeHourlyRate),
       graceMinutes: String(s.graceMinutes),
@@ -974,12 +992,15 @@ export function SalaryStructuresPanel() {
   // Simulasi Live 1 Karyawan di Modal Builder Struktur Gaji (22 hari hadir, 20 hari penuh, 4 jam lembur)
   const simResult = useMemo(() => {
     if (!modal) return null;
-    const daily = Math.max(0, Number(modal.dailyRate) || 0);
-    const otRate = Math.max(0, Number(modal.overtimeHourlyRate) || 0);
+    const isMonthly = modal.salaryType === "monthly_fixed";
+    const monthlyBase = Math.max(0, Number(modal.monthlyBaseSalary) || 0);
+    const monthlyDays = Math.max(1, Number(modal.monthlyWorkingDays) || 25);
+    const daily = isMonthly ? Math.round(monthlyBase / monthlyDays) : Math.max(0, Number(modal.dailyRate) || 0);
+    const otRate = modal.allowOvertime ? Math.max(0, Number(modal.overtimeHourlyRate) || 0) : 0;
     const sampleHadir = 22;
     const sampleFull = 20;
-    const sampleOt = 4;
-    const upahPokok = daily * sampleHadir;
+    const sampleOt = modal.allowOvertime ? 4 : 0;
+    const upahPokok = isMonthly ? monthlyBase : daily * sampleHadir;
     const upahLembur = otRate * sampleOt;
     const tempStructure: SalaryStructure = {
       id: modal.id || "sim",
@@ -987,6 +1008,11 @@ export function SalaryStructuresPanel() {
       nama: modal.nama,
       lokasiId: modal.lokasiId,
       workRuleId: modal.workRuleId,
+      salaryType: modal.salaryType,
+      monthlyBaseSalary: isMonthly ? monthlyBase : undefined,
+      monthlyWorkingDays: isMonthly ? monthlyDays : undefined,
+      deductAlpaProrata: isMonthly ? modal.deductAlpaProrata : undefined,
+      allowOvertime: modal.allowOvertime,
       dailyRate: daily,
       overtimeHourlyRate: otRate,
       graceMinutes: Number(modal.graceMinutes) || 0,
@@ -1005,13 +1031,16 @@ export function SalaryStructuresPanel() {
     });
     const kotor = upahPokok + upahLembur + compCalc.tunjanganTotal;
     const bersih = Math.max(0, kotor - compCalc.potonganStrukturTotal);
-    return { upahPokok, upahLembur, ...compCalc, kotor, bersih };
+    return { upahPokok, upahLembur, ...compCalc, kotor, bersih, isMonthly, allowOvertime: modal.allowOvertime };
   }, [modal, components]);
 
   const handleSaveStructure = (e: React.FormEvent) => {
     e.preventDefault();
     if (!modal) return;
     setErr(null);
+    const isMonthly = modal.salaryType === "monthly_fixed";
+    const monthlyBase = Math.max(0, Number(modal.monthlyBaseSalary) || 0);
+    const monthlyDays = Math.max(1, Math.min(31, Number(modal.monthlyWorkingDays) || 25));
     const res = saveSalaryStructure(
       {
         id: modal.id || undefined,
@@ -1019,8 +1048,13 @@ export function SalaryStructuresPanel() {
         nama: modal.nama,
         lokasiId: modal.lokasiId,
         workRuleId: modal.workRuleId,
-        dailyRate: Number(modal.dailyRate) || 0,
-        overtimeHourlyRate: Number(modal.overtimeHourlyRate) || 0,
+        salaryType: modal.salaryType,
+        monthlyBaseSalary: isMonthly ? monthlyBase : undefined,
+        monthlyWorkingDays: isMonthly ? monthlyDays : undefined,
+        deductAlpaProrata: isMonthly ? modal.deductAlpaProrata : undefined,
+        allowOvertime: modal.allowOvertime,
+        dailyRate: isMonthly ? Math.round(monthlyBase / monthlyDays) : Number(modal.dailyRate) || 0,
+        overtimeHourlyRate: modal.allowOvertime ? Number(modal.overtimeHourlyRate) || 0 : 0,
         graceMinutes: Number(modal.graceMinutes) || 0,
         latePenaltyMode: modal.latePenaltyMode,
         latePenaltyPerMinute: Number(modal.latePenaltyPerMinute) || 0,
@@ -1119,10 +1153,10 @@ export function SalaryStructuresPanel() {
           <div>
             <h2 className="font-semibold text-base text-slate-900 flex items-center gap-2">
               <Layers className="w-4 h-4 text-brand shrink-0" />
-              Struktur Gaji per Perusahaan ({visibleStructures.length})
+              Struktur Gaji Unit / Lokasi ({visibleStructures.length})
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-              Setiap perusahaan memiliki paket Struktur Gaji sendiri: upah harian, skema kerja (Blok/Per Jam), lembur, denda telat, serta komponen tunjangan &amp; potongan otomatis.
+              Template gaji seragam untuk karyawan lapangan / mitra per lokasi (upah harian, skema Blok/Per Jam, lembur, denda telat, serta tunjangan &amp; potongan otomatis). Untuk <strong>Staff Internal</strong>, gaji pokok &amp; tunjangan diatur secara <strong>individual per orang</strong> di menu <strong>Pengaturan Sistem → Akun &amp; Staff Internal</strong>.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1264,9 +1298,13 @@ export function SalaryStructuresPanel() {
                     </div>
                     <div className="text-right shrink-0">
                       <div className="font-bold text-[15px] tabular text-brand">
-                        {fmtRp(st.dailyRate)}
+                        {st.salaryType === "monthly_fixed"
+                          ? fmtRp(st.monthlyBaseSalary || 0)
+                          : fmtRp(st.dailyRate)}
                       </div>
-                      <div className="text-[11px] text-slate-500">per hari kerja</div>
+                      <div className="text-[11px] text-slate-500">
+                        {st.salaryType === "monthly_fixed" ? "per bulan (tetap)" : "per hari kerja"}
+                      </div>
                     </div>
                   </div>
 
@@ -1274,10 +1312,18 @@ export function SalaryStructuresPanel() {
                     <div>
                       <span className="text-slate-500">Skema Kerja:</span>{" "}
                       <strong className="text-slate-800">{wr?.nama || "-"}</strong>
+                      {st.salaryType === "monthly_fixed" && (
+                        <span className="ml-1.5 text-[11px] font-medium text-brand">
+                          • {st.deductAlpaProrata !== false ? `Potong Alpa Prorata (÷${st.monthlyWorkingDays || 25} hr)` : "Tanpa Potong Alpa"}
+                        </span>
+                      )}
                     </div>
                     <div className="tabular">
                       <span className="text-slate-500">Lembur &amp; Denda:</span>{" "}
-                      Lembur {fmtRp(st.overtimeHourlyRate)}/jam &middot; {formatLatePenaltySummary(st)}
+                      {st.allowOvertime === false
+                        ? "All-in (Tanpa Lembur)"
+                        : `Lembur ${fmtRp(st.overtimeHourlyRate)}/jam`}{" "}
+                      &middot; {formatLatePenaltySummary(st)}
                     </div>
                     <div className="pt-1">
                       <span className="text-slate-500">Komponen Otomatis ({activeComps.length}):</span>{" "}
@@ -1446,30 +1492,123 @@ export function SalaryStructuresPanel() {
                 </div>
               </div>
 
-              {/* Tarif Upah & Lembur */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Tarif Upah Pokok / Hari (Rp)
-                  </label>
-                  <NumericInput
-                    value={modal.dailyRate}
-                    onValueChange={(v) => setModal({ ...modal, dailyRate: v })}
-                    placeholder="100000"
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm tabular font-semibold"
-                  />
+              {/* Tipe Dasar Penggajian: Harian vs Bulanan Tetap */}
+              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="font-semibold text-xs text-slate-800">Tipe Dasar Gaji Pokok</div>
+                  <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setModal({ ...modal, salaryType: "daily", allowOvertime: true })}
+                      className={`px-3 py-1 rounded font-medium cursor-pointer transition ${
+                        modal.salaryType === "daily"
+                          ? "bg-brand text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Harian / Per Jam
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModal({ ...modal, salaryType: "monthly_fixed", allowOvertime: false })}
+                      className={`px-3 py-1 rounded font-medium cursor-pointer transition ${
+                        modal.salaryType === "monthly_fixed"
+                          ? "bg-brand text-white"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Bulanan Tetap (Staff Internal)
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Tarif Lembur Disetujui / Jam (Rp)
-                  </label>
-                  <NumericInput
-                    value={modal.overtimeHourlyRate}
-                    onValueChange={(v) => setModal({ ...modal, overtimeHourlyRate: v })}
-                    placeholder="15000"
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm tabular"
-                  />
-                </div>
+
+                {modal.salaryType === "monthly_fixed" ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                          Gaji Pokok Bulanan Tetap (Rp)
+                        </label>
+                        <NumericInput
+                          value={modal.monthlyBaseSalary}
+                          onValueChange={(v) => setModal({ ...modal, monthlyBaseSalary: v })}
+                          placeholder="4500000"
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm tabular font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                          Pembagi Hari Kerja / Bulan (Prorata Alpa)
+                        </label>
+                        <NumericInput
+                          value={modal.monthlyWorkingDays}
+                          onValueChange={(v) => setModal({ ...modal, monthlyWorkingDays: v })}
+                          maxLength={2}
+                          placeholder="25"
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm tabular"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3 text-xs text-slate-700">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={modal.deductAlpaProrata}
+                          onChange={(e) => setModal({ ...modal, deductAlpaProrata: e.target.checked })}
+                          className="rounded border-slate-300 accent-brand"
+                        />
+                        <span>Potong prorata otomatis bila Alpa (tidak hadir tanpa keterangan)</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={modal.allowOvertime}
+                          onChange={(e) => setModal({ ...modal, allowOvertime: e.target.checked })}
+                          className="rounded border-slate-300 accent-brand"
+                        />
+                        <span>Hitung upah lembur per jam (nonaktifkan untuk All-in)</span>
+                      </label>
+                    </div>
+                    {modal.allowOvertime && (
+                      <div className="max-w-xs">
+                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                          Tarif Lembur Disetujui / Jam (Rp)
+                        </label>
+                        <NumericInput
+                          value={modal.overtimeHourlyRate}
+                          onValueChange={(v) => setModal({ ...modal, overtimeHourlyRate: v })}
+                          placeholder="20000"
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm tabular"
+                        />
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Tarif Upah Pokok / Hari (Rp)
+                      </label>
+                      <NumericInput
+                        value={modal.dailyRate}
+                        onValueChange={(v) => setModal({ ...modal, dailyRate: v })}
+                        placeholder="100000"
+                        className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm tabular font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Tarif Lembur Disetujui / Jam (Rp)
+                      </label>
+                      <NumericInput
+                        value={modal.overtimeHourlyRate}
+                        onValueChange={(v) => setModal({ ...modal, overtimeHourlyRate: v })}
+                        placeholder="15000"
+                        className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-sm tabular"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Aturan Denda Keterlambatan */}
@@ -1632,11 +1771,15 @@ export function SalaryStructuresPanel() {
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1.5 border-t border-slate-700 tabular">
                     <div>
-                      <div className="text-slate-400">Upah Pokok</div>
+                      <div className="text-slate-400">
+                        {simResult.isMonthly ? "Gaji Pokok Bulanan" : "Upah Pokok"}
+                      </div>
                       <div className="font-semibold">{fmtRp(simResult.upahPokok)}</div>
                     </div>
                     <div>
-                      <div className="text-slate-400">Lembur (4j)</div>
+                      <div className="text-slate-400">
+                        {simResult.allowOvertime ? "Lembur (4j)" : "Lembur (All-in)"}
+                      </div>
                       <div className="font-semibold">{fmtRp(simResult.upahLembur)}</div>
                     </div>
                     <div>

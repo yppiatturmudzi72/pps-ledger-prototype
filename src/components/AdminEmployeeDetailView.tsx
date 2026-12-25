@@ -298,9 +298,17 @@ export function AdminEmployeeDetailView({
 
           {/* Nama & Toggle Status */}
           <div className="min-w-0 flex-1 space-y-1.5">
-            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 truncate">
-              {emp.nama}
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 truncate flex items-center gap-2">
+              <span className="truncate">{emp.nama}</span>
+              {emp.isInternalStaff && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-brand/10 text-brand shrink-0">
+                  Staff Internal
+                </span>
+              )}
             </h2>
+            {emp.jabatan && (
+              <div className="text-xs font-medium text-slate-600 truncate">{emp.jabatan}</div>
+            )}
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {canEdit ? (
                 <button

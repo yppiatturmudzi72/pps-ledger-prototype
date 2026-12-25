@@ -26,6 +26,7 @@ import {
   MessageSquareWarning,
   ClipboardCheck,
   BookOpen,
+  Landmark,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, DEFAULT_COMPANY_LOGO, fmtMonthId, resolveCompanyLogo } from "@/lib/seed";
@@ -35,12 +36,15 @@ import { EmployeesView } from "./EmployeesView";
 import { AbsensiView } from "./AbsensiView";
 import { KoperasiView } from "./KoperasiView";
 import { PayrollView } from "./PayrollView";
+import { FinanceView } from "./FinanceView";
 import { AuditLogView, SettingsView } from "./SettingsAuditView";
 import { EmployeePortalView } from "./EmployeePortalView";
 import { UccInvoiceView, type UccTabId } from "./UccInvoiceView";
 import { GuideDocsView } from "./GuideDocsView";
 import { AccountProfileView } from "./AccountProfileView";
 import { SlipGajiModal } from "./ui";
+import { getSessionScopedLocationIds, hasModuleAccess } from "@/lib/staffConfig";
+import type { AppModulePermission } from "@/lib/types";
 
 const PAGE_TITLES: Record<string, string> = {
   overview: "Dashboard Interaktif",
@@ -49,8 +53,10 @@ const PAGE_TITLES: Record<string, string> = {
   ucc: "UCC & Invoice Mitra",
   koperasi: "Koperasi Kasbon",
   payroll: "Payroll & Struktur Gaji",
+  finance: "Keuangan & Laba Rugi",
   settings: "Pengaturan Sistem",
   audit: "Audit Log",
+  self_service: "Absen & Slip Saya",
   panduan: "Panduan & Dokumen",
   profil: "Profil & Akun",
 };
@@ -173,26 +179,56 @@ export function AppShell() {
   const isMitra = session.role === "mitra";
   const businessMode = data.settings.businessMode || "hybrid";
   const outsourcingEnabled = businessMode !== "direct";
-  const effectivePage = !outsourcingEnabled && page === "ucc" ? "overview" : page;
+  const canSelfService = !isEmployee && !isMitra && Boolean(session.karyawanId);
 
-  const pendingLoans = data.loans.filter((l) => l.status === "Menunggu" || l.status === "Diproses").length;
+  const canAccess = (mod: AppModulePermission) => hasModuleAccess(session, mod, businessMode);
+
+  const effectivePage = (() => {
+    if (isEmployee || isMitra) return page;
+    if (page === "panduan" || page === "profil") return page;
+    if (page === "self_service") return canSelfService ? "self_service" : "overview";
+    if (!outsourcingEnabled && page === "ucc") return "overview";
+    const modPages: AppModulePermission[] = [
+      "overview",
+      "employees",
+      "absensi",
+      "ucc",
+      "koperasi",
+      "payroll",
+      "finance",
+      "settings",
+      "audit",
+    ];
+    if (modPages.includes(page as AppModulePermission) && !canAccess(page as AppModulePermission)) {
+      return "overview";
+    }
+    return page;
+  })();
+
+  const scopedLocIds = getSessionScopedLocationIds(session);
+  const inLocScope = (locId: string) => !scopedLocIds || scopedLocIds.includes(locId);
+  const empLocById = new Map(data.employees.map((e) => [e.id, e.lokasiId]));
+
+  const pendingLoans = data.loans.filter((l) => {
+    if (l.status !== "Menunggu" && l.status !== "Diproses") return false;
+    const locId = empLocById.get(l.karyawanId);
+    return !locId || inLocScope(locId);
+  }).length;
   const pendingEmpCount = data.employees.filter(
-    (e) => e.status === "Menunggu ACC" && (session.role !== "korlap" || e.lokasiId === session.lokasiId)
+    (e) => e.status === "Menunggu ACC" && inLocScope(e.lokasiId)
   ).length;
   const pendingCor =
-    data.corrections.filter(
-      (c) => c.status === "Menunggu" && (session.role !== "korlap" || c.lokasiId === session.lokasiId)
-    ).length +
+    data.corrections.filter((c) => c.status === "Menunggu" && inLocScope(c.lokasiId)).length +
     (data.leaveRequests || []).filter(
-      (r) =>
-        (r.status === "Menunggu" || r.status === "Diproses") &&
-        (session.role !== "korlap" || r.lokasiId === session.lokasiId)
+      (r) => (r.status === "Menunggu" || r.status === "Diproses") && inLocScope(r.lokasiId)
     ).length;
 
   const pendingUccCount = (data.uccRecords || []).filter(
     (r) =>
-      (r.status === "Perlu Revisi" || r.status === "Menunggu Mitra") &&
-      (session.role !== "korlap" || r.lokasiId === session.lokasiId)
+      (r.status === "Perlu Revisi" || r.status === "Menunggu Mitra") && inLocScope(r.lokasiId)
+  ).length;
+  const pendingFinanceApprovals = (data.financeTransactions || []).filter(
+    (t) => t.status === "Menunggu Approval"
   ).length;
   const mitraOpenDisputes = isMitra
     ? (data.uccRecords || [])
@@ -253,41 +289,47 @@ export function AppShell() {
           { id: "panduan", label: "Panduan Penggunaan", icon: BookOpen, active: portalGuideOpen, onClick: () => { setPortalProfileOpen(false); setPortalGuideOpen(true); } },
         ]
       : [
-          { id: "overview", label: "Dashboard", icon: LayoutGrid, roles: ["super_admin", "korlap", "finance"], active: effectivePage === "overview", onClick: () => { setPage("overview"); setSubCtx({}); } },
-          { id: "employees", label: "Data Karyawan", icon: Users, badge: (session.role === "super_admin" || session.role === "korlap") ? (pendingEmpCount || undefined) : undefined, roles: ["super_admin", "korlap", "finance"], active: effectivePage === "employees", onClick: () => { setPage("employees"); setSubCtx({}); } },
-          { id: "absensi", label: "Absensi & Shift", icon: Calendar, badge: pendingCor || undefined, roles: ["super_admin", "korlap", "finance"], active: effectivePage === "absensi", onClick: () => { setPage("absensi"); setSubCtx({}); } },
-          ...(outsourcingEnabled
-            ? [
-                {
-                  id: "ucc",
-                  label: "UCC & Invoice Mitra",
-                  icon: FileCheck2,
-                  badge: pendingUccCount || undefined,
-                  roles: ["super_admin", "korlap", "finance"],
-                  active: effectivePage === "ucc",
-                  onClick: () => {
-                    setPage("ucc");
-                    setSubCtx({});
-                  },
-                },
-              ]
+          ...(canAccess("overview")
+            ? [{ id: "overview", label: "Dashboard", icon: LayoutGrid, active: effectivePage === "overview", onClick: () => { setPage("overview"); setSubCtx({}); } }]
             : []),
-          { id: "koperasi", label: "Koperasi Kasbon", icon: Wallet, badge: pendingLoans || undefined, roles: ["super_admin", "finance"], active: effectivePage === "koperasi", onClick: () => { setPage("koperasi"); setSubCtx({}); } },
-          { id: "payroll", label: "Payroll & Gaji", icon: Receipt, roles: ["super_admin", "finance"], active: effectivePage === "payroll", onClick: () => { setPage("payroll"); setSubCtx({}); } },
-          { id: "settings", label: "Pengaturan", icon: Settings, roles: ["super_admin"], active: effectivePage === "settings", onClick: () => { setPage("settings"); setSubCtx({}); } },
-          { id: "audit", label: "Audit Log", icon: Shield, roles: ["super_admin", "finance"], active: effectivePage === "audit", onClick: () => { setPage("audit"); setSubCtx({}); } },
+          ...(canSelfService
+            ? [{ id: "self_service", label: "Absen & Slip Saya", icon: Camera, active: effectivePage === "self_service", onClick: () => { setPage("self_service"); setEmpTab("absen"); setSubCtx({}); } }]
+            : []),
+          ...(canAccess("employees")
+            ? [{ id: "employees", label: "Data Karyawan", icon: Users, badge: (session.role === "super_admin" || session.role === "hr_admin" || session.role === "korlap") ? (pendingEmpCount || undefined) : undefined, active: effectivePage === "employees", onClick: () => { setPage("employees"); setSubCtx({}); } }]
+            : []),
+          ...(canAccess("absensi")
+            ? [{ id: "absensi", label: "Absensi & Shift", icon: Calendar, badge: pendingCor || undefined, active: effectivePage === "absensi", onClick: () => { setPage("absensi"); setSubCtx({}); } }]
+            : []),
+          ...(outsourcingEnabled && canAccess("ucc")
+            ? [{ id: "ucc", label: "UCC & Invoice Mitra", icon: FileCheck2, badge: pendingUccCount || undefined, active: effectivePage === "ucc", onClick: () => { setPage("ucc"); setSubCtx({}); } }]
+            : []),
+          ...(canAccess("koperasi")
+            ? [{ id: "koperasi", label: "Koperasi Kasbon", icon: Wallet, badge: pendingLoans || undefined, active: effectivePage === "koperasi", onClick: () => { setPage("koperasi"); setSubCtx({}); } }]
+            : []),
+          ...(canAccess("payroll")
+            ? [{ id: "payroll", label: "Payroll & Gaji", icon: Receipt, active: effectivePage === "payroll", onClick: () => { setPage("payroll"); setSubCtx({}); } }]
+            : []),
+          ...(canAccess("finance")
+            ? [{ id: "finance", label: session.role === "korlap" ? "Reimbursement" : "Keuangan", icon: Landmark, badge: session.role !== "korlap" ? (pendingFinanceApprovals || undefined) : undefined, active: effectivePage === "finance", onClick: () => { setPage("finance"); setSubCtx({}); } }]
+            : []),
+          ...(canAccess("settings")
+            ? [{ id: "settings", label: "Pengaturan", icon: Settings, active: effectivePage === "settings", onClick: () => { setPage("settings"); setSubCtx({}); } }]
+            : []),
+          ...(canAccess("audit")
+            ? [{ id: "audit", label: "Audit Log", icon: Shield, active: effectivePage === "audit", onClick: () => { setPage("audit"); setSubCtx({}); } }]
+            : []),
           {
             id: "panduan",
             label: session.role === "super_admin" ? "Panduan & Dokumen" : "Panduan Penggunaan",
             icon: BookOpen,
-            roles: ["super_admin", "korlap", "finance"],
             active: effectivePage === "panduan",
             onClick: () => {
               setPage("panduan");
               setSubCtx({});
             },
           },
-        ].filter((item) => item.roles.includes(session.role));
+        ];
 
   // Mobile Fixed Bottom Nav (Always 5 crisp tabs)
   const mobileBottomNav: {
@@ -319,33 +361,35 @@ export function AppShell() {
     }
     if (session.role === "korlap") {
       return [
-        { id: "overview", label: "Beranda", icon: LayoutGrid, active: effectivePage === "overview", onClick: () => { setPage("overview"); setSubCtx({}); } },
-        { id: "employees", label: "Karyawan", icon: Users, badge: pendingEmpCount || undefined, active: effectivePage === "employees", onClick: () => { setPage("employees"); setSubCtx({}); } },
-        { id: "absen_in", label: "Absen", icon: Calendar, active: effectivePage === "absensi" && (subCtx.subTab || "input") === "input", onClick: () => { setPage("absensi"); setSubCtx({ subTab: "input" }); } },
-        { id: "absen_kor", label: "Koreksi", icon: Check, badge: pendingCor || undefined, active: effectivePage === "absensi" && subCtx.subTab === "koreksi", onClick: () => { setPage("absensi"); setSubCtx({ subTab: "koreksi" }); } },
-        outsourcingEnabled
-          ? { id: "ucc", label: "UCC Mitra", icon: FileCheck2, badge: pendingUccCount || undefined, active: effectivePage === "ucc", onClick: () => { setPage("ucc"); setSubCtx({}); } }
-          : { id: "absen_lap", label: "Laporan", icon: FileText, active: effectivePage === "absensi" && subCtx.subTab === "laporan", onClick: () => { setPage("absensi"); setSubCtx({ subTab: "laporan" }); } },
+        { id: "overview", label: "Beranda", icon: LayoutGrid, active: effectivePage === "overview" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("overview"); setSubCtx({}); } },
+        { id: "employees", label: "Karyawan", icon: Users, badge: pendingEmpCount || undefined, active: effectivePage === "employees" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("employees"); setSubCtx({}); } },
+        canSelfService
+          ? { id: "self_service", label: "Absen Saya", icon: Camera, active: effectivePage === "self_service" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("self_service"); setEmpTab("absen"); } }
+          : { id: "absen_in", label: "Absen", icon: Calendar, active: effectivePage === "absensi" && (subCtx.subTab || "input") === "input", onClick: () => { setPage("absensi"); setSubCtx({ subTab: "input" }); } },
+        { id: "absensi", label: "Absen Tim", icon: Calendar, badge: pendingCor || undefined, active: effectivePage === "absensi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("absensi"); setSubCtx({}); } },
+        { id: "more", label: "Lainnya", icon: MoreHorizontal, active: moreOpen || effectivePage === "ucc" || effectivePage === "panduan", onClick: () => setMoreOpen((v) => !v) },
       ];
     }
     if (session.role === "finance") {
       return [
-        { id: "overview", label: "Beranda", icon: LayoutGrid, active: effectivePage === "overview", onClick: () => { setPage("overview"); setSubCtx({}); } },
-        { id: "koperasi", label: "Kasbon", icon: Wallet, badge: pendingLoans || undefined, active: effectivePage === "koperasi", onClick: () => { setPage("koperasi"); setSubCtx({}); } },
-        { id: "payroll", label: "Payroll", icon: Receipt, active: effectivePage === "payroll", onClick: () => { setPage("payroll"); setSubCtx({ subTab: "rekap" }); } },
-        outsourcingEnabled
-          ? { id: "ucc", label: "UCC/Inv", icon: FileCheck2, badge: pendingUccCount || undefined, active: effectivePage === "ucc", onClick: () => { setPage("ucc"); setSubCtx({}); } }
-          : { id: "potongan", label: "Potongan", icon: FileText, active: effectivePage === "payroll" && subCtx.subTab === "potongan", onClick: () => { setPage("payroll"); setSubCtx({ subTab: "potongan" }); } },
-        { id: "audit", label: "Log", icon: Shield, active: effectivePage === "audit", onClick: () => { setPage("audit"); setSubCtx({}); } },
+        { id: "overview", label: "Beranda", icon: LayoutGrid, active: effectivePage === "overview" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("overview"); setSubCtx({}); } },
+        { id: "finance", label: "Keuangan", icon: Landmark, badge: pendingFinanceApprovals || undefined, active: effectivePage === "finance" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("finance"); setSubCtx({}); } },
+        { id: "payroll", label: "Payroll", icon: Receipt, active: effectivePage === "payroll" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("payroll"); setSubCtx({ subTab: "rekap" }); } },
+        { id: "koperasi", label: "Kasbon", icon: Wallet, badge: pendingLoans || undefined, active: effectivePage === "koperasi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("koperasi"); setSubCtx({}); } },
+        { id: "more", label: "Lainnya", icon: MoreHorizontal, active: moreOpen || effectivePage === "ucc" || effectivePage === "audit" || effectivePage === "employees" || effectivePage === "self_service", onClick: () => setMoreOpen((v) => !v) },
       ];
     }
-    // Admin Perusahaan
-    const isMoreActive = ["payroll", "ucc", "settings", "audit", "panduan"].includes(effectivePage) || moreOpen;
+    // Admin Perusahaan & Admin HR / Operasional
+    const isMoreActive = ["payroll", "finance", "ucc", "settings", "audit", "panduan", "self_service"].includes(effectivePage) || moreOpen;
     return [
       { id: "overview", label: "Beranda", icon: LayoutGrid, active: effectivePage === "overview" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("overview"); setSubCtx({}); } },
       { id: "employees", label: "Karyawan", icon: Users, badge: pendingEmpCount || undefined, active: effectivePage === "employees" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("employees"); setSubCtx({}); } },
       { id: "absensi", label: "Absensi", icon: Calendar, badge: pendingCor || undefined, active: effectivePage === "absensi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("absensi"); setSubCtx({}); } },
-      { id: "koperasi", label: "Kasbon", icon: Wallet, badge: pendingLoans || undefined, active: effectivePage === "koperasi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("koperasi"); setSubCtx({}); } },
+      canAccess("koperasi")
+        ? { id: "koperasi", label: "Kasbon", icon: Wallet, badge: pendingLoans || undefined, active: effectivePage === "koperasi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("koperasi"); setSubCtx({}); } }
+        : canSelfService
+          ? { id: "self_service", label: "Absen Saya", icon: Camera, active: effectivePage === "self_service" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("self_service"); setEmpTab("absen"); } }
+          : { id: "ucc", label: "UCC", icon: FileCheck2, badge: pendingUccCount || undefined, active: effectivePage === "ucc" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("ucc"); setSubCtx({}); } },
       { id: "more", label: "Lainnya", icon: MoreHorizontal, active: isMoreActive, onClick: () => setMoreOpen((v) => !v) },
     ];
   })();
@@ -601,6 +645,41 @@ export function AppShell() {
               <UccInvoiceView activeTab={mitraTab} onChangeTab={selectMitraTab} />
             ) : effectivePage === "overview" ? (
               <DashboardView />
+            ) : effectivePage === "self_service" && canSelfService ? (
+              <div className="space-y-4">
+                <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">
+                      Layanan Mandiri Staff Internal — {session.name}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {session.jabatan || session.roleLabel} &middot; Absen foto GPS &amp; slip gaji bulanan pribadi
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {[
+                      { id: "absen" as EmpTabId, label: "Absen Foto & GPS" },
+                      { id: "beranda" as EmpTabId, label: "Ringkasan Saya" },
+                      { id: "slip" as EmpTabId, label: "Slip Gaji" },
+                      { id: "kasbon" as EmpTabId, label: "Kasbon" },
+                    ].map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setEmpTab(st.id)}
+                        className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition ${
+                          empTab === st.id
+                            ? "bg-brand text-white"
+                            : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <EmployeePortalView tab={empTab} onChangeTab={selectEmpTab} absenCameraTick={absenCameraTick} />
+              </div>
             ) : effectivePage === "employees" ? (
               <EmployeesView initialLokasi={subCtx.lokasiId} />
             ) : effectivePage === "absensi" ? (
@@ -611,6 +690,8 @@ export function AppShell() {
               <KoperasiView initialStatus={subCtx.loanStatus} initialLokasi={subCtx.lokasiId} />
             ) : effectivePage === "payroll" ? (
               <PayrollView initialTab={subCtx.subTab} />
+            ) : effectivePage === "finance" ? (
+              <FinanceView initialTab={subCtx.subTab} />
             ) : effectivePage === "settings" ? (
               <SettingsView />
             ) : (
@@ -620,13 +701,13 @@ export function AppShell() {
         </main>
       </div>
 
-      {/* SUPER ADMIN MOBILE "LAINNYA" BOTTOM SHEET */}
-      {moreOpen && session.role === "super_admin" && (
+      {/* STAFF MOBILE "LAINNYA" BOTTOM SHEET */}
+      {moreOpen && !isEmployee && !isMitra && (
         <div
           className="lg:hidden fixed inset-0 z-40 bg-slate-900/50 flex flex-col justify-end no-print"
           onClick={(e) => e.target === e.currentTarget && setMoreOpen(false)}
         >
-          <div className="bg-white rounded-t-xl border-t border-slate-200 p-4 pb-20 space-y-2 safe-pb">
+          <div className="bg-white rounded-t-xl border-t border-slate-200 p-4 pb-20 space-y-2 safe-pb max-h-[85dvh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <div className="font-semibold text-base text-slate-900">Menu Lainnya</div>
@@ -638,23 +719,33 @@ export function AppShell() {
             </div>
 
             {[
-              ...(outsourcingEnabled
+              ...(canSelfService
+                ? [{ label: "Absen & Slip Saya (Staff Internal)", icon: Camera, onClick: () => { setPage("self_service"); setEmpTab("absen"); setSubCtx({}); setMoreOpen(false); } }]
+                : []),
+              ...(canAccess("employees")
+                ? [{ label: "Data Master Karyawan", icon: Users, onClick: () => { setPage("employees"); setSubCtx({}); setMoreOpen(false); } }]
+                : []),
+              ...(canAccess("absensi")
+                ? [{ label: "Absensi & Manajemen Shift", icon: Calendar, onClick: () => { setPage("absensi"); setSubCtx({}); setMoreOpen(false); } }]
+                : []),
+              ...(outsourcingEnabled && canAccess("ucc")
+                ? [{ label: "UCC & Proforma Invoice Mitra", icon: FileCheck2, onClick: () => { setPage("ucc"); setSubCtx({}); setMoreOpen(false); } }]
+                : []),
+              ...(canAccess("payroll")
                 ? [
-                    {
-                      label: "UCC & Proforma Invoice Mitra",
-                      icon: FileCheck2,
-                      onClick: () => {
-                        setPage("ucc");
-                        setSubCtx({});
-                        setMoreOpen(false);
-                      },
-                    },
+                    { label: "Rekap Payroll & Slip PDF", icon: Receipt, onClick: () => { setPage("payroll"); setSubCtx({ subTab: "rekap" }); setMoreOpen(false); } },
+                    { label: "Potongan Gaji (Massal & Koreksi)", icon: Wallet, onClick: () => { setPage("payroll"); setSubCtx({ subTab: "potongan" }); setMoreOpen(false); } },
                   ]
                 : []),
-              { label: "Rekap Payroll & Slip PDF", icon: Receipt, onClick: () => { setPage("payroll"); setSubCtx({ subTab: "rekap" }); setMoreOpen(false); } },
-              { label: "Potongan Gaji (Massal & Koreksi)", icon: Wallet, onClick: () => { setPage("payroll"); setSubCtx({ subTab: "potongan" }); setMoreOpen(false); } },
-              { label: "Pengaturan Mode, Logo & UCC", icon: Settings, onClick: () => { setPage("settings"); setMoreOpen(false); } },
-              { label: "Audit Log Aktivitas", icon: Shield, onClick: () => { setPage("audit"); setMoreOpen(false); } },
+              ...(canAccess("finance")
+                ? [{ label: session.role === "korlap" ? "Reimbursement Lapangan" : "Keuangan & Laporan Laba Rugi", icon: Landmark, onClick: () => { setPage("finance"); setSubCtx({}); setMoreOpen(false); } }]
+                : []),
+              ...(canAccess("settings")
+                ? [{ label: "Pengaturan, Staff Internal & UCC", icon: Settings, onClick: () => { setPage("settings"); setMoreOpen(false); } }]
+                : []),
+              ...(canAccess("audit")
+                ? [{ label: "Audit Log Aktivitas", icon: Shield, onClick: () => { setPage("audit"); setMoreOpen(false); } }]
+                : []),
               { label: "Panduan & Dokumen Sistem", icon: BookOpen, onClick: () => { setPage("panduan"); setMoreOpen(false); } },
             ].map((m) => {
               const Icon = m.icon;
@@ -672,12 +763,21 @@ export function AppShell() {
             })}
 
             <div className="pt-2.5 border-t border-slate-100 grid grid-cols-2 gap-2.5">
-              <button
-                onClick={() => { resetDemoData(); setMoreOpen(false); }}
-                className="py-2.5 rounded-md border border-slate-200 text-[13px] font-medium text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className="w-4 h-4" /> Reset Data
-              </button>
+              {session.role === "super_admin" ? (
+                <button
+                  onClick={() => { resetDemoData(); setMoreOpen(false); }}
+                  className="py-2.5 rounded-md border border-slate-200 text-[13px] font-medium text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4" /> Reset Data
+                </button>
+              ) : (
+                <button
+                  onClick={() => { setPage("profil"); setMoreOpen(false); }}
+                  className="py-2.5 rounded-md border border-slate-200 text-[13px] font-medium text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <User className="w-4 h-4" /> Profil Saya
+                </button>
+              )}
               <button
                 onClick={logout}
                 className="py-2.5 rounded-md border border-red-200 text-[13px] font-medium text-red-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
