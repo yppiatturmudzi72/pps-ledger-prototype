@@ -160,7 +160,7 @@ export function AppShell() {
       <>
         <LoginView />
         {toast && (
-          <div className="fixed bottom-5 right-4 z-50 px-4 py-2.5 rounded-lg bg-slate-900 text-white text-[13px] shadow-lg border border-slate-700">
+          <div className="fixed bottom-5 right-3 left-3 sm:left-auto z-50 max-w-[calc(100vw-1.5rem)] px-4 py-2.5 rounded-lg bg-slate-900 text-white text-[13px] shadow-lg border border-slate-700 break-words">
             {toast}
           </div>
         )}
@@ -371,7 +371,7 @@ export function AppShell() {
   const sessionInitial = (session.name.trim()[0] || "U").toUpperCase();
 
   return (
-    <div className="h-dvh w-full flex flex-col lg:flex-row overflow-hidden bg-canvas">
+    <div className="h-dvh w-full max-w-full flex flex-col lg:flex-row overflow-hidden bg-canvas">
       {/* DESKTOP FIXED SIDEBAR */}
       <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 h-dvh bg-white border-r border-slate-200 no-print">
         <div className="p-4 border-b border-slate-200 flex items-center gap-3">
@@ -427,10 +427,10 @@ export function AppShell() {
       </aside>
 
       {/* MAIN COLUMN (Fixed Header + Independently Scrolling Content) */}
-      <div className="flex-1 flex flex-col min-w-0 h-dvh overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 w-full max-w-full h-dvh overflow-hidden">
         {/* TOP APP BAR — Pinned at top on both Mobile & Desktop */}
-        <header className="shrink-0 z-20 no-print bg-brand text-white lg:bg-white lg:text-slate-900 border-b border-slate-200 px-3 sm:px-4 lg:px-6 py-3 lg:py-3.5 flex items-center justify-between gap-2 sm:gap-3">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        <header className="relative shrink-0 w-full max-w-full min-w-0 z-20 no-print bg-brand text-white lg:bg-white lg:text-slate-900 border-b border-slate-200 px-3 sm:px-4 lg:px-6 py-3 lg:py-3.5 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <div className="lg:hidden w-9 h-9 rounded-md bg-white p-1 flex items-center justify-center shrink-0 overflow-hidden">
               <img
                 src={logoSrc}
@@ -540,7 +540,7 @@ export function AppShell() {
               {profileMenuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-52 lg:w-full lg:min-w-full bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-50 text-slate-800"
+                  className="absolute right-0 mt-2 w-52 max-w-[calc(100vw-1rem)] lg:w-full lg:min-w-full lg:max-w-none bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-50 text-slate-800"
                 >
                   <div className="px-3.5 py-2 border-b border-slate-100 lg:hidden">
                     <div className="text-[13px] font-semibold text-slate-900 truncate">{session.name}</div>
@@ -589,8 +589,8 @@ export function AppShell() {
         </header>
 
         {/* SCROLLABLE WORKSPACE BODY — Only this scrolls; bottom padding clears fixed bottom nav on mobile */}
-        <main className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 lg:p-6 pb-24 lg:pb-8">
-          <div className="max-w-[1400px] mx-auto">
+        <main className="flex-1 w-full max-w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y px-3.5 sm:px-4 py-4 lg:p-6 pb-24 lg:pb-8">
+          <div className="max-w-[1400px] mx-auto w-full min-w-0">
             {isGuideActive ? (
               <GuideDocsView />
             ) : isAccountProfileActive ? (
@@ -749,7 +749,7 @@ export function AppShell() {
 
       {/* Floating Toast Notification */}
       {toast && (
-        <div role="status" aria-live="polite" className="fixed top-16 right-3 lg:top-auto lg:bottom-5 lg:right-5 z-50 px-4 py-2.5 rounded-lg bg-slate-900 text-white text-[13px] shadow-lg border border-slate-700 no-print">
+        <div role="status" aria-live="polite" className="fixed top-16 right-3 left-3 sm:left-auto lg:top-auto lg:bottom-5 lg:right-5 z-50 max-w-[calc(100vw-1.5rem)] px-4 py-2.5 rounded-lg bg-slate-900 text-white text-[13px] shadow-lg border border-slate-700 break-words no-print">
           {toast}
         </div>
       )}

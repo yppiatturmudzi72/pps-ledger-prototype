@@ -850,26 +850,28 @@ export function GuideDocsView() {
 
             {/* IDENTITAS & COVER DOKUMEN */}
             <section className="space-y-5">
-              <table className="w-full text-[13px]">
-                <tbody>
-                  <FormalMetaRow
-                    label="Perusahaan / Organisasi"
-                    value={<strong>{data.settings.companyName}</strong>}
-                  />
-                  <FormalMetaRow
-                    label="Nomor Dokumen"
-                    value={<span className="tabular font-medium">DOC-HRIS/2026/12-001</span>}
-                  />
-                  <FormalMetaRow
-                    label="Perihal"
-                    value="Blueprint Sistem, ERD &amp; Pratinjau Layar (Wireframe)"
-                  />
-                  <FormalMetaRow
-                    label="Tanggal Terbit"
-                    value={fmtDateId(TODAY_DATE)}
-                  />
-                </tbody>
-              </table>
+              <div className="overflow-x-auto print:overflow-visible">
+                <table className="w-full text-[13px]">
+                  <tbody>
+                    <FormalMetaRow
+                      label="Perusahaan / Organisasi"
+                      value={<strong>{data.settings.companyName}</strong>}
+                    />
+                    <FormalMetaRow
+                      label="Nomor Dokumen"
+                      value={<span className="tabular font-medium">DOC-HRIS/2026/12-001</span>}
+                    />
+                    <FormalMetaRow
+                      label="Perihal"
+                      value="Blueprint Sistem, ERD &amp; Pratinjau Layar (Wireframe)"
+                    />
+                    <FormalMetaRow
+                      label="Tanggal Terbit"
+                      value={fmtDateId(TODAY_DATE)}
+                    />
+                  </tbody>
+                </table>
+              </div>
 
               <div className="pt-2 pb-4 border-b-2 border-brand">
                 <div className="text-xs font-bold uppercase tracking-wider text-brand">

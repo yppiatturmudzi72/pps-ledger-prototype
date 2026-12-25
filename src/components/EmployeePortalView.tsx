@@ -413,7 +413,7 @@ export function EmployeePortalView({
                         key={c.id}
                         type="button"
                         onClick={() => setCorDetail(c)}
-                        className="w-full text-left py-2.5 px-2 -mx-2 rounded-md hover:bg-slate-50 flex items-center justify-between gap-2 cursor-pointer transition"
+                        className="w-full text-left py-2.5 px-2 rounded-md hover:bg-slate-50 flex items-center justify-between gap-2 cursor-pointer transition"
                       >
                         <div className="min-w-0">
                           <div className="font-medium text-[13px] tabular text-slate-900">

@@ -847,7 +847,7 @@ export function WireframeScreenPreview({
           <div className="bg-white border border-slate-200 rounded px-2 py-1">Lokasi: Semua (8)</div>
           <div className="bg-white border border-slate-200 rounded px-2 py-1">Status: Aktif</div>
         </div>
-        <div className="bg-white border border-slate-200 rounded overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded overflow-x-auto">
           <table className="w-full text-left border-collapse text-[10px]">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
@@ -908,7 +908,7 @@ export function WireframeScreenPreview({
             </div>
           ))}
         </div>
-        <div className="bg-white border border-slate-200 rounded overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded overflow-x-auto">
           <table className="w-full text-left border-collapse text-[10px]">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
@@ -967,7 +967,7 @@ export function WireframeScreenPreview({
             </span>
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded overflow-x-auto">
           <table className="w-full text-left border-collapse text-[10px] tabular">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">

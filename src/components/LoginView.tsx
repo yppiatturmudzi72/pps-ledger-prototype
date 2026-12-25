@@ -146,8 +146,8 @@ export function LoginView() {
   };
 
   return (
-    <div className="min-h-dvh bg-canvas flex flex-col items-center justify-center px-4 py-8">
-      <div className="w-full max-w-[440px] space-y-4">
+    <div className="min-h-dvh w-full max-w-full overflow-x-hidden overscroll-x-none touch-pan-y bg-canvas flex flex-col items-center justify-center px-4 py-8">
+      <div className="w-full max-w-[440px] min-w-0 space-y-4">
         {/* Main Login Card */}
         <div className="bg-white border border-slate-200 rounded-lg p-6 sm:p-7 space-y-5">
           <div className="flex flex-col items-center text-center space-y-2.5 pt-1">

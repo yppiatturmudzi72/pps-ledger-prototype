@@ -17,16 +17,30 @@
 @layer base {
   html,
   body {
+    width: 100%;
+    max-width: 100%;
     height: 100%;
     margin: 0;
     padding: 0;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+    overscroll-behavior-y: none;
+    touch-action: pan-y;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
     background-color: var(--color-canvas);
     color: var(--color-ink);
     font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    overscroll-behavior-y: none;
+  }
+
+  img,
+  video,
+  canvas,
+  iframe {
+    max-width: 100%;
   }
 }
 
@@ -146,7 +160,7 @@ textarea:focus {
    Compact (.compact-controls): tinggi 36px + font 13px untuk bar filter & pager ringkas. */
 :root {
   --field-h: 44px;
-  --field-fs: 15px;
+  --field-fs: 16px;
   --field-px: 12px;
   --pager-btn: 38px;
 }
@@ -158,10 +172,18 @@ textarea:focus {
   }
 }
 .compact-controls {
-  --field-h: 36px;
-  --field-fs: 13px;
+  --field-h: 38px;
+  --field-fs: 16px;
   --field-px: 10px;
-  --pager-btn: 30px;
+  --pager-btn: 32px;
+}
+@media (min-width: 640px) {
+  .compact-controls {
+    --field-h: 36px;
+    --field-fs: 13px;
+    --field-px: 10px;
+    --pager-btn: 30px;
+  }
 }
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]),
 .field-box {
@@ -215,10 +237,38 @@ input::placeholder,
 textarea::placeholder {
   color: var(--color-slate-400);
 }
-/* Umpan balik sentuh singkat & tanpa jeda tap */
+/* Umpan balik sentuh singkat & tanpa jeda tap / double-tap zoom */
 button,
+a,
+input,
+select,
+textarea,
+label,
+[role="button"],
 [role="option"] {
   touch-action: manipulation;
+}
+
+/* Cegah auto-zoom saat mengetuk kolom isian di HP (iOS Safari & Chrome Mobile membutuhkan >= 16px) */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]),
+  textarea,
+  select,
+  .compact-controls input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="range"]),
+  .compact-controls textarea,
+  .compact-controls select,
+  .field-box .field-inner,
+  .compact-controls .field-box .field-inner {
+    font-size: 16px !important;
+  }
+}
+
+/* Geser kiri/kanan hanya aktif di dalam kotak tabel/tab horizontal, tidak pernah menggeser layar utama */
+.overflow-x-auto {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
 }
 button:not(:disabled):active {
   transform: scale(0.98);
