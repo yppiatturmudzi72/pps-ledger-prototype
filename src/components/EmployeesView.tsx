@@ -3,17 +3,19 @@
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
 import React, { useState } from "react";
-import { Plus, Search, Upload, X, Download, Layers, Check } from "lucide-react";
+import { Plus, Search, Upload, X, Download, Layers, Check, FileText, UserCheck, UserX } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { TODAY_DATE, fmtDateId, fmtRp } from "@/lib/seed";
 import { downloadExcel, readExcelFile } from "@/lib/excel";
+import { formatFileSize } from "@/lib/imageUtils";
 import {
   getShiftsForLocation,
   resolveEmployeeWorkRule,
   resolveLocationDefaultWorkRule,
   resolveWorkRuleForLocation,
 } from "@/lib/workRules";
-import { StatusBadge } from "./ui";
+import type { Employee } from "@/lib/types";
+import { CvPdfPreviewModal, StatusBadge } from "./ui";
 import { NumericInput } from "./NumericInput";
 import { AdminEmployeeDetailView } from "./AdminEmployeeDetailView";
 
@@ -21,6 +23,8 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const {
     data,
     addEmployee,
+    approveEmployee,
+    rejectEmployee,
     bulkUpdateEmployeeWorkRule,
     importSampleEmployees,
     importEmployeesFromExcel,
@@ -31,10 +35,14 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const isKorlap = session.role === "korlap";
   const canEdit = session.role === "super_admin" || isKorlap;
 
+  const [listTab, setListTab] = useState<"master" | "pending">("master");
   const [search, setSearch] = useState("");
   const [lokasi, setLokasi] = useState(isKorlap ? session.lokasiId || "loc-1" : initialLokasi || "");
   const [statusFilter, setStatusFilter] = useState("");
   const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<Employee | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [previewCvEmp, setPreviewCvEmp] = useState<Employee | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [importFileName, setImportFileName] = useState("");
@@ -66,14 +74,26 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const [noRekVal, setNoRekVal] = useState("");
 
   const scopedLocs = isKorlap ? data.locations.filter((l) => l.id === session.lokasiId) : data.locations;
-  const base = isKorlap ? data.employees.filter((e) => e.lokasiId === session.lokasiId) : data.employees;
+  const allScoped = isKorlap ? data.employees.filter((e) => e.lokasiId === session.lokasiId) : data.employees;
+  const pendingList = allScoped
+    .filter((e) => e.status === "Menunggu ACC")
+    .sort((a, b) => a.nama.localeCompare(b.nama, "id", { sensitivity: "base" }));
+  const rejectedList = allScoped
+    .filter((e) => e.status === "Ditolak")
+    .sort((a, b) => a.nama.localeCompare(b.nama, "id", { sensitivity: "base" }));
+  const base = allScoped
+    .filter((e) => e.status !== "Menunggu ACC" && e.status !== "Ditolak")
+    .sort((a, b) => a.nama.localeCompare(b.nama, "id", { sensitivity: "base" }));
+
   const q = search.toLowerCase();
-  const filtered = base.filter((e) => {
-    if (lokasi && e.lokasiId !== lokasi) return false;
-    if (statusFilter && e.status !== statusFilter) return false;
-    if (q && !(e.nama.toLowerCase().includes(q) || e.nik.includes(q) || e.noKk.includes(q))) return false;
-    return true;
-  });
+  const filtered = base
+    .filter((e) => {
+      if (lokasi && e.lokasiId !== lokasi) return false;
+      if (statusFilter && e.status !== statusFilter) return false;
+      if (q && !(e.nama.toLowerCase().includes(q) || e.nik.includes(q) || e.noKk.includes(q))) return false;
+      return true;
+    })
+    .sort((a, b) => a.nama.localeCompare(b.nama, "id", { sensitivity: "base" }));
 
   const aktif = base.filter((e) => e.status === "Aktif").length;
   const cuti = base.filter((e) => e.status === "Cuti").length;
@@ -174,8 +194,175 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
         <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500 uppercase tracking-wide">Total</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{base.length}</div></div>
         <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500 uppercase tracking-wide">Aktif</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{aktif}</div></div>
         <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500 uppercase tracking-wide">Cuti</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{cuti}</div></div>
-        <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500 uppercase tracking-wide">Resign</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{nonaktif}</div></div>
+        <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500 uppercase tracking-wide">Nonaktif / Resign</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{nonaktif}</div></div>
       </div>
+
+      {/* Sub-tab: Data Karyawan (A-Z) | Menunggu ACC Pendaftaran */}
+      {canEdit && (
+        <div className="flex items-center gap-2 border-b border-slate-200 pb-3 flex-nowrap">
+          <button
+            type="button"
+            onClick={() => setListTab("master")}
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg text-[13px] font-semibold cursor-pointer transition whitespace-nowrap ${
+              listTab === "master"
+                ? "bg-brand text-white shadow-xs"
+                : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <span>Data Karyawan</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[11px] tabular leading-none ${
+                listTab === "master" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              {base.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setListTab("pending")}
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg text-[13px] font-semibold cursor-pointer transition whitespace-nowrap ${
+              listTab === "pending"
+                ? "bg-brand text-white shadow-xs"
+                : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <UserCheck className="w-4 h-4 shrink-0" />
+            <span>Menunggu ACC</span>
+            {pendingList.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[11px] tabular leading-none font-bold ${
+                  listTab === "pending" ? "bg-amber-400 text-slate-900" : "bg-amber-100 text-amber-800"
+                }`}
+              >
+                {pendingList.length}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
+
+      {listTab === "pending" && canEdit ? (
+        <div className="space-y-4">
+          {pendingList.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-1">
+              <div className="font-semibold text-slate-800 text-sm">Tidak ada pendaftaran baru</div>
+              <div className="text-xs text-slate-500">
+                Pendaftaran mandiri dari halaman login karyawan akan tampil di sini untuk di-ACC Admin.
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {pendingList.map((e) => {
+                const loc = data.locations.find((l) => l.id === e.lokasiId);
+                return (
+                  <div key={e.id} className="bg-white border border-amber-200 rounded-xl p-4 space-y-3 text-sm">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-800 font-bold text-sm flex items-center justify-center shrink-0">
+                          {(e.nama.trim()[0] || "K").toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-[15px] text-slate-900 truncate">{e.nama}</div>
+                          <div className="text-xs text-slate-500 tabular truncate">
+                            NIK {e.nik} &bull; Daftar: {e.registeredAt || fmtDateId(e.tglJoin)}
+                          </div>
+                        </div>
+                      </div>
+                      <StatusBadge status={e.status} />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs pt-2.5 border-t border-slate-100">
+                      <div><span className="text-slate-500">No KK:</span> <span className="tabular font-medium text-slate-800">{e.noKk}</span></div>
+                      <div><span className="text-slate-500">No HP:</span> <span className="tabular font-medium text-slate-800">{e.noHp}</span></div>
+                      <div><span className="text-slate-500">Unit:</span> <span className="font-medium text-slate-800">{loc?.nama || "-"}</span></div>
+                      <div><span className="text-slate-500">Pendidikan:</span> <span className="font-medium text-slate-800">{e.pendidikan}</span></div>
+                      <div className="col-span-2"><span className="text-slate-500">Rekening:</span> <span className="tabular font-medium text-slate-800">{e.bank} &bull; {e.noRek}</span></div>
+                      <div className="col-span-2"><span className="text-slate-500">Alamat:</span> <span className="text-slate-800">{e.alamat}</span></div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                      {e.cvDataUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewCvEmp(e)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-slate-50 text-xs font-medium text-slate-800 hover:bg-slate-100 cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-brand" />
+                          <span className="truncate max-w-[140px]">CV PDF</span>
+                          <span className="text-[10px] text-slate-500 tabular">({formatFileSize(e.cvSize)})</span>
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-400">Tidak ada lampiran CV</span>
+                      )}
+
+                      <div className="flex items-center gap-2 ml-auto">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectTarget(e);
+                            setRejectReason("");
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-red-200 bg-white text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                        >
+                          <UserX className="w-3.5 h-3.5" /> Tolak
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => approveEmployee(e.id)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                        >
+                          <UserCheck className="w-3.5 h-3.5" /> Setujui (ACC)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {rejectedList.length > 0 && (
+            <div className="space-y-2 pt-2">
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Riwayat Pendaftaran Ditolak ({rejectedList.length})
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
+                {rejectedList.map((e) => (
+                  <div key={e.id} className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900 text-[13px] truncate">{e.nama}</div>
+                      <div className="text-slate-500 tabular">
+                        NIK {e.nik} {e.statusReason ? `• Alasan: ${e.statusReason}` : ""}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {e.cvDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewCvEmp(e)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-brand" /> CV
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => approveEmployee(e.id)}
+                        className="px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100 cursor-pointer"
+                      >
+                        ACC Sekarang
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
 
       {/* Controls */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-[13px]">
@@ -335,6 +522,17 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                         className="mt-1 accent-[#0F2D52] cursor-pointer shrink-0"
                       />
                     )}
+                    {e.photo ? (
+                      <img
+                        src={e.photo}
+                        alt={e.nama}
+                        className="w-9 h-9 rounded-full object-cover border border-slate-200 bg-slate-100 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-9 h-9 rounded-full bg-brand text-white text-xs font-bold flex items-center justify-center shrink-0">
+                        {(e.nama.trim()[0] || "K").toUpperCase()}
+                      </div>
+                    )}
                     <div className="min-w-0">
                       <div className="font-semibold text-[15px] text-slate-900 truncate">{e.nama}</div>
                       <div className="text-xs text-slate-500 tabular mt-0.5">NIK: {e.nik}</div>
@@ -412,8 +610,23 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                     </td>
                   )}
                   <td className="py-3 px-2.5 2xl:px-3.5">
-                    <div className="font-semibold text-slate-900">{e.nama}</div>
-                    <div className="text-xs text-slate-500 tabular">{e.nik}</div>
+                    <div className="flex items-center gap-2.5">
+                      {e.photo ? (
+                        <img
+                          src={e.photo}
+                          alt={e.nama}
+                          className="w-8 h-8 rounded-full object-cover border border-slate-200 bg-slate-100 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full bg-brand text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                          {(e.nama.trim()[0] || "K").toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 truncate">{e.nama}</div>
+                        <div className="text-xs text-slate-500 tabular">{e.nik}</div>
+                      </div>
+                    </div>
                   </td>
                   <td className="py-3 px-2.5 2xl:px-3.5">
                     <div className="text-slate-900">{loc?.nama}</div>
@@ -443,6 +656,75 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       </div>
 
       <Pager p={pg.pager} />
+        </>
+      )}
+
+      {/* Reject Registration Reason Modal */}
+      {rejectTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={(e) => e.target === e.currentTarget && setRejectTarget(null)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              rejectEmployee(rejectTarget.id, rejectReason);
+              setRejectTarget(null);
+            }}
+            className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-5 space-y-3.5 text-sm shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold text-base text-slate-900">Tolak Pendaftaran Karyawan</h3>
+              <button
+                type="button"
+                aria-label="Tutup"
+                onClick={() => setRejectTarget(null)}
+                className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-[13px] text-slate-600">
+              Pendaftar: <strong className="text-slate-900">{rejectTarget.nama}</strong> ({rejectTarget.nik})
+            </p>
+            <div>
+              <label className="block text-[13px] font-medium text-slate-700 mb-1">Alasan Penolakan*</label>
+              <textarea
+                required
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Contoh: Dokumen CV kurang lengkap / NIK tidak sesuai..."
+                className="w-full p-3 rounded-md border border-slate-300"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-md bg-red-600 text-white text-[13px] font-semibold hover:bg-red-700 cursor-pointer"
+              >
+                Tolak Pendaftaran
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {previewCvEmp?.cvDataUrl && (
+        <CvPdfPreviewModal
+          title={`Dokumen CV — ${previewCvEmp.nama}`}
+          fileName={previewCvEmp.cvFileName}
+          dataUrl={previewCvEmp.cvDataUrl}
+          onClose={() => setPreviewCvEmp(null)}
+        />
+      )}
 
       {/* Add Employee Modal */}
       {showAdd && (

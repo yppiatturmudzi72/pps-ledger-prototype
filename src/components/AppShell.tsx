@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useA11yEnhancements } from "@/lib/a11y";
 import {
   LayoutGrid,
@@ -19,6 +19,7 @@ import {
   Unlock,
   X,
   ChevronRight,
+  ChevronDown,
   RefreshCw,
   Camera,
   FileCheck2,
@@ -38,6 +39,7 @@ import { AuditLogView, SettingsView } from "./SettingsAuditView";
 import { EmployeePortalView } from "./EmployeePortalView";
 import { UccInvoiceView, type UccTabId } from "./UccInvoiceView";
 import { GuideDocsView } from "./GuideDocsView";
+import { AccountProfileView } from "./AccountProfileView";
 import { SlipGajiModal } from "./ui";
 
 const PAGE_TITLES: Record<string, string> = {
@@ -50,6 +52,7 @@ const PAGE_TITLES: Record<string, string> = {
   settings: "Pengaturan Sistem",
   audit: "Audit Log",
   panduan: "Panduan & Dokumen",
+  profil: "Profil & Akun",
 };
 
 const MITRA_TITLES: Record<UccTabId, string> = {
@@ -60,9 +63,13 @@ const MITRA_TITLES: Record<UccTabId, string> = {
   dokumen: "Berita Acara & Invoice",
 };
 
-const EMP_TITLES: Record<string, string> = {
+type EmpTabId = "beranda" | "absen" | "riwayat" | "gaji" | "slip" | "kasbon" | "profil";
+
+const EMP_TITLES: Record<EmpTabId, string> = {
   beranda: "Dashboard Karyawan",
   absen: "Absen Foto & Kehadiran",
+  riwayat: "Riwayat Absensi",
+  gaji: "Gaji & Kasbon",
   slip: "Slip Gaji",
   kasbon: "Koperasi Kasbon",
   profil: "Profil & Akun",
@@ -71,27 +78,46 @@ const EMP_TITLES: Record<string, string> = {
 export function AppShell() {
   const { data, hydrated, toast, navIntent, clearNavIntent, logout, resetDemoData } = useApp();
   const [page, setPage] = useState<string>("overview");
-  const [empTab, setEmpTab] = useState<"beranda" | "absen" | "slip" | "kasbon" | "profil">("absen");
+  const [empTab, setEmpTab] = useState<EmpTabId>("absen");
   const [mitraTab, setMitraTab] = useState<UccTabId>("ringkasan");
   const [absenCameraTick, setAbsenCameraTick] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
   const [portalGuideOpen, setPortalGuideOpen] = useState(false);
+  const [portalProfileOpen, setPortalProfileOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Drill-down sub-state passed from Dashboard clicks
   const [subCtx, setSubCtx] = useState<{ subTab?: string; date?: string; lokasiId?: string; loanStatus?: string }>({});
 
   useA11yEnhancements();
 
-  // Escape menutup dialog/panel teratas (tombol "Tutup" paling akhir di DOM)
+  // Escape menutup menu profil atau dialog/panel teratas (tombol "Tutup" paling akhir di DOM)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (profileMenuOpen) {
+        setProfileMenuOpen(false);
+        return;
+      }
       const btns = document.querySelectorAll<HTMLButtonElement>('button[aria-label="Tutup"]');
       btns[btns.length - 1]?.click();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [profileMenuOpen]);
+
+  // Tutup dropdown profil saat klik di luar
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [profileMenuOpen]);
 
   useEffect(() => {
     if (!navIntent) return;
@@ -103,6 +129,7 @@ export function AppShell() {
       loanStatus: navIntent.loanStatus,
     });
     setMoreOpen(false);
+    setProfileMenuOpen(false);
     clearNavIntent();
   }, [navIntent, clearNavIntent]);
 
@@ -114,6 +141,8 @@ export function AppShell() {
       setMitraTab("ringkasan");
       setMoreOpen(false);
       setPortalGuideOpen(false);
+      setPortalProfileOpen(false);
+      setProfileMenuOpen(false);
       setSubCtx({});
     }
   }, [data.session?.id]);
@@ -147,6 +176,9 @@ export function AppShell() {
   const effectivePage = !outsourcingEnabled && page === "ucc" ? "overview" : page;
 
   const pendingLoans = data.loans.filter((l) => l.status === "Menunggu" || l.status === "Diproses").length;
+  const pendingEmpCount = data.employees.filter(
+    (e) => e.status === "Menunggu ACC" && (session.role !== "korlap" || e.lokasiId === session.lokasiId)
+  ).length;
   const pendingCor =
     data.corrections.filter(
       (c) => c.status === "Menunggu" && (session.role !== "korlap" || c.lokasiId === session.lokasiId)
@@ -177,19 +209,21 @@ export function AppShell() {
     }
   };
 
-  const selectEmpTab = (next: "beranda" | "absen" | "slip" | "kasbon" | "profil") => {
+  const selectEmpTab = (next: EmpTabId) => {
     setPortalGuideOpen(false);
     setEmpTab(next);
   };
 
   const selectMitraTab = (next: UccTabId) => {
     setPortalGuideOpen(false);
+    setPortalProfileOpen(false);
     setMitraTab(next);
   };
 
   const openGuidePage = () => {
     setMoreOpen(false);
     if (isEmployee || isMitra) {
+      setPortalProfileOpen(false);
       setPortalGuideOpen((prev) => !prev);
     } else {
       setPage("panduan");
@@ -198,29 +232,29 @@ export function AppShell() {
   };
 
   const isGuideActive = isEmployee || isMitra ? portalGuideOpen : effectivePage === "panduan";
+  const isAccountProfileActive = isMitra ? portalProfileOpen && !portalGuideOpen : !isEmployee && effectivePage === "profil";
 
   // Desktop Sidebar Items
   const desktopNav = isEmployee
     ? [
-        { id: "absen", label: "Absen Foto & GPS", icon: Camera, active: !portalGuideOpen && empTab === "absen", onClick: openEmpAbsen },
+        { id: "absen", label: "Absen Foto & GPS", icon: Camera, active: !portalGuideOpen && (empTab === "absen" || empTab === "riwayat"), onClick: openEmpAbsen },
         { id: "beranda", label: "Dashboard Interaktif", icon: LayoutGrid, active: !portalGuideOpen && empTab === "beranda", onClick: () => selectEmpTab("beranda") },
-        { id: "slip", label: "Slip Gaji", icon: Receipt, active: !portalGuideOpen && empTab === "slip", onClick: () => selectEmpTab("slip") },
+        { id: "slip", label: "Slip Gaji", icon: Receipt, active: !portalGuideOpen && (empTab === "slip" || empTab === "gaji"), onClick: () => selectEmpTab("slip") },
         { id: "kasbon", label: "Koperasi Kasbon", icon: Wallet, active: !portalGuideOpen && empTab === "kasbon", onClick: () => selectEmpTab("kasbon") },
-        { id: "profil", label: "Profil & Akun", icon: User, active: !portalGuideOpen && empTab === "profil", onClick: () => selectEmpTab("profil") },
         { id: "panduan", label: "Panduan Penggunaan", icon: BookOpen, active: portalGuideOpen, onClick: () => setPortalGuideOpen(true) },
       ]
     : isMitra
       ? [
-          { id: "ringkasan", label: "Ringkasan Mitra", icon: LayoutGrid, active: !portalGuideOpen && mitraTab === "ringkasan", onClick: () => selectMitraTab("ringkasan") },
-          { id: "kehadiran", label: "Verifikasi Kehadiran", icon: Calendar, active: !portalGuideOpen && mitraTab === "kehadiran", onClick: () => selectMitraTab("kehadiran") },
-          { id: "ucc", label: "Validasi UCC", icon: ClipboardCheck, active: !portalGuideOpen && mitraTab === "ucc", onClick: () => selectMitraTab("ucc") },
-          { id: "sanggahan", label: "Sanggahan", icon: MessageSquareWarning, badge: mitraOpenDisputes || undefined, active: !portalGuideOpen && mitraTab === "sanggahan", onClick: () => selectMitraTab("sanggahan") },
-          { id: "dokumen", label: "Dokumen & Invoice", icon: FileCheck2, active: !portalGuideOpen && mitraTab === "dokumen", onClick: () => selectMitraTab("dokumen") },
-          { id: "panduan", label: "Panduan Penggunaan", icon: BookOpen, active: portalGuideOpen, onClick: () => setPortalGuideOpen(true) },
+          { id: "ringkasan", label: "Ringkasan Mitra", icon: LayoutGrid, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "ringkasan", onClick: () => selectMitraTab("ringkasan") },
+          { id: "kehadiran", label: "Verifikasi Kehadiran", icon: Calendar, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "kehadiran", onClick: () => selectMitraTab("kehadiran") },
+          { id: "ucc", label: "Validasi UCC", icon: ClipboardCheck, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "ucc", onClick: () => selectMitraTab("ucc") },
+          { id: "sanggahan", label: "Sanggahan", icon: MessageSquareWarning, badge: mitraOpenDisputes || undefined, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "sanggahan", onClick: () => selectMitraTab("sanggahan") },
+          { id: "dokumen", label: "Dokumen & Invoice", icon: FileCheck2, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "dokumen", onClick: () => selectMitraTab("dokumen") },
+          { id: "panduan", label: "Panduan Penggunaan", icon: BookOpen, active: portalGuideOpen, onClick: () => { setPortalProfileOpen(false); setPortalGuideOpen(true); } },
         ]
       : [
           { id: "overview", label: "Dashboard", icon: LayoutGrid, roles: ["super_admin", "korlap", "finance"], active: effectivePage === "overview", onClick: () => { setPage("overview"); setSubCtx({}); } },
-          { id: "employees", label: "Data Karyawan", icon: Users, roles: ["super_admin", "korlap", "finance"], active: effectivePage === "employees", onClick: () => { setPage("employees"); setSubCtx({}); } },
+          { id: "employees", label: "Data Karyawan", icon: Users, badge: (session.role === "super_admin" || session.role === "korlap") ? (pendingEmpCount || undefined) : undefined, roles: ["super_admin", "korlap", "finance"], active: effectivePage === "employees", onClick: () => { setPage("employees"); setSubCtx({}); } },
           { id: "absensi", label: "Absensi & Shift", icon: Calendar, badge: pendingCor || undefined, roles: ["super_admin", "korlap", "finance"], active: effectivePage === "absensi", onClick: () => { setPage("absensi"); setSubCtx({}); } },
           ...(outsourcingEnabled
             ? [
@@ -267,26 +301,26 @@ export function AppShell() {
   }[] = (() => {
     if (isEmployee) {
       return [
-        { id: "beranda", label: "Dashboard", icon: LayoutGrid, active: !portalGuideOpen && empTab === "beranda", onClick: () => selectEmpTab("beranda") },
-        { id: "slip", label: "Slip", icon: Receipt, active: !portalGuideOpen && empTab === "slip", onClick: () => selectEmpTab("slip") },
-        { id: "absen", label: "Absen", icon: Camera, active: !portalGuideOpen && empTab === "absen", onClick: openEmpAbsen, isCenterAction: true },
+        { id: "beranda", label: "Beranda", icon: LayoutGrid, active: !portalGuideOpen && empTab === "beranda", onClick: () => selectEmpTab("beranda") },
+        { id: "slip", label: "Slip", icon: Receipt, active: !portalGuideOpen && (empTab === "slip" || empTab === "gaji"), onClick: () => selectEmpTab("slip") },
+        { id: "absen", label: "Absen", icon: Camera, active: !portalGuideOpen && (empTab === "absen" || empTab === "riwayat"), onClick: openEmpAbsen, isCenterAction: true },
         { id: "kasbon", label: "Kasbon", icon: Wallet, active: !portalGuideOpen && empTab === "kasbon", onClick: () => selectEmpTab("kasbon") },
-        { id: "profil", label: "Profil", icon: User, active: !portalGuideOpen && empTab === "profil", onClick: () => selectEmpTab("profil") },
+        { id: "panduan", label: "Panduan", icon: BookOpen, active: portalGuideOpen, onClick: () => setPortalGuideOpen(true) },
       ];
     }
     if (isMitra) {
       return [
-        { id: "ringkasan", label: "Ringkasan", icon: LayoutGrid, active: !portalGuideOpen && mitraTab === "ringkasan", onClick: () => selectMitraTab("ringkasan") },
-        { id: "kehadiran", label: "Kehadiran", icon: Calendar, active: !portalGuideOpen && mitraTab === "kehadiran", onClick: () => selectMitraTab("kehadiran") },
-        { id: "ucc", label: "UCC", icon: ClipboardCheck, active: !portalGuideOpen && mitraTab === "ucc", onClick: () => selectMitraTab("ucc") },
-        { id: "sanggahan", label: "Sanggah", icon: MessageSquareWarning, badge: mitraOpenDisputes || undefined, active: !portalGuideOpen && mitraTab === "sanggahan", onClick: () => selectMitraTab("sanggahan") },
-        { id: "dokumen", label: "Dokumen", icon: FileCheck2, active: !portalGuideOpen && mitraTab === "dokumen", onClick: () => selectMitraTab("dokumen") },
+        { id: "ringkasan", label: "Ringkasan", icon: LayoutGrid, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "ringkasan", onClick: () => selectMitraTab("ringkasan") },
+        { id: "kehadiran", label: "Kehadiran", icon: Calendar, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "kehadiran", onClick: () => selectMitraTab("kehadiran") },
+        { id: "ucc", label: "UCC", icon: ClipboardCheck, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "ucc", onClick: () => selectMitraTab("ucc") },
+        { id: "sanggahan", label: "Sanggah", icon: MessageSquareWarning, badge: mitraOpenDisputes || undefined, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "sanggahan", onClick: () => selectMitraTab("sanggahan") },
+        { id: "dokumen", label: "Dokumen", icon: FileCheck2, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "dokumen", onClick: () => selectMitraTab("dokumen") },
       ];
     }
     if (session.role === "korlap") {
       return [
         { id: "overview", label: "Beranda", icon: LayoutGrid, active: effectivePage === "overview", onClick: () => { setPage("overview"); setSubCtx({}); } },
-        { id: "employees", label: "Karyawan", icon: Users, active: effectivePage === "employees", onClick: () => { setPage("employees"); setSubCtx({}); } },
+        { id: "employees", label: "Karyawan", icon: Users, badge: pendingEmpCount || undefined, active: effectivePage === "employees", onClick: () => { setPage("employees"); setSubCtx({}); } },
         { id: "absen_in", label: "Absen", icon: Calendar, active: effectivePage === "absensi" && (subCtx.subTab || "input") === "input", onClick: () => { setPage("absensi"); setSubCtx({ subTab: "input" }); } },
         { id: "absen_kor", label: "Koreksi", icon: Check, badge: pendingCor || undefined, active: effectivePage === "absensi" && subCtx.subTab === "koreksi", onClick: () => { setPage("absensi"); setSubCtx({ subTab: "koreksi" }); } },
         outsourcingEnabled
@@ -309,7 +343,7 @@ export function AppShell() {
     const isMoreActive = ["payroll", "ucc", "settings", "audit", "panduan"].includes(effectivePage) || moreOpen;
     return [
       { id: "overview", label: "Beranda", icon: LayoutGrid, active: effectivePage === "overview" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("overview"); setSubCtx({}); } },
-      { id: "employees", label: "Karyawan", icon: Users, active: effectivePage === "employees" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("employees"); setSubCtx({}); } },
+      { id: "employees", label: "Karyawan", icon: Users, badge: pendingEmpCount || undefined, active: effectivePage === "employees" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("employees"); setSubCtx({}); } },
       { id: "absensi", label: "Absensi", icon: Calendar, badge: pendingCor || undefined, active: effectivePage === "absensi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("absensi"); setSubCtx({}); } },
       { id: "koperasi", label: "Kasbon", icon: Wallet, badge: pendingLoans || undefined, active: effectivePage === "koperasi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("koperasi"); setSubCtx({}); } },
       { id: "more", label: "Lainnya", icon: MoreHorizontal, active: isMoreActive, onClick: () => setMoreOpen((v) => !v) },
@@ -320,13 +354,21 @@ export function AppShell() {
     ? session.role === "super_admin"
       ? "Panduan & Dokumen"
       : "Panduan Penggunaan"
-    : isEmployee
-      ? EMP_TITLES[empTab]
-      : isMitra
-        ? MITRA_TITLES[mitraTab]
-        : PAGE_TITLES[effectivePage] || "HRIS";
+    : isAccountProfileActive
+      ? "Profil & Akun"
+      : isEmployee
+        ? EMP_TITLES[empTab]
+        : isMitra
+          ? MITRA_TITLES[mitraTab]
+          : PAGE_TITLES[effectivePage] || "HRIS";
 
   const logoSrc = resolveCompanyLogo(data.settings.companyLogo);
+  const accountAvatar = isEmployee
+    ? data.employees.find((e) => e.id === session.karyawanId)?.photo
+    : isMitra
+      ? (data.mitraAccounts || []).find((m) => m.id === session.id)?.photo
+      : data.settings.accountPhotos?.[session.id];
+  const sessionInitial = (session.name.trim()[0] || "U").toUpperCase();
 
   return (
     <div className="h-dvh w-full flex flex-col lg:flex-row overflow-hidden bg-canvas">
@@ -339,6 +381,8 @@ export function AppShell() {
               e.currentTarget.src = DEFAULT_COMPANY_LOGO;
             }}
             alt="Logo"
+            width={40}
+            height={40}
             className="w-10 h-10 object-contain shrink-0 select-none"
           />
           <div className="min-w-0">
@@ -373,53 +417,43 @@ export function AppShell() {
           })}
         </nav>
 
-        <div className="p-3.5 border-t border-slate-200 space-y-2.5">
+        <div className="p-3.5 border-t border-slate-200 bg-slate-50/60">
           <div className="px-1">
-            <div className="font-semibold text-sm text-slate-900 truncate">{session.name}</div>
-            <div className="text-xs text-slate-500 truncate mt-0.5">{session.roleLabel} &bull; {session.scopeLabel}</div>
+            <div className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Sesi Aktif</div>
+            <div className="font-semibold text-sm text-slate-900 truncate mt-0.5">{session.roleLabel}</div>
+            <div className="text-xs text-slate-500 truncate mt-0.5">{session.scopeLabel}</div>
           </div>
-          <button
-            onClick={logout}
-            className="w-full py-2 px-3 rounded-md border border-slate-200 text-[13px] text-slate-700 hover:bg-red-50 hover:text-red-700 hover:border-red-200 font-medium inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" /> Keluar
-          </button>
         </div>
       </aside>
 
       {/* MAIN COLUMN (Fixed Header + Independently Scrolling Content) */}
       <div className="flex-1 flex flex-col min-w-0 h-dvh overflow-hidden">
         {/* TOP APP BAR — Pinned at top on both Mobile & Desktop */}
-        <header className="shrink-0 z-20 no-print bg-brand text-white lg:bg-white lg:text-slate-900 border-b border-slate-200 px-4 lg:px-6 py-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="lg:hidden w-9 h-9 rounded-md bg-white p-1 flex items-center justify-center shrink-0">
+        <header className="shrink-0 z-20 no-print bg-brand text-white lg:bg-white lg:text-slate-900 border-b border-slate-200 px-3 sm:px-4 lg:px-6 py-3 lg:py-3.5 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="lg:hidden w-9 h-9 rounded-md bg-white p-1 flex items-center justify-center shrink-0 overflow-hidden">
               <img
                 src={logoSrc}
                 onError={(e) => {
                   e.currentTarget.src = DEFAULT_COMPANY_LOGO;
                 }}
                 alt="Logo"
+                width={28}
+                height={28}
                 className="w-full h-full object-contain select-none"
               />
             </div>
             <div className="min-w-0">
-              <h1 className="text-base lg:text-lg font-bold tracking-tight truncate leading-tight">{currentTitle}</h1>
-              <div className="text-xs lg:text-[13px] text-white/80 lg:text-slate-500 truncate mt-0.5">
+              <h1 className="text-[15px] sm:text-base lg:text-lg font-bold tracking-tight truncate leading-tight">
+                {currentTitle}
+              </h1>
+              <div className="text-[11px] sm:text-xs lg:text-[13px] text-white/80 lg:text-slate-500 truncate mt-0.5">
                 {session.roleLabel} &bull; {session.scopeLabel}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {isEmployee && (portalGuideOpen || empTab !== "absen") && (
-              <button
-                type="button"
-                onClick={openEmpAbsen}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-white/15 hover:bg-white/25 text-white lg:bg-brand lg:hover:bg-brand-hover lg:text-white text-[13px] font-semibold cursor-pointer whitespace-nowrap transition"
-              >
-                <Camera className="w-4 h-4" /> Absen Kamera
-              </button>
-            )}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
 
             {!isMitra ? (
               <span
@@ -451,30 +485,106 @@ export function AppShell() {
               </span>
             )}
 
-            {/* Quick Panduan Button on Mobile Top Bar (for all roles) */}
-            <button
-              type="button"
-              onClick={openGuidePage}
-              title={session.role === "super_admin" ? "Panduan & Dokumen" : "Panduan Penggunaan"}
-              className={`lg:hidden p-2 rounded-md cursor-pointer transition ${
-                isGuideActive
-                  ? "bg-white text-brand"
-                  : "bg-white/15 hover:bg-white/25 text-white"
-              }`}
-              aria-label="Panduan"
-            >
-              <BookOpen className="w-4 h-4" />
-            </button>
+            {/* Quick Panduan Button on Mobile Top Bar (non-karyawan; karyawan sudah di navigasi bawah) */}
+            {!isEmployee && (
+              <button
+                type="button"
+                onClick={openGuidePage}
+                title={session.role === "super_admin" ? "Panduan & Dokumen" : "Panduan Penggunaan"}
+                className={`lg:hidden p-2 rounded-md cursor-pointer transition ${
+                  isGuideActive
+                    ? "bg-white text-brand"
+                    : "bg-white/15 hover:bg-white/25 text-white"
+                }`}
+                aria-label="Panduan"
+              >
+                <BookOpen className="w-4 h-4" />
+              </button>
+            )}
 
-            {/* Quick Logout Button on Mobile Top Bar */}
-            <button
-              onClick={logout}
-              title="Keluar / Ganti Akun"
-              className="lg:hidden p-2 rounded-md bg-white/15 hover:bg-white/25 text-white cursor-pointer"
-              aria-label="Keluar"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            {/* Header Profile Box & Dropdown (Desktop: foto + nama, dropdown selebar kotak; Mobile: foto saja) */}
+            <div className="relative" ref={profileMenuRef}>
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen((v) => !v)}
+                aria-haspopup="menu"
+                aria-expanded={profileMenuOpen}
+                aria-label="Menu Profil"
+                className="flex items-center justify-center lg:justify-between gap-2 lg:min-w-[196px] lg:max-w-[260px] rounded-full lg:rounded-lg p-0.5 lg:pl-1.5 lg:pr-2.5 lg:py-1 border border-white/40 lg:border-slate-200 bg-white/10 hover:bg-white/20 lg:bg-white lg:hover:bg-slate-50 transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  {accountAvatar ? (
+                    <img
+                      src={accountAvatar}
+                      alt={session.name}
+                      width={32}
+                      height={32}
+                      className="w-8 h-8 lg:w-7 lg:h-7 rounded-full object-cover border border-white/40 lg:border-slate-200 shrink-0"
+                    />
+                  ) : (
+                    <span className="w-8 h-8 lg:w-7 lg:h-7 rounded-full bg-white text-brand lg:bg-brand lg:text-white flex items-center justify-center text-xs font-bold shrink-0">
+                      {sessionInitial}
+                    </span>
+                  )}
+                  <span className="hidden lg:inline text-[13px] font-semibold text-slate-800 truncate whitespace-nowrap">
+                    {session.name}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`hidden lg:block w-3.5 h-3.5 text-slate-500 transition-transform shrink-0 ${
+                    profileMenuOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {profileMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-52 lg:w-full lg:min-w-full bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-50 text-slate-800"
+                >
+                  <div className="px-3.5 py-2 border-b border-slate-100 lg:hidden">
+                    <div className="text-[13px] font-semibold text-slate-900 truncate">{session.name}</div>
+                    <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {session.roleLabel} &bull; {session.scopeLabel}
+                    </div>
+                  </div>
+                  <div className="py-0.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        if (isEmployee) {
+                          selectEmpTab("profil");
+                        } else if (isMitra) {
+                          setPortalGuideOpen(false);
+                          setPortalProfileOpen(true);
+                        } else {
+                          setPage("profil");
+                          setSubCtx({});
+                        }
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition cursor-pointer whitespace-nowrap"
+                    >
+                      <User className="w-4 h-4 text-slate-500 shrink-0" />
+                      <span>Profil Saya</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        logout();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] font-medium text-red-700 hover:bg-red-50 transition cursor-pointer whitespace-nowrap"
+                    >
+                      <LogOut className="w-4 h-4 text-red-600 shrink-0" />
+                      <span>Keluar</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -483,6 +593,8 @@ export function AppShell() {
           <div className="max-w-[1400px] mx-auto">
             {isGuideActive ? (
               <GuideDocsView />
+            ) : isAccountProfileActive ? (
+              <AccountProfileView />
             ) : isEmployee ? (
               <EmployeePortalView tab={empTab} onChangeTab={selectEmpTab} absenCameraTick={absenCameraTick} />
             ) : isMitra ? (

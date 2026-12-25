@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Printer, X, MessageSquare, MapPin, Clock, Camera } from "lucide-react";
+import { Printer, X, MessageSquare, MapPin, Clock, Camera, Download, FileText } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, DEFAULT_COMPANY_LOGO, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary, resolveCompanyLogo, terbilang } from "@/lib/seed";
 import { resolveEmployeeWorkRule } from "@/lib/workRules";
@@ -22,6 +22,7 @@ export function StatusBadge({ status }: { status: string }) {
     Diproses: "bg-blue-50 text-blue-700 border-blue-200",
     Cuti: "bg-amber-50 text-amber-800 border-amber-200",
     Menunggu: "bg-amber-50 text-amber-800 border-amber-200",
+    "Menunggu ACC": "bg-amber-50 text-amber-800 border-amber-200",
     Izin: "bg-amber-50 text-amber-800 border-amber-200",
     Sakit: "bg-amber-50 text-amber-800 border-amber-200",
     Libur: "bg-slate-100 text-slate-600 border-slate-200",
@@ -45,35 +46,132 @@ export function StatusBadge({ status }: { status: string }) {
   );
 }
 
-export function SlipGajiModal() {
+export function CvPdfPreviewModal({
+  title,
+  fileName,
+  dataUrl,
+  onClose,
+}: {
+  title: string;
+  fileName?: string;
+  dataUrl: string;
+  onClose: () => void;
+}) {
+  const safeName = fileName || "CV_Karyawan.pdf";
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-2.5 sm:p-4 overflow-hidden overscroll-none no-print"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-4xl h-[88dvh] flex flex-col overflow-hidden shadow-xl">
+        <div className="px-4 sm:px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <FileText className="w-4 h-4 text-brand shrink-0" />
+            <div className="min-w-0">
+              <div className="font-semibold text-sm sm:text-[15px] text-slate-900 truncate">{title}</div>
+              <div className="text-[11px] text-slate-500 truncate">{safeName}</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href={dataUrl}
+              download={safeName}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs sm:text-[13px] font-medium hover:bg-brand-hover whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" /> Unduh PDF
+            </a>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup"
+              className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 bg-slate-100 min-h-0 overflow-hidden">
+          <object data={dataUrl} type="application/pdf" className="w-full h-full">
+            <iframe
+              src={dataUrl}
+              title={`Pratinjau ${safeName}`}
+              className="w-full h-full border-0 bg-white"
+            />
+            <div className="p-6 text-center text-sm text-slate-600 space-y-3 bg-white h-full flex flex-col items-center justify-center">
+              <FileText className="w-10 h-10 text-slate-400" />
+              <p className="max-w-sm">
+                Browser perangkat ini tidak mendukung pratinjau PDF langsung di dalam halaman. Silakan unduh dokumen untuk membukanya.
+              </p>
+              <a
+                href={dataUrl}
+                download={safeName}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover"
+              >
+                <Download className="w-4 h-4" /> Unduh {safeName}
+              </a>
+            </div>
+          </object>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function SlipGajiModal({
+  empId: empIdProp,
+  periode: periodeProp,
+  periodId: periodIdProp,
+  lockedOverride,
+  statusLabelOverride,
+  onClose: onCloseProp,
+}: {
+  empId?: string;
+  periode?: string;
+  periodId?: string;
+  lockedOverride?: boolean;
+  statusLabelOverride?: string;
+  onClose?: () => void;
+} = {}) {
   const { data, slipEmpId, setSlipEmpId } = useApp();
-  if (!slipEmpId) return null;
-  const emp = data.employees.find((e) => e.id === slipEmpId);
+  const activeEmpId = empIdProp ?? slipEmpId;
+  if (!activeEmpId) return null;
+  const emp = data.employees.find((e) => e.id === activeEmpId);
   if (!emp) return null;
   const loc = data.locations.find((l) => l.id === emp.lokasiId);
   const rule = resolveEmployeeWorkRule(data.workRules, data.locations, emp);
-  const sum = getPayrollSummary(data, emp.id);
-  const statusSlip = data.settings.payrollLocked ? "FINAL / RESMI" : "ESTIMASI BERJALAN";
+  const effectivePeriode = periodeProp || CURRENT_PERIOD;
+  const sum = getPayrollSummary(data, emp.id, effectivePeriode, periodIdProp);
+  const isFinal = lockedOverride !== undefined ? lockedOverride : data.settings.payrollLocked;
+  const statusSlip = statusLabelOverride || (isFinal ? "FINAL / RESMI" : "ESTIMASI BERJALAN");
+  const displayPeriodTitle = sum.periodLabel && periodIdProp ? sum.periodLabel : fmtMonthId(effectivePeriode);
+  const handleClose = () => {
+    if (onCloseProp) onCloseProp();
+    else setSlipEmpId(null);
+  };
 
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none"
       onClick={(e) => {
-        if (e.target === e.currentTarget) setSlipEmpId(null);
+        if (e.target === e.currentTarget) handleClose();
       }}
     >
       <div className="bg-white border border-slate-200 rounded-lg w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 no-print shrink-0">
-          <div className="font-semibold text-base text-slate-900 truncate">Slip Gaji — {fmtMonthId(CURRENT_PERIOD)}</div>
+          <div className="font-semibold text-base text-slate-900 truncate">Slip Gaji — {displayPeriodTitle}</div>
           <div className="flex items-center gap-2 shrink-0">
             <button
+              type="button"
               onClick={() => window.print()}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white text-[13px] font-medium hover:bg-brand-hover cursor-pointer whitespace-nowrap"
             >
               <Printer className="w-4 h-4" /> Cetak / PDF
             </button>
             <button
-              onClick={() => setSlipEmpId(null)}
+              type="button"
+              onClick={handleClose}
               aria-label="Tutup"
               className="p-2 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
             >
@@ -99,10 +197,10 @@ export function SlipGajiModal() {
               </div>
             </div>
             <div className="text-right shrink-0">
-              <div className="font-semibold text-sm text-slate-900">{fmtMonthId(CURRENT_PERIOD)}</div>
+              <div className="font-semibold text-sm text-slate-900">{displayPeriodTitle}</div>
               <span
                 className={`inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-                  data.settings.payrollLocked
+                  isFinal
                     ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                     : "bg-amber-50 text-amber-800 border-amber-200"
                 }`}
@@ -285,63 +383,69 @@ export function AttendancePhotoModal({
   location?: LocationItem;
   onClose: () => void;
 }) {
+  const hasBothPhotos = Boolean(record.photoIn && record.photoOut);
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden">
+        <div className="px-3.5 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
-            <h3 className="font-semibold text-base text-slate-900 truncate">Bukti Foto &amp; Lokasi Absensi</h3>
-            <div className="text-xs text-slate-500 truncate mt-0.5">
+            <h3 className="font-semibold text-sm sm:text-base text-slate-900 truncate leading-tight">
+              Bukti Foto &amp; Lokasi Absensi
+            </h3>
+            <div className="text-[11px] sm:text-xs text-slate-500 truncate mt-0.5 tabular">
               {empName} &bull; {fmtDateId(record.tanggal)}
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             aria-label="Tutup"
-            className="p-2 rounded-md border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50 shrink-0"
+            className="p-1.5 sm:p-2 rounded-md border border-slate-200 text-slate-500 cursor-pointer hover:bg-slate-50 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-4 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-            <div className="space-y-0.5">
-              <div className="font-semibold text-slate-900">{location?.nama || "-"}</div>
-              <div className="text-xs text-slate-500">{location?.alamat || "Lokasi pabrik terdaftar"}</div>
+        <div className="p-3 sm:p-4 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-2.5 sm:space-y-3 text-[13px]">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-900 truncate leading-tight">{location?.nama || "-"}</div>
+              <div className="text-[11px] text-slate-500 truncate">{location?.alamat || "Lokasi pabrik terdaftar"}</div>
             </div>
             <StatusBadge status={record.status} />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className={hasBothPhotos ? "grid grid-cols-2 gap-2.5 sm:gap-3" : "grid grid-cols-1 max-w-[280px] mx-auto"}>
             {record.photoIn && (
-              <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
-                <div className="px-3.5 py-2.5 border-b border-slate-200 bg-white flex items-center justify-between text-[13px]">
-                  <span className="font-semibold text-slate-800 inline-flex items-center gap-1.5">
-                    <Camera className="w-4 h-4 text-brand" /> Foto Masuk
+              <div className="border border-slate-200 rounded-md overflow-hidden bg-slate-50 min-w-0">
+                <div className="px-2.5 py-1.5 border-b border-slate-200 bg-white flex items-center justify-between gap-1 text-[11px] sm:text-xs">
+                  <span className="font-semibold text-slate-800 inline-flex items-center gap-1 truncate">
+                    <Camera className="w-3.5 h-3.5 text-brand shrink-0" /> Masuk
                   </span>
-                  <span className="tabular font-semibold text-teal-700">{record.jamMasuk} WIB</span>
+                  <span className="tabular font-semibold text-teal-700 shrink-0">{record.jamMasuk}</span>
                 </div>
-                <img
-                  src={record.photoIn}
-                  alt={`Foto absen masuk ${empName}`}
-                  className="w-full aspect-[4/3] object-cover bg-slate-900"
-                />
-                <div className="p-3 space-y-1 text-xs text-slate-600">
+                <div className="bg-slate-900 h-32 sm:h-40 md:h-44 flex items-center justify-center overflow-hidden">
+                  <img
+                    src={record.photoIn}
+                    alt={`Foto absen masuk ${empName}`}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="px-2.5 py-1.5 space-y-0.5 text-[11px] text-slate-600">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="inline-flex items-center gap-1 text-slate-500">
-                      <MapPin className="w-3.5 h-3.5" /> Jarak ke Pabrik
+                    <span className="inline-flex items-center gap-0.5 text-slate-500 truncate">
+                      <MapPin className="w-3 h-3 shrink-0" /> Jarak
                     </span>
-                    <strong className="tabular text-slate-900">
+                    <strong className="tabular text-slate-900 shrink-0">
                       {record.distanceIn !== undefined ? `${record.distanceIn} m` : "-"}
                     </strong>
                   </div>
                   {record.latIn !== undefined && record.lngIn !== undefined && (
-                    <div className="tabular text-slate-500">
-                      GPS: {record.latIn.toFixed(5)}, {record.lngIn.toFixed(5)}
+                    <div className="tabular text-slate-500 truncate" title={`${record.latIn.toFixed(5)}, ${record.lngIn.toFixed(5)}`}>
+                      {record.latIn.toFixed(5)}, {record.lngIn.toFixed(5)}
                     </div>
                   )}
                 </div>
@@ -349,30 +453,32 @@ export function AttendancePhotoModal({
             )}
 
             {record.photoOut && (
-              <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
-                <div className="px-3.5 py-2.5 border-b border-slate-200 bg-white flex items-center justify-between text-[13px]">
-                  <span className="font-semibold text-slate-800 inline-flex items-center gap-1.5">
-                    <Camera className="w-4 h-4 text-brand" /> Foto Pulang
+              <div className="border border-slate-200 rounded-md overflow-hidden bg-slate-50 min-w-0">
+                <div className="px-2.5 py-1.5 border-b border-slate-200 bg-white flex items-center justify-between gap-1 text-[11px] sm:text-xs">
+                  <span className="font-semibold text-slate-800 inline-flex items-center gap-1 truncate">
+                    <Camera className="w-3.5 h-3.5 text-brand shrink-0" /> Pulang
                   </span>
-                  <span className="tabular font-semibold text-brand">{record.jamPulang} WIB</span>
+                  <span className="tabular font-semibold text-brand shrink-0">{record.jamPulang}</span>
                 </div>
-                <img
-                  src={record.photoOut}
-                  alt={`Foto absen pulang ${empName}`}
-                  className="w-full aspect-[4/3] object-cover bg-slate-900"
-                />
-                <div className="p-3 space-y-1 text-xs text-slate-600">
+                <div className="bg-slate-900 h-32 sm:h-40 md:h-44 flex items-center justify-center overflow-hidden">
+                  <img
+                    src={record.photoOut}
+                    alt={`Foto absen pulang ${empName}`}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="px-2.5 py-1.5 space-y-0.5 text-[11px] text-slate-600">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="inline-flex items-center gap-1 text-slate-500">
-                      <MapPin className="w-3.5 h-3.5" /> Jarak ke Pabrik
+                    <span className="inline-flex items-center gap-0.5 text-slate-500 truncate">
+                      <MapPin className="w-3 h-3 shrink-0" /> Jarak
                     </span>
-                    <strong className="tabular text-slate-900">
+                    <strong className="tabular text-slate-900 shrink-0">
                       {record.distanceOut !== undefined ? `${record.distanceOut} m` : "-"}
                     </strong>
                   </div>
                   {record.latOut !== undefined && record.lngOut !== undefined && (
-                    <div className="tabular text-slate-500">
-                      GPS: {record.latOut.toFixed(5)}, {record.lngOut.toFixed(5)}
+                    <div className="tabular text-slate-500 truncate" title={`${record.latOut.toFixed(5)}, ${record.lngOut.toFixed(5)}`}>
+                      {record.latOut.toFixed(5)}, {record.lngOut.toFixed(5)}
                     </div>
                   )}
                 </div>
@@ -380,11 +486,11 @@ export function AttendancePhotoModal({
             )}
           </div>
 
-          <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 space-y-1.5 text-[13px]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-slate-600">
-                <Clock className="w-4 h-4 text-slate-500" />
-                {record.shiftName ? `${record.shiftName}: ` : "Shift tercatat: "}
+          <div className="px-3 py-2 rounded-md bg-slate-50 border border-slate-200 space-y-1 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="inline-flex items-center gap-1 text-slate-600">
+                <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span>{record.shiftName ? `${record.shiftName}: ` : "Shift: "}</span>
                 <strong className="tabular text-slate-900">{record.jamMasuk} – {record.jamPulang}</strong>
               </span>
               <span className="tabular font-semibold text-slate-900">
@@ -392,16 +498,16 @@ export function AttendancePhotoModal({
               </span>
             </div>
             {((record.overtimeHours || 0) > 0 || (record.lateMinutes || 0) > 0) && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular pt-1 border-t border-slate-200/70">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular pt-1 border-t border-slate-200/70">
                 {(record.overtimeHours || 0) > 0 && (
                   <span className="text-emerald-700 font-medium">
-                    Lembur disetujui: +{record.overtimeHours}j ({fmtRp(record.nominalLembur || 0)})
+                    Lembur: +{record.overtimeHours}j ({fmtRp(record.nominalLembur || 0)})
                   </span>
                 )}
                 {(record.lateMinutes || 0) > 0 && (
                   <span className="text-amber-800 font-medium">
-                    Terlambat {record.lateMinutes} mnt
-                    {(record.nominalDendaTelat || 0) > 0 ? ` (Denda -${fmtRp(record.nominalDendaTelat || 0)})` : " (Dalam toleransi)"}
+                    Telat {record.lateMinutes} mnt
+                    {(record.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(record.nominalDendaTelat || 0)})` : " (Toleransi)"}
                   </span>
                 )}
               </div>
@@ -409,14 +515,15 @@ export function AttendancePhotoModal({
           </div>
 
           {record.catatan && (
-            <div className="text-[13px] text-slate-600">
+            <div className="text-xs text-slate-600 leading-snug">
               <span className="text-slate-500">Catatan:</span> {record.catatan}
             </div>
           )}
 
           <button
+            type="button"
             onClick={onClose}
-            className="w-full py-2.5 rounded-md border border-slate-200 text-sm font-medium hover:bg-slate-50 cursor-pointer"
+            className="w-full py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer"
           >
             Tutup
           </button>

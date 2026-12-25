@@ -2,7 +2,7 @@
 
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   FileText,
   LogOut,
@@ -14,12 +14,14 @@ import {
   ChevronRight,
   Clock,
   CalendarClock,
+  Trash2,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, TODAY_DATE, addDaysIso, fmtDateId, fmtMonthId, fmtRp, fmtWeekRangeShort, getKoperasiSchedule, getPayrollSummary, getWeekMondayIso } from "@/lib/seed";
 import type { AttendanceCorrection, AttendanceRecord, LoanRequest } from "@/lib/types";
 import { resolveEmployeeShiftForDate, resolveEmployeeWorkRule } from "@/lib/workRules";
-import { AttendanceHistoryPdfModal, AttendancePhotoModal, ProofModal, StatusBadge } from "./ui";
+import { readAndCompressAvatar } from "@/lib/imageUtils";
+import { AttendanceHistoryPdfModal, AttendancePhotoModal, ProofModal, SlipGajiModal, StatusBadge } from "./ui";
 import { NumericInput } from "./NumericInput";
 import { EmployeePhotoAttendance } from "./EmployeePhotoAttendance";
 import { EmployeeDashboardView } from "./EmployeeDashboardView";
@@ -38,11 +40,12 @@ export function EmployeePortalView({
   onChangeTab,
   absenCameraTick = 0,
 }: {
-  tab: "beranda" | "absen" | "slip" | "kasbon" | "profil";
-  onChangeTab: (t: "beranda" | "absen" | "slip" | "kasbon" | "profil") => void;
+  tab: "beranda" | "absen" | "riwayat" | "gaji" | "slip" | "kasbon" | "profil";
+  onChangeTab: (t: "beranda" | "absen" | "riwayat" | "gaji" | "slip" | "kasbon" | "profil") => void;
   absenCameraTick?: number;
 }) {
-  const { data, submitCorrection, createLoan, cancelLoan, changeEmployeePassword, setSlipEmpId, logout } = useApp();
+  const { data, submitCorrection, createLoan, cancelLoan, changeEmployeePassword, updateEmployeePhoto, setSlipEmpId, showToast, logout } = useApp();
+  const profilePhotoInputRef = useRef<HTMLInputElement | null>(null);
   const emp = data.employees.find((e) => e.id === data.session?.karyawanId) || data.employees[0];
   const loc = data.locations.find((l) => l.id === emp.lokasiId) || data.locations[0];
   const empRule = resolveEmployeeWorkRule(data.workRules, data.locations, emp);
@@ -53,6 +56,12 @@ export function EmployeePortalView({
   const thisWeekDates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDaysIso(weekMonday, i)), [weekMonday]);
 
   const [absenSubTab, setAbsenSubTab] = useState<"foto" | "riwayat">("foto");
+  const [historySlip, setHistorySlip] = useState<{
+    periode: string;
+    periodId?: string;
+    isFinal: boolean;
+    statusLabel: string;
+  } | null>(null);
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
 
@@ -64,6 +73,8 @@ export function EmployeePortalView({
   useEffect(() => {
     setAbsenSubTab("foto");
   }, [absenCameraTick]);
+
+  const effectiveAbsenSubTab: "foto" | "riwayat" = tab === "riwayat" ? "riwayat" : absenSubTab;
 
   const [corTarget, setCorTarget] = useState<AttendanceRecord | null>(null);
   const [corDetail, setCorDetail] = useState<AttendanceCorrection | null>(null);
@@ -117,17 +128,93 @@ export function EmployeePortalView({
     setCorReason("");
   };
 
-  const containerClass =
-    tab === "beranda" || tab === "absen" ? "max-w-5xl mx-auto space-y-4" : "max-w-xl mx-auto space-y-4";
+  const slipHistory = useMemo(() => {
+    const items: {
+      key: string;
+      periode: string;
+      periodId?: string;
+      title: string;
+      subtitle: string;
+      badgeStatus: string;
+      statusLabel: string;
+      isFinal: boolean;
+      summary: ReturnType<typeof getPayrollSummary>;
+    }[] = [];
+    const seenKeys = new Set<string>();
+    const coveredMonths = new Set<string>();
+
+    // 1. Dari periode payroll resmi yang sesuai lokasi karyawan (atau global)
+    const relevantPeriods = (data.payrollPeriods || [])
+      .filter((p) => !p.lokasiId || p.lokasiId === emp.lokasiId)
+      .slice()
+      .sort((a, b) => b.endDate.localeCompare(a.endDate));
+
+    for (const p of relevantPeriods) {
+      const key = `p:${p.id}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      coveredMonths.add(p.periodeBulan);
+      const isFinal = p.status === "Terkunci" || p.status === "Dibayar";
+      const s = getPayrollSummary(data, emp.id, p.periodeBulan, p.id);
+      items.push({
+        key,
+        periode: p.periodeBulan,
+        periodId: p.id,
+        title: p.nama,
+        subtitle: `${fmtDateId(p.startDate)} – ${fmtDateId(p.endDate)}`,
+        badgeStatus: p.status === "Dibayar" ? "Dibayar" : p.status === "Terkunci" ? "Terkunci" : p.status === "Diproses" ? "Diproses" : "Draft",
+        statusLabel: p.status === "Dibayar" ? "SUDAH DIBAYAR" : p.status === "Terkunci" ? "FINAL / RESMI" : "ESTIMASI BERJALAN",
+        isFinal,
+        summary: s,
+      });
+    }
+
+    // 2. Bulan-bulan lain yang punya catatan absensi, potongan, atau kasbon (+ periode berjalan)
+    const monthSet = new Set<string>([CURRENT_PERIOD]);
+    myAtt.forEach((a) => {
+      if (a.tanggal.length >= 7) monthSet.add(a.tanggal.slice(0, 7));
+    });
+    data.deductions.forEach((d) => {
+      if (d.karyawanId === emp.id && d.periode) monthSet.add(d.periode);
+    });
+    myLoans.forEach((l) => {
+      if (l.periode) monthSet.add(l.periode);
+    });
+
+    Array.from(monthSet)
+      .filter((m) => !coveredMonths.has(m))
+      .sort((a, b) => b.localeCompare(a))
+      .forEach((m) => {
+        const isCurrent = m === CURRENT_PERIOD;
+        const isFinal = isCurrent ? data.settings.payrollLocked : true;
+        const s = getPayrollSummary(data, emp.id, m);
+        if (!isCurrent && s.hadir === 0 && s.totalPotongan === 0 && s.upahPokok === 0) return;
+        items.push({
+          key: `m:${m}`,
+          periode: m,
+          title: `Slip Gaji ${fmtMonthId(m)}`,
+          subtitle: isCurrent ? "Periode berjalan saat ini" : "Rekap bulanan",
+          badgeStatus: isFinal ? "Aktif" : "Menunggu",
+          statusLabel: isFinal ? "FINAL / RESMI" : "ESTIMASI BERJALAN",
+          isFinal,
+          summary: s,
+        });
+      });
+
+    return items;
+  }, [data, emp.id, emp.lokasiId, myAtt, myLoans]);
+
+  const showSlipTab = tab === "slip" || tab === "gaji";
 
   return (
-    <div className={containerClass}>
+    <div className="space-y-4">
       {tab === "beranda" && (
         <EmployeeDashboardView
           emp={emp}
           loc={loc}
           onChangeTab={(nextTab) => {
             if (nextTab === "absen") setAbsenSubTab("foto");
+            if (nextTab === "riwayat") setAbsenSubTab("riwayat");
             onChangeTab(nextTab);
           }}
           onOpenHistory={() => {
@@ -138,15 +225,18 @@ export function EmployeePortalView({
         />
       )}
 
-      {tab === "absen" && (
+      {(tab === "absen" || tab === "riwayat") && (
         <div className="space-y-4">
           {/* Sub-tab garis bawah seragam Admin */}
           <div className="border-b border-slate-200 flex text-sm overflow-x-auto">
             <button
               type="button"
-              onClick={() => setAbsenSubTab("foto")}
+              onClick={() => {
+                setAbsenSubTab("foto");
+                if (tab === "riwayat") onChangeTab("absen");
+              }}
               className={`px-4 py-3 font-medium border-b-2 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition ${
-                absenSubTab === "foto"
+                effectiveAbsenSubTab === "foto"
                   ? "border-brand text-brand font-semibold"
                   : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
@@ -155,9 +245,12 @@ export function EmployeePortalView({
             </button>
             <button
               type="button"
-              onClick={() => setAbsenSubTab("riwayat")}
+              onClick={() => {
+                setAbsenSubTab("riwayat");
+                if (tab === "riwayat") return;
+              }}
               className={`px-4 py-3 font-medium border-b-2 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition ${
-                absenSubTab === "riwayat"
+                effectiveAbsenSubTab === "riwayat"
                   ? "border-brand text-brand font-semibold"
                   : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
@@ -172,7 +265,7 @@ export function EmployeePortalView({
             </button>
           </div>
 
-          {absenSubTab === "foto" ? (
+          {effectiveAbsenSubTab === "foto" ? (
             <div className="space-y-4">
               <EmployeePhotoAttendance
                 emp={emp}
@@ -440,76 +533,104 @@ export function EmployeePortalView({
 
                   {/* TAMPILAN TABEL KHUSUS LAPTOP / TABLET (>= md) */}
                   <div className="hidden md:block bg-white border border-slate-200 rounded-lg overflow-hidden">
-                    <table className="w-full text-left border-collapse text-[13px]">
-                      <thead>
-                        <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                          <th className="py-3 px-3">Tanggal</th>
-                          <th className="py-3 px-3">Jam Kerja</th>
-                          <th className="py-3 px-3">Status</th>
-                          <th className="py-3 px-3">Bukti</th>
-                          <th className="py-3 px-3 text-right">Upah</th>
-                          <th className="py-3 px-3 text-right">Aksi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {pagedAtt.map((a) => (
-                          <tr key={a.id} className="hover:bg-slate-50/70">
-                            <td className="py-3 px-3">
-                              <div className="font-semibold text-slate-900 tabular flex items-center gap-1.5 whitespace-nowrap">
-                                <span>{fmtDateId(a.tanggal)}</span>
-                                {a.tanggal === TODAY_DATE && (
-                                  <span className="text-xs font-bold text-brand uppercase">Hari Ini</span>
-                                )}
-                              </div>
-                              {a.catatan && (
-                                <div className="text-xs text-slate-500 truncate max-w-[180px] xl:max-w-[240px]" title={a.catatan}>
-                                  {a.catatan}
-                                </div>
-                              )}
-                            </td>
-                            <td className="py-3 px-3 whitespace-nowrap tabular text-slate-700">
-                              {a.durasiJam > 0
-                                ? `${a.jamMasuk}–${a.jamPulang} WIB`
-                                : a.status === "Masuk"
-                                  ? `Masuk ${a.jamMasuk} WIB`
-                                  : "-"}
-                            </td>
-                            <td className="py-3 px-3 whitespace-nowrap">
-                              <StatusBadge status={a.status} />
-                            </td>
-                            <td className="py-3 px-3 whitespace-nowrap">
-                              {a.photoIn || a.photoOut ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setPhotoViewRec(a)}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50 font-medium cursor-pointer"
-                                >
-                                  <ImageIcon className="w-3.5 h-3.5 text-brand" /> Foto Selfie
-                                </button>
-                              ) : (
-                                <span className="text-xs text-slate-400">Input Korlap</span>
-                              )}
-                            </td>
-                            <td className="py-3 px-3 whitespace-nowrap text-right tabular font-semibold text-slate-900">
-                              {fmtRp(a.nominalUpah)}
-                            </td>
-                            <td className="py-3 px-3 whitespace-nowrap text-right">
-                              {!data.settings.payrollLocked ? (
-                                <button
-                                  type="button"
-                                  onClick={() => openCorrection(a)}
-                                  className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-xs text-slate-700 font-medium hover:bg-slate-50 cursor-pointer"
-                                >
-                                  Koreksi
-                                </button>
-                              ) : (
-                                <span className="text-xs text-slate-400">Terkunci</span>
-                              )}
-                            </td>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-[13px]">
+                        <thead>
+                          <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                            <th className="py-3 px-3.5 whitespace-nowrap">Tanggal &amp; Catatan</th>
+                            <th className="py-3 px-3.5 whitespace-nowrap">Shift &amp; Jam Kerja</th>
+                            <th className="py-3 px-3.5 whitespace-nowrap">Lembur / Telat</th>
+                            <th className="py-3 px-3.5 whitespace-nowrap">Status</th>
+                            <th className="py-3 px-3.5 whitespace-nowrap">Bukti</th>
+                            <th className="py-3 px-3.5 whitespace-nowrap text-right">Upah</th>
+                            <th className="py-3 px-3.5 whitespace-nowrap text-right">Aksi</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {pagedAtt.map((a) => (
+                            <tr key={a.id} className="hover:bg-slate-50/70">
+                              <td className="py-3 px-3.5">
+                                <div className="font-semibold text-slate-900 tabular flex items-center gap-1.5 whitespace-nowrap">
+                                  <span>{fmtDateId(a.tanggal)}</span>
+                                  {a.tanggal === TODAY_DATE && (
+                                    <span className="text-[11px] font-bold text-brand uppercase">Hari Ini</span>
+                                  )}
+                                </div>
+                                {a.catatan ? (
+                                  <div className="text-xs text-slate-500 truncate max-w-[220px] xl:max-w-[300px]" title={a.catatan}>
+                                    {a.catatan}
+                                  </div>
+                                ) : (
+                                  <div className="text-xs text-slate-400">&mdash;</div>
+                                )}
+                              </td>
+                              <td className="py-3 px-3.5 whitespace-nowrap">
+                                <div className="tabular text-slate-800 font-medium">
+                                  {a.durasiJam > 0
+                                    ? `${a.jamMasuk}–${a.jamPulang} WIB`
+                                    : a.status === "Masuk"
+                                      ? `Masuk ${a.jamMasuk} WIB`
+                                      : "-"}
+                                </div>
+                                <div className="text-xs text-slate-500">
+                                  {a.shiftName || (a.durasiJam > 0 ? `${a.durasiJam} jam kerja` : "-")}
+                                </div>
+                              </td>
+                              <td className="py-3 px-3.5 whitespace-nowrap tabular text-xs">
+                                {(a.overtimeHours || 0) > 0 || (a.lateMinutes || 0) > 0 ? (
+                                  <div className="space-y-0.5">
+                                    {(a.overtimeHours || 0) > 0 && (
+                                      <div className="text-teal-700 font-medium">
+                                        Lembur +{a.overtimeHours}j (+{fmtRp(a.nominalLembur || 0)})
+                                      </div>
+                                    )}
+                                    {(a.lateMinutes || 0) > 0 && (
+                                      <div className="text-red-700 font-medium">
+                                        Telat {a.lateMinutes} mnt{(a.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(a.nominalDendaTelat || 0)})` : ""}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-400">-</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3.5 whitespace-nowrap">
+                                <StatusBadge status={a.status} />
+                              </td>
+                              <td className="py-3 px-3.5 whitespace-nowrap">
+                                {a.photoIn || a.photoOut ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPhotoViewRec(a)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50 font-medium cursor-pointer"
+                                  >
+                                    <ImageIcon className="w-3.5 h-3.5 text-brand" /> Foto Selfie
+                                  </button>
+                                ) : (
+                                  <span className="text-xs text-slate-400">Input Korlap</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3.5 whitespace-nowrap text-right tabular font-semibold text-slate-900">
+                                {fmtRp(a.nominalUpah)}
+                              </td>
+                              <td className="py-3 px-3.5 whitespace-nowrap text-right">
+                                {!data.settings.payrollLocked ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openCorrection(a)}
+                                    className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-xs text-slate-700 font-medium hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    Koreksi
+                                  </button>
+                                ) : (
+                                  <span className="text-xs text-slate-400">Terkunci</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
 
                     <div className="px-3.5 py-2.5 border-t border-slate-200 bg-slate-50/50">
                       <Pager p={attPager} compact />
@@ -522,102 +643,213 @@ export function EmployeePortalView({
         </div>
       )}
 
-      {tab === "slip" && (
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3.5 text-sm">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-semibold text-base tracking-tight text-slate-900">Slip Gaji {fmtMonthId(CURRENT_PERIOD)}</h2>
-              <div className="text-xs text-slate-500 mt-0.5">{loc?.nama}</div>
+      {showSlipTab && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start text-sm">
+          {/* Kiri: Slip Gaji Periode Berjalan */}
+          <div className="lg:col-span-5 lg:sticky lg:top-0">
+            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-semibold text-base tracking-tight text-slate-900">
+                    Slip Gaji {fmtMonthId(CURRENT_PERIOD)}
+                  </h2>
+                  <div className="text-xs text-slate-500 mt-0.5">{loc?.nama}</div>
+                </div>
+                <StatusBadge status={data.settings.payrollLocked ? "Aktif" : "Menunggu"} />
+              </div>
+              <div className="space-y-2 pt-2.5 border-t border-slate-100">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Upah Pokok ({sum.hadir} hr / {sum.totalJam} j)</span>
+                  <span className="tabular font-medium text-slate-900">{fmtRp(sum.upahPokok)}</span>
+                </div>
+                {sum.upahLembur > 0 && (
+                  <div className="flex justify-between gap-2 text-teal-700">
+                    <span>Upah Lembur ({sum.totalJamLembur} jam disetujui)</span>
+                    <span className="tabular font-medium">+ {fmtRp(sum.upahLembur)}</span>
+                  </div>
+                )}
+                {sum.tunjanganTotal > 0 && (
+                  <div className="flex justify-between gap-2 text-teal-700">
+                    <span>Tunjangan Struktur</span>
+                    <span className="tabular font-medium">+ {fmtRp(sum.tunjanganTotal)}</span>
+                  </div>
+                )}
+                {sum.dendaTelat > 0 && (
+                  <div className="flex justify-between gap-2 text-red-700">
+                    <span>Denda Keterlambatan ({sum.totalMenitTelat} mnt)</span>
+                    <span className="tabular font-medium">- {fmtRp(sum.dendaTelat)}</span>
+                  </div>
+                )}
+                {sum.potonganStrukturTotal > 0 && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Potongan Struktur / BPJS</span>
+                    <span className="tabular text-slate-700">- {fmtRp(sum.potonganStrukturTotal)}</span>
+                  </div>
+                )}
+                {sum.pots.map((p) => (
+                  <div key={p.id} className="flex justify-between gap-2">
+                    <span className="text-slate-500">{p.jenis}</span>
+                    <span className="tabular text-slate-700">- {fmtRp(p.nominal)}</span>
+                  </div>
+                ))}
+                <div className="flex justify-between gap-2 font-bold text-base pt-2.5 border-t border-slate-200 text-slate-900">
+                  <span>Gaji Bersih</span>
+                  <span className="tabular text-brand">{fmtRp(sum.gajiBersih)}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSlipEmpId(emp.id)}
+                className="w-full py-2.5 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-4 h-4" /> Unduh / Cetak Slip PDF
+              </button>
             </div>
-            <StatusBadge status={data.settings.payrollLocked ? "Aktif" : "Menunggu"} />
           </div>
-          <div className="space-y-2 pt-2.5 border-t border-slate-100">
-            <div className="flex justify-between gap-2">
-              <span className="text-slate-500">Upah Pokok ({sum.hadir} hr / {sum.totalJam} j)</span>
-              <span className="tabular font-medium text-slate-900">{fmtRp(sum.upahPokok)}</span>
+
+          {/* Kanan: Riwayat Slip Gaji */}
+          <div className="lg:col-span-7 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Riwayat Slip Gaji ({slipHistory.length})
+              </div>
+              <span className="text-xs text-slate-400">Pilih periode untuk lihat / cetak PDF</span>
             </div>
-            {sum.upahLembur > 0 && (
-              <div className="flex justify-between gap-2 text-teal-700">
-                <span>Upah Lembur ({sum.totalJamLembur} jam disetujui)</span>
-                <span className="tabular font-medium">+ {fmtRp(sum.upahLembur)}</span>
+
+            {slipHistory.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-lg p-6 text-center text-slate-500">
+                Belum ada riwayat slip gaji tercatat.
               </div>
+            ) : (
+              slipHistory.map((item) => (
+                <div key={item.key} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[15px] font-bold text-slate-900 truncate">{item.title}</div>
+                      <div className="text-xs text-slate-500 tabular mt-0.5">{item.subtitle}</div>
+                    </div>
+                    <StatusBadge status={item.badgeStatus} />
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-xs">
+                    <div>
+                      <div className="text-slate-500">Hadir / Jam</div>
+                      <div className="tabular font-semibold text-slate-800 mt-0.5">
+                        {item.summary.hadir} hr / {item.summary.totalJam} j
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-500">Kotor / Potongan</div>
+                      <div className="tabular text-slate-700 mt-0.5">
+                        {fmtRp(item.summary.gajiKotor)} / -{fmtRp(item.summary.totalPotongan)}
+                      </div>
+                    </div>
+                    <div className="col-span-2 sm:col-span-1 sm:text-right">
+                      <div className="text-slate-500">Gaji Bersih</div>
+                      <div className="tabular font-bold text-[14px] text-brand mt-0.5">
+                        {fmtRp(item.summary.gajiBersih)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setHistorySlip({
+                          periode: item.periode,
+                          periodId: item.periodId,
+                          isFinal: item.isFinal,
+                          statusLabel: item.statusLabel,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-brand" /> Lihat / Cetak Slip PDF
+                    </button>
+                  </div>
+                </div>
+              ))
             )}
-            {sum.dendaTelat > 0 && (
-              <div className="flex justify-between gap-2 text-red-700">
-                <span>Denda Keterlambatan ({sum.totalMenitTelat} mnt)</span>
-                <span className="tabular font-medium">- {fmtRp(sum.dendaTelat)}</span>
-              </div>
-            )}
-            {sum.pots.map((p) => (
-              <div key={p.id} className="flex justify-between gap-2">
-                <span className="text-slate-500">{p.jenis}</span>
-                <span className="tabular text-slate-700">- {fmtRp(p.nominal)}</span>
-              </div>
-            ))}
-            <div className="flex justify-between gap-2 font-bold text-base pt-2.5 border-t border-slate-200 text-slate-900">
-              <span>Gaji Bersih</span>
-              <span className="tabular">{fmtRp(sum.gajiBersih)}</span>
-            </div>
           </div>
-          <button
-            onClick={() => setSlipEmpId(emp.id)}
-            className="w-full py-2.5 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Printer className="w-4 h-4" /> Unduh / Cetak Slip PDF
-          </button>
         </div>
       )}
 
       {tab === "kasbon" && (
-        <div className="space-y-4 text-sm">
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-semibold text-base tracking-tight text-slate-900">Transparansi Limit Kasbon</h2>
-              <StatusBadge status={sched.open ? "Aktif" : "Nonaktif"} />
-            </div>
-            <div className="space-y-1.5">
-              <div className="flex justify-between gap-2"><span className="text-slate-500">Gaji Berjalan Bulan Ini</span><span className="tabular text-slate-800">{fmtRp(sum.gajiKotor)}</span></div>
-              <div className="flex justify-between gap-2"><span className="text-slate-500">Plafon ({data.settings.limitPercent}%)</span><span className="tabular text-slate-800">{fmtRp(sum.maxCap)}</span></div>
-              <div className="flex justify-between gap-2"><span className="text-slate-500">Kasbon Aktif Bulan Ini</span><span className="tabular text-slate-800">- {fmtRp(sum.totalKasbonAktif)}</span></div>
-              <div className="flex justify-between gap-2 font-bold text-base pt-2 border-t border-slate-100 text-slate-900">
-                <span>Sisa Limit Tersedia</span><span className="tabular">{fmtRp(sum.sisaLimit)}</span>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start text-sm">
+          {/* Kiri: Transparansi Limit Kasbon */}
+          <div className="lg:col-span-5 lg:sticky lg:top-0">
+            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold text-base tracking-tight text-slate-900">Transparansi Limit Kasbon</h2>
+                <StatusBadge status={sched.open ? "Aktif" : "Nonaktif"} />
               </div>
+              <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Gaji Berjalan Bulan Ini</span>
+                  <span className="tabular text-slate-800">{fmtRp(sum.gajiKotor)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Plafon ({data.settings.limitPercent}%)</span>
+                  <span className="tabular text-slate-800">{fmtRp(sum.maxCap)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Kasbon Aktif Bulan Ini</span>
+                  <span className="tabular text-slate-800">- {fmtRp(sum.totalKasbonAktif)}</span>
+                </div>
+                <div className="flex justify-between gap-2 font-bold text-base pt-2 border-t border-slate-100 text-slate-900">
+                  <span>Sisa Limit Tersedia</span>
+                  <span className="tabular text-brand">{fmtRp(sum.sisaLimit)}</span>
+                </div>
+              </div>
+              {!sched.open ? (
+                <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px]">{sched.reason}</div>
+              ) : data.settings.payrollLocked ? (
+                <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px]">
+                  Periode payroll bulan ini sudah dikunci.
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!canApplyLoan}
+                  onClick={() => {
+                    setLoanErr(null);
+                    setLoanNominal(Math.min(200000, sum.sisaLimit));
+                    setLoanNote("");
+                    setLoanStep(1);
+                  }}
+                  className="w-full py-2.5 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover disabled:opacity-45 cursor-pointer"
+                >
+                  {canApplyLoan ? "Ajukan Kasbon Baru" : "Sisa Limit Belum Mencukupi"}
+                </button>
+              )}
             </div>
-            {!sched.open ? (
-              <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px]">{sched.reason}</div>
-            ) : data.settings.payrollLocked ? (
-              <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px]">Periode payroll bulan ini sudah dikunci.</div>
-            ) : (
-              <button
-                disabled={!canApplyLoan}
-                onClick={() => {
-                  setLoanErr(null);
-                  setLoanNominal(Math.min(200000, sum.sisaLimit));
-                  setLoanNote("");
-                  setLoanStep(1);
-                }}
-                className="w-full py-2.5 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover disabled:opacity-45 cursor-pointer"
-              >
-                {canApplyLoan ? "Ajukan Kasbon Baru" : "Sisa Limit Belum Mencukupi"}
-              </button>
-            )}
           </div>
 
-          <div className="space-y-2.5">
-            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Riwayat Pengajuan ({myLoans.length})</div>
+          {/* Kanan: Riwayat Pengajuan Kasbon */}
+          <div className="lg:col-span-7 space-y-2.5">
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Riwayat Pengajuan Kasbon ({myLoans.length})
+            </div>
             {myLoans.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-lg p-6 text-center text-slate-500">Belum ada pengajuan kasbon.</div>
+              <div className="bg-white border border-slate-200 rounded-lg p-6 text-center text-slate-500">
+                Belum ada pengajuan kasbon.
+              </div>
             ) : (
               myLoans.map((l) => (
                 <div key={l.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="text-[15px] font-bold tabular text-slate-900">{fmtRp(l.nominal)}</div>
-                      <div className="text-xs text-slate-500 tabular mt-0.5">{l.kode} &bull; {fmtDateId(l.tanggal)}</div>
+                      <div className="text-xs text-slate-500 tabular mt-0.5">
+                        {l.kode} &bull; {fmtDateId(l.tanggal)}
+                      </div>
                     </div>
                     <StatusBadge status={l.status} />
                   </div>
-                  <div className="text-xs text-slate-600 tabular">Rekening: {l.bank} &bull; {l.noRek}</div>
+                  <div className="text-xs text-slate-600 tabular">
+                    Rekening: {l.bank} &bull; {l.noRek}
+                  </div>
                   {l.alasanTolak && <div className="text-xs text-red-700">Alasan: {l.alasanTolak}</div>}
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
@@ -637,12 +869,20 @@ export function EmployeePortalView({
                       </button>
                     )}
                     {l.buktiTransfer && (
-                      <button onClick={() => setViewProof(l)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-medium hover:bg-slate-50 cursor-pointer">
+                      <button
+                        type="button"
+                        onClick={() => setViewProof(l)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-medium hover:bg-slate-50 cursor-pointer"
+                      >
                         <FileText className="w-3.5 h-3.5" /> Bukti Transfer
                       </button>
                     )}
                     {l.status === "Menunggu" && (
-                      <button onClick={() => cancelLoan(l.id)} className="px-3 py-1.5 rounded-md border border-red-200 text-xs text-red-700 font-medium hover:bg-red-50 cursor-pointer">
+                      <button
+                        type="button"
+                        onClick={() => cancelLoan(l.id)}
+                        className="px-3 py-1.5 rounded-md border border-red-200 text-xs text-red-700 font-medium hover:bg-red-50 cursor-pointer"
+                      >
                         Batalkan
                       </button>
                     )}
@@ -655,40 +895,166 @@ export function EmployeePortalView({
       )}
 
       {tab === "profil" && (
-        <div className="space-y-4 text-sm">
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-2.5">
-            <h2 className="font-semibold text-base tracking-tight text-slate-900 pb-2 border-b border-slate-100">Profil Karyawan</h2>
-            <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">Nama</span><strong className="text-slate-900 text-right">{emp.nama}</strong></div>
-            <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">NIK</span><span className="tabular text-slate-800">{emp.nik}</span></div>
-            <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">Lokasi Pabrik</span><span className="font-medium text-slate-800 text-right">{loc?.nama}</span></div>
-            <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">Skema Kerja</span><span className="font-medium text-slate-800 text-right">{empRule.nama}</span></div>
-            <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">Shift Default</span><span className="tabular text-slate-800 text-right">{empDefaultShift ? `${empDefaultShift.nama} (${empDefaultShift.jamMasuk}–${empDefaultShift.jamPulang})` : "-"}</span></div>
-            <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">Radius Geofence</span><span className="tabular text-slate-800">{loc?.radiusMeters} meter</span></div>
-            <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">No HP</span><span className="tabular text-slate-800">{emp.noHp}</span></div>
-            <div className="flex justify-between gap-2 py-0.5"><span className="text-slate-500">Rekening</span><span className="tabular font-medium text-slate-800 text-right">{emp.bank} &bull; {emp.noRek}</span></div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start text-sm">
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4 pb-4 border-b border-slate-100">
+              <div className="relative w-20 h-20 rounded-full shrink-0">
+                {emp.photo ? (
+                  <img
+                    src={emp.photo}
+                    alt={`Foto profil ${emp.nama}`}
+                    className="w-20 h-20 rounded-full object-cover border-2 border-slate-200 bg-slate-100"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-full bg-brand text-white font-bold text-2xl flex items-center justify-center border-2 border-slate-200">
+                    {(emp.nama.trim()[0] || "K").toUpperCase()}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => profilePhotoInputRef.current?.click()}
+                  title="Upload / ganti foto profil"
+                  aria-label="Upload foto profil"
+                  className="absolute -bottom-0.5 -right-0.5 w-8 h-8 rounded-full bg-brand text-white border-2 border-white flex items-center justify-center hover:bg-brand-hover cursor-pointer shadow-xs"
+                >
+                  <Camera className="w-4 h-4" />
+                </button>
+                <input
+                  ref={profilePhotoInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    try {
+                      const compressed = await readAndCompressAvatar(file);
+                      updateEmployeePhoto(emp.id, compressed);
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : "Gagal mengunggah foto profil.");
+                    }
+                  }}
+                />
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-1">
+                <h2 className="font-bold text-base sm:text-lg tracking-tight text-slate-900 truncate">
+                  {emp.nama}
+                </h2>
+                <div className="text-xs text-slate-500 tabular truncate">
+                  NIK {emp.nik} &bull; {loc?.nama}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => profilePhotoInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5 text-brand" />
+                    {emp.photo ? "Ganti Foto" : "Upload Foto"}
+                  </button>
+                  {emp.photo && (
+                    <button
+                      type="button"
+                      onClick={() => updateEmployeePhoto(emp.id, undefined)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 bg-white text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Hapus
+                    </button>
+                  )}
+                  <span className="text-[11px] text-slate-400">JPG/PNG/WebP maks. 5 MB</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+              <div className="space-y-0.5 pb-2 border-b border-slate-100">
+                <div className="text-xs text-slate-500">Nama Lengkap</div>
+                <div className="font-semibold text-slate-900">{emp.nama}</div>
+              </div>
+              <div className="space-y-0.5 pb-2 border-b border-slate-100">
+                <div className="text-xs text-slate-500">NIK</div>
+                <div className="tabular font-medium text-slate-800">{emp.nik}</div>
+              </div>
+              <div className="space-y-0.5 pb-2 border-b border-slate-100">
+                <div className="text-xs text-slate-500">Lokasi Pabrik</div>
+                <div className="font-medium text-slate-800">{loc?.nama}</div>
+              </div>
+              <div className="space-y-0.5 pb-2 border-b border-slate-100">
+                <div className="text-xs text-slate-500">Skema Kerja</div>
+                <div className="font-medium text-slate-800">{empRule.nama}</div>
+              </div>
+              <div className="space-y-0.5 pb-2 border-b border-slate-100">
+                <div className="text-xs text-slate-500">Shift Default</div>
+                <div className="tabular text-slate-800">
+                  {empDefaultShift ? `${empDefaultShift.nama} (${empDefaultShift.jamMasuk}–${empDefaultShift.jamPulang})` : "-"}
+                </div>
+              </div>
+              <div className="space-y-0.5 pb-2 border-b border-slate-100">
+                <div className="text-xs text-slate-500">Radius Geofence</div>
+                <div className="tabular text-slate-800">{loc?.radiusMeters} meter</div>
+              </div>
+              <div className="space-y-0.5 pb-2 sm:pb-0 sm:border-b-0 border-b border-slate-100">
+                <div className="text-xs text-slate-500">No HP</div>
+                <div className="tabular text-slate-800">{emp.noHp}</div>
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-xs text-slate-500">Rekening Payroll</div>
+                <div className="tabular font-medium text-slate-800">
+                  {emp.bank} &bull; {emp.noRek}
+                </div>
+              </div>
+            </div>
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setPwErr(null);
-              const fd = new FormData(e.currentTarget);
-              const res = changeEmployeePassword(emp.id, String(fd.get("oldPw")), String(fd.get("newPw")));
-              if (!res.ok) setPwErr(res.error || "Gagal");
-              else e.currentTarget.reset();
-            }}
-            className="bg-white border border-slate-200 rounded-lg p-5 space-y-3"
-          >
-            <h3 className="font-semibold text-base tracking-tight text-slate-900">Ubah Password</h3>
-            {pwErr && <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px]">{pwErr}</div>}
-            <input name="oldPw" type="password" required aria-label="Password saat ini" placeholder="Password saat ini" className="w-full px-3 py-2.5 rounded-md border border-slate-300" />
-            <input name="newPw" type="password" required minLength={5} aria-label="Password baru (min. 5 karakter)" placeholder="Password baru (min. 5 karakter)" className="w-full px-3 py-2.5 rounded-md border border-slate-300" />
-            <button type="submit" className="w-full py-2.5 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover cursor-pointer">Simpan Password</button>
-          </form>
+          <div className="lg:col-span-5 space-y-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setPwErr(null);
+                const fd = new FormData(e.currentTarget);
+                const res = changeEmployeePassword(emp.id, String(fd.get("oldPw")), String(fd.get("newPw")));
+                if (!res.ok) setPwErr(res.error || "Gagal");
+                else e.currentTarget.reset();
+              }}
+              className="bg-white border border-slate-200 rounded-lg p-5 space-y-3"
+            >
+              <h3 className="font-semibold text-base tracking-tight text-slate-900">Ubah Password</h3>
+              {pwErr && <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px]">{pwErr}</div>}
+              <input
+                name="oldPw"
+                type="password"
+                required
+                aria-label="Password saat ini"
+                placeholder="Password saat ini"
+                className="w-full px-3 py-2.5 rounded-md border border-slate-300"
+              />
+              <input
+                name="newPw"
+                type="password"
+                required
+                minLength={5}
+                aria-label="Password baru (min. 5 karakter)"
+                placeholder="Password baru (min. 5 karakter)"
+                className="w-full px-3 py-2.5 rounded-md border border-slate-300"
+              />
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover cursor-pointer"
+              >
+                Simpan Password
+              </button>
+            </form>
 
-          <button onClick={logout} className="w-full py-2.5 rounded-md border border-red-200 bg-white text-red-700 text-sm font-semibold hover:bg-red-50 inline-flex items-center justify-center gap-1.5 cursor-pointer">
-            <LogOut className="w-4 h-4" /> Keluar dari Akun
-          </button>
+            <button
+              type="button"
+              onClick={logout}
+              className="w-full py-2.5 rounded-md border border-red-200 bg-white text-red-700 text-sm font-semibold hover:bg-red-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" /> Keluar dari Akun
+            </button>
+          </div>
         </div>
       )}
 
@@ -954,6 +1320,17 @@ export function EmployeePortalView({
           empName={emp.nama}
           location={loc}
           onClose={() => setPhotoViewRec(null)}
+        />
+      )}
+
+      {historySlip && (
+        <SlipGajiModal
+          empId={emp.id}
+          periode={historySlip.periode}
+          periodId={historySlip.periodId}
+          lockedOverride={historySlip.isFinal}
+          statusLabelOverride={historySlip.statusLabel}
+          onClose={() => setHistorySlip(null)}
         />
       )}
     </div>

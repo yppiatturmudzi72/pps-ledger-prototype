@@ -1,26 +1,33 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Calendar,
   Camera,
+  Check,
   Clock,
+  Copy,
   FileText,
   HeartPulse,
   Image as ImageIcon,
+  Layers,
   MapPin,
+  Phone,
   Printer,
   RefreshCw,
+  Trash2,
   User,
   Wallet,
   XCircle,
-  Layers,
-  Check,
+  CreditCard,
+  Upload,
+  X,
+  AlertCircle,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { CURRENT_PERIOD, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
-import type { AttendanceRecord, Employee } from "@/lib/types";
+import { CURRENT_PERIOD, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
+import type { AttendanceRecord, Employee, EmployeeStatus } from "@/lib/types";
 import {
   formatLatePenaltySummary,
   getShiftsForLocation,
@@ -28,7 +35,8 @@ import {
   resolveLocationDefaultWorkRule,
   resolveWorkRuleForLocation,
 } from "@/lib/workRules";
-import { AttendanceHistoryPdfModal, AttendancePhotoModal, StatusBadge } from "./ui";
+import { formatFileSize, formatTenureId, readAndCompressAvatar, readPdfAsDataUrl } from "@/lib/imageUtils";
+import { AttendanceHistoryPdfModal, AttendancePhotoModal, CvPdfPreviewModal, StatusBadge } from "./ui";
 import Pager, { usePaged } from "./Pager";
 import Select from "./Select";
 
@@ -37,6 +45,19 @@ const DAYS_ID = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"]
 function fmtDayNameId(iso: string): string {
   const d = new Date(`${iso}T00:00:00`);
   return Number.isNaN(d.getTime()) ? "-" : DAYS_ID[d.getDay()];
+}
+
+function DetailRow({ label, value, mono = false }: { label: string; value: React.ReactNode; mono?: boolean }) {
+  return (
+    <div className="rounded-md bg-slate-50 border border-slate-200/75 px-3.5 py-2.5 flex items-start justify-between gap-4">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 shrink-0 pt-0.5 w-[38%] sm:w-[40%]">
+        {label}
+      </span>
+      <span className={`text-[13px] font-medium text-slate-900 text-right break-words min-w-0 flex-1 ${mono ? "tabular" : ""}`}>
+        {value || "-"}
+      </span>
+    </div>
+  );
 }
 
 export function AdminEmployeeDetailView({
@@ -48,24 +69,43 @@ export function AdminEmployeeDetailView({
   canEdit: boolean;
   onBack: () => void;
 }) {
-  const { data, resetEmployeePassword, setSlipEmpId, updateEmployeeWorkConfig } = useApp();
+  const {
+    data,
+    resetEmployeePassword,
+    setSlipEmpId,
+    updateEmployeeWorkConfig,
+    updateEmployeePhoto,
+    updateEmployeeStatus,
+    updateEmployeeCv,
+    showToast,
+  } = useApp();
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const cvInputRef = useRef<HTMLInputElement | null>(null);
+
   const loc = data.locations.find((l) => l.id === emp.lokasiId) || data.locations[0];
   const locShifts = getShiftsForLocation(data.shifts, loc);
   const companyDefaultRule = resolveLocationDefaultWorkRule(data.workRules, loc);
   const rule = resolveEmployeeWorkRule(data.workRules, data.locations, emp);
   const isCustomRule = Boolean(emp.workRuleId);
   const defaultShift = data.shifts.find((s) => s.id === emp.defaultShiftId) || locShifts[0] || data.shifts[0];
-  const shiftChoices = defaultShift && !locShifts.some((s) => s.id === defaultShift.id) ? [defaultShift, ...locShifts] : locShifts;
+  const shiftChoices =
+    defaultShift && !locShifts.some((s) => s.id === defaultShift.id) ? [defaultShift, ...locShifts] : locShifts;
   const paySum = getPayrollSummary(data, emp.id);
+  const tenureText = useMemo(() => formatTenureId(emp.tglJoin, TODAY_DATE), [emp.tglJoin]);
 
-  // Periode bulan yang dipilih (default aktif periode berjalan agar langsung tampil data)
+  // 2 main tabs: Detail Karyawan (default) & Riwayat Absen
+  const [activeTab, setActiveTab] = useState<"detail" | "absensi">("detail");
   const [selectedMonth, setSelectedMonth] = useState<string>(CURRENT_PERIOD);
   const [statusFilter, setStatusFilter] = useState<"all" | "hadir" | "izin_sakit" | "libur" | "alpa">("all");
-  const [infoTab, setInfoTab] = useState<"upah" | "profil">("upah");
   const [photoRec, setPhotoRec] = useState<AttendanceRecord | null>(null);
   const [pdfOpen, setPdfOpen] = useState(false);
+  const [cvPreviewOpen, setCvPreviewOpen] = useState(false);
+  const [cvError, setCvError] = useState<string | null>(null);
+  const [statusModalOpen, setStatusModalOpen] = useState(false);
+  const [targetStatus, setTargetStatus] = useState<EmployeeStatus>("Nonaktif");
+  const [statusReasonInput, setStatusReasonInput] = useState("");
 
-  // Editable salary structure, work rule ("" = Ikuti Default Perusahaan) & default shift
+  // Editable salary structure, work rule & default shift
   const [editStructId, setEditStructId] = useState<string>(emp.salaryStructureId || "");
   const [editRuleId, setEditRuleId] = useState<string>(emp.workRuleId || "");
   const [editShiftId, setEditShiftId] = useState<string>(emp.defaultShiftId || defaultShift?.id || "");
@@ -73,11 +113,14 @@ export function AdminEmployeeDetailView({
     setEditStructId(emp.salaryStructureId || "");
     setEditRuleId(emp.workRuleId || "");
     setEditShiftId(emp.defaultShiftId || defaultShift?.id || "");
+    setCvError(null);
   }, [emp.id, emp.salaryStructureId, emp.workRuleId, emp.defaultShiftId, defaultShift?.id]);
+
   const workConfigDirty =
     editStructId !== (emp.salaryStructureId || "") ||
     editRuleId !== (emp.workRuleId || "") ||
     editShiftId !== (emp.defaultShiftId || defaultShift?.id || "");
+
   const activeStructures = (data.salaryStructures || []).filter(
     (s) => s.active && (!s.lokasiId || s.lokasiId === emp.lokasiId)
   );
@@ -93,7 +136,6 @@ export function AdminEmployeeDetailView({
       .sort((a, b) => b.tanggal.localeCompare(a.tanggal));
   }, [data.attendance, emp.id, selectedMonth]);
 
-  // Filter status cepat pada daftar kartu
   const filteredRecords = useMemo(() => {
     return monthRecords.filter((a) => {
       if (statusFilter === "hadir")
@@ -107,7 +149,6 @@ export function AdminEmployeeDetailView({
 
   const pg = usePaged(filteredRecords, 10);
 
-  // KPI ringkasan absensi bulan terpilih
   const stats = useMemo(() => {
     let totalJam = 0;
     let totalUpah = 0;
@@ -134,51 +175,54 @@ export function AdminEmployeeDetailView({
 
   const initialLetter = (emp.nama.trim()[0] || "K").toUpperCase();
 
+  const copyText = (value: string, label: string) => {
+    if (!value) return;
+    void navigator.clipboard?.writeText(value).then(
+      () => showToast(`${label} disalin: ${value}`),
+      () => showToast(`Gagal menyalin ${label}.`)
+    );
+  };
+
   return (
     <div className="space-y-4">
-      {/* HEADER BAR DETAIL KARYAWAN */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" /> Kembali
-          </button>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">
-                {emp.nama}
-              </h2>
-              <StatusBadge status={emp.status} />
-            </div>
-            <div className="text-xs text-slate-500 tabular truncate mt-0.5">
-              NIK {emp.nik} &bull; {loc?.nama || "-"}
-            </div>
-          </div>
-        </div>
+      {/* HEADER BAR NAVIGASI & AKSI — Tetap satu jajar rapi di HP, tablet & PC */}
+      <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 flex-nowrap">
+        <button
+          type="button"
+          onClick={onBack}
+          title="Kembali ke Data Karyawan"
+          aria-label="Kembali ke Data Karyawan"
+          className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-md border border-slate-300 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <ArrowLeft className="w-4 h-4 shrink-0" />
+          <span className="hidden sm:inline">Kembali ke Data Karyawan</span>
+        </button>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-nowrap">
           <button
             type="button"
             onClick={() => setPdfOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+            title="Cetak PDF Absensi"
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 sm:h-auto sm:py-2 rounded-md border border-slate-300 bg-white text-xs sm:text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Printer className="w-4 h-4 text-brand" /> PDF Absensi
+            <Printer className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-brand shrink-0" />
+            <span>
+              PDF<span className="hidden sm:inline"> Absensi</span>
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setSlipEmpId(emp.id)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 sm:h-auto sm:py-2 rounded-md bg-brand text-white text-xs sm:text-[13px] font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Printer className="w-4 h-4" /> Slip Gaji
+            <Printer className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span>Slip Gaji</span>
           </button>
           {canEdit && (
             <button
               type="button"
               onClick={() => resetEmployeePassword(emp.id)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 sm:h-auto sm:py-2 rounded-md border border-slate-200 bg-white text-xs sm:text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
             >
               Reset PW
             </button>
@@ -186,277 +230,421 @@ export function AdminEmployeeDetailView({
         </div>
       </div>
 
-      {/* GRID 2 KOLOM: KIRI RINGKASAN & PILIH BULAN, KANAN KARTU DETAIL ABSENSI HARIAN */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* KOLOM KIRI (lg:col-span-4) */}
-        <div className="lg:col-span-4 space-y-4">
-          {/* Kartu Profil Ringkas + KPI Absensi + Pilih Bulan */}
-          <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-brand text-white font-bold text-lg flex items-center justify-center shrink-0">
-                {initialLetter}
-              </div>
-              <div className="min-w-0">
-                <div className="font-bold text-[15px] text-slate-900 truncate">{emp.nama}</div>
-                <div className="text-xs text-slate-500 tabular truncate">{emp.nik}</div>
-                <div className="text-xs text-slate-600 inline-flex items-center gap-1 mt-0.5 truncate max-w-full">
-                  <MapPin className="w-3.5 h-3.5 text-brand shrink-0" />
-                  <span className="truncate">{loc?.nama || "-"}</span>
+      {/* KARTU HEADER PROFIL (RAPI DI HP, TABLET & DESKTOP) */}
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="flex items-center gap-3.5 sm:gap-5">
+          {/* Avatar Bulat + Upload Foto */}
+          <div className="flex flex-col items-center gap-1 shrink-0">
+            <div className="relative w-16 h-16 sm:w-20 sm:h-20 lg:w-24 lg:h-24 rounded-full">
+              {emp.photo ? (
+                <img
+                  src={emp.photo}
+                  alt={`Foto profil ${emp.nama}`}
+                  width={96}
+                  height={96}
+                  className="w-16 h-16 sm:w-20 sm:h-20 lg:w-24 lg:h-24 rounded-full object-cover border-2 border-slate-200 bg-slate-100"
+                />
+              ) : (
+                <div className="w-16 h-16 sm:w-20 sm:h-20 lg:w-24 lg:h-24 rounded-full bg-brand text-white font-bold text-xl sm:text-2xl lg:text-3xl flex items-center justify-center border-2 border-slate-200">
+                  {initialLetter}
                 </div>
-              </div>
-            </div>
-
-            {/* 4 Ringkasan KPI Bulanan (Total Jam, Izin, Sakit, Alpa) */}
-            <div className="grid grid-cols-4 gap-2 text-center">
-              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
-                <div className="text-lg font-bold tabular text-teal-700 leading-tight">{stats.totalJam}</div>
-                <div className="text-[11px] text-slate-600 mt-1 inline-flex items-center justify-center gap-1">
-                  <Clock className="w-3 h-3 text-teal-700 shrink-0" />
-                  <span>Jam</span>
-                </div>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
-                <div className="text-lg font-bold tabular text-amber-700 leading-tight">{stats.izin + stats.cuti}</div>
-                <div className="text-[11px] text-slate-600 mt-1 inline-flex items-center justify-center gap-1">
-                  <FileText className="w-3 h-3 text-amber-700 shrink-0" />
-                  <span>Izin</span>
-                </div>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
-                <div className="text-lg font-bold tabular text-orange-700 leading-tight">{stats.sakit}</div>
-                <div className="text-[11px] text-slate-600 mt-1 inline-flex items-center justify-center gap-1">
-                  <HeartPulse className="w-3 h-3 text-orange-700 shrink-0" />
-                  <span>Sakit</span>
-                </div>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
-                <div className="text-lg font-bold tabular text-red-600 leading-tight">{stats.alpa}</div>
-                <div className="text-[11px] text-slate-600 mt-1 inline-flex items-center justify-center gap-1">
-                  <XCircle className="w-3 h-3 text-red-600 shrink-0" />
-                  <span>Alpa</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Pemilih Periode Bulan */}
-            <div className="pt-3 border-t border-slate-100 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Pilih Bulan
-                </label>
-                {selectedMonth !== CURRENT_PERIOD && (
+              )}
+              {canEdit && (
+                <>
                   <button
                     type="button"
-                    onClick={() => setSelectedMonth(CURRENT_PERIOD)}
-                    className="text-xs font-semibold text-brand hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    onClick={() => photoInputRef.current?.click()}
+                    title="Upload / ganti foto profil"
+                    aria-label="Upload foto profil"
+                    className="absolute -bottom-0.5 -right-0.5 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-brand text-white border-2 border-white flex items-center justify-center hover:bg-brand-hover cursor-pointer shadow-xs"
                   >
-                    <RefreshCw className="w-3 h-3" /> Bulan Aktif
+                    <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   </button>
-                )}
-              </div>
-
-              <div className="compact-controls min-w-0 overflow-hidden">
-                <input
-                  type="month"
-                  value={selectedMonth}
-                  onChange={(e) => {
-                    if (e.target.value) setSelectedMonth(e.target.value);
-                  }}
-                  aria-label="Pilih periode bulan absensi"
-                  className="w-full max-w-full min-w-0 border border-slate-300 bg-white tabular"
-                />
-              </div>
-
-              <div className="rounded-md bg-slate-50 border border-slate-200 p-3 space-y-1 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Menampilkan</span>
-                  <strong className="text-slate-900">{fmtMonthId(selectedMonth)}</strong>
-                </div>
-                <div className="flex items-center justify-between gap-2 tabular">
-                  <span className="text-slate-500">Skema Upah</span>
-                  <span className="text-slate-800 font-medium">
-                    {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"} &middot; {fmtRp(rule.dailyRate)}
-                  </span>
-                </div>
-                {stats.totalLemburJam > 0 && (
-                  <div className="flex items-center justify-between gap-2 tabular text-teal-700">
-                    <span>Lembur Disetujui</span>
-                    <span className="font-semibold">+{stats.totalLemburJam} jam</span>
-                  </div>
-                )}
-                {stats.totalDenda > 0 && (
-                  <div className="flex items-center justify-between gap-2 tabular text-red-700">
-                    <span>Denda Keterlambatan</span>
-                    <span className="font-semibold">- {fmtRp(stats.totalDenda)}</span>
-                  </div>
-                )}
-                <div className="flex items-center justify-between gap-2 tabular pt-1 border-t border-slate-200/70">
-                  <span className="text-slate-600 font-medium">Estimasi Upah Bulan Ini</span>
-                  <strong className="text-brand text-[13px]">{fmtRp(stats.totalUpah)}</strong>
-                </div>
-              </div>
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      try {
+                        const compressed = await readAndCompressAvatar(file);
+                        updateEmployeePhoto(emp.id, compressed);
+                      } catch (err) {
+                        showToast(err instanceof Error ? err.message : "Gagal mengunggah foto profil.");
+                      }
+                    }}
+                  />
+                </>
+              )}
             </div>
+            {canEdit && emp.photo && (
+              <button
+                type="button"
+                onClick={() => updateEmployeePhoto(emp.id, undefined)}
+                className="text-[11px] font-medium text-red-600 hover:text-red-700 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Trash2 className="w-3 h-3" /> Hapus
+              </button>
+            )}
           </div>
 
-          {/* Kartu Skema Kerja & Shift Default Karyawan (Default Perusahaan + Pengecualian) */}
-          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 text-[13px]">
-            <div className="flex items-center justify-between gap-2">
-              <div className="font-semibold text-slate-900 inline-flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-brand shrink-0" />
-                <span>Skema Kerja &amp; Shift</span>
-              </div>
+          {/* Nama & Toggle Status */}
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 truncate">
+              {emp.nama}
+            </h2>
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              {canEdit ? (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={emp.status === "Aktif"}
+                  aria-label={emp.status === "Aktif" ? "Nonaktifkan karyawan" : "Aktifkan karyawan"}
+                  onClick={() => {
+                    if (emp.status === "Aktif") {
+                      setTargetStatus("Nonaktif");
+                      setStatusReasonInput("");
+                    } else {
+                      setTargetStatus("Aktif");
+                      setStatusReasonInput("");
+                    }
+                    setStatusModalOpen(true);
+                  }}
+                  className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-0.5 rounded-full text-xs font-medium border transition cursor-pointer whitespace-nowrap ${
+                    emp.status === "Aktif"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                      : emp.status === "Cuti"
+                        ? "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+                        : "bg-red-50 text-red-700 border-red-200 hover:bg-red-100"
+                  }`}
+                >
+                  <span
+                    className={`relative inline-flex w-7 h-4 rounded-full transition-colors shrink-0 ${
+                      emp.status === "Aktif"
+                        ? "bg-emerald-500"
+                        : emp.status === "Cuti"
+                          ? "bg-amber-500"
+                          : "bg-slate-400"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow-xs transition-transform ${
+                        emp.status === "Aktif" ? "translate-x-3.5" : "translate-x-0.5"
+                      }`}
+                    />
+                  </span>
+                  <span>{emp.status}</span>
+                </button>
+              ) : (
+                <StatusBadge status={emp.status} />
+              )}
               <span
-                className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
+                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border whitespace-nowrap ${
                   isCustomRule
                     ? "bg-amber-50 text-amber-800 border-amber-200"
                     : "bg-sky-50 text-sky-800 border-sky-200"
                 }`}
               >
-                {isCustomRule ? "Pengecualian" : "Default Perusahaan"}
+                {isCustomRule ? "Skema Khusus" : "Skema Default"}
               </span>
             </div>
-
-            {canEdit ? (
-              <div className="space-y-2.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Struktur Gaji (Tunjangan &amp; BPJS Otomatis)</label>
-                  <Select
-                    value={editStructId}
-                    onChange={(e) => setEditStructId(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs"
-                  >
-                    <option value="">
-                      Ikuti Default Perusahaan{currentStruct ? ` — ${currentStruct.nama}` : ""}
-                    </option>
-                    {activeStructures.map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.nama} ({fmtRp(st.dailyRate)}/hr)
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Skema Kerja &amp; Upah</label>
-                  <Select
-                    value={editRuleId}
-                    onChange={(e) => setEditRuleId(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs"
-                  >
-                    <option value="">
-                      Ikuti Default Perusahaan — {companyDefaultRule.nama} ({fmtRp(companyDefaultRule.dailyRate)})
-                    </option>
-                    {data.workRules.map((wr) => {
-                      const eff = resolveWorkRuleForLocation(wr, loc);
-                      return (
-                        <option key={wr.id} value={wr.id}>
-                          Pengecualian: {wr.nama} ({fmtRp(eff.dailyRate)})
-                        </option>
-                      );
-                    })}
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Shift Default (jika tidak ada di Roster)</label>
-                  <Select
-                    value={editShiftId}
-                    onChange={(e) => setEditShiftId(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs"
-                  >
-                    {shiftChoices.map((sh) => (
-                      <option key={sh.id} value={sh.id}>
-                        {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                {workConfigDirty && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateEmployeeWorkConfig(emp.id, {
-                        salaryStructureId: editStructId,
-                        workRuleId: editRuleId,
-                        defaultShiftId: editShiftId,
-                      })
-                    }
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
-                  >
-                    <Check className="w-3.5 h-3.5" /> Simpan Konfigurasi Karyawan
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-1 text-xs">
-                <div className="font-medium text-slate-900">
-                  Struktur: {currentStruct?.nama || "Default Perusahaan"}
-                </div>
-                <div className="text-slate-700">
-                  {rule.nama} ({isCustomRule ? "Pengecualian" : "Default Perusahaan"})
-                </div>
-                <div className="text-slate-600">
-                  Shift Default: {defaultShift ? `${defaultShift.nama} (${defaultShift.jamMasuk}–${defaultShift.jamPulang})` : "-"}
-                </div>
-              </div>
-            )}
-
-            <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 space-y-0.5 leading-relaxed">
-              <div>Denda telat: <span className="text-slate-700 font-medium">{formatLatePenaltySummary(rule)}</span></div>
-              {rule.overtimeEnabled && (
-                <div>Lembur: <span className="text-slate-700 font-medium tabular">{fmtRp(rule.overtimeHourlyRate)}/jam (wajib approval)</span></div>
-              )}
+            <div className="hidden sm:block text-[11px] text-slate-500 truncate">
+              {loc?.nama || "-"} &bull; Bergabung {fmtDateId(emp.tglJoin)}
+              {emp.status !== "Aktif" && emp.statusReason ? ` • ${emp.statusReason}` : ""}
             </div>
           </div>
+        </div>
 
-          {/* Kartu Ringkasan Upah & Profil Lengkap Karyawan */}
-          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="border-b border-slate-200 flex text-[13px]">
-              <button
-                type="button"
-                onClick={() => setInfoTab("upah")}
-                className={`flex-1 py-2.5 px-3 font-medium border-b-2 inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                  infoTab === "upah"
-                    ? "border-brand text-brand font-semibold"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                <Wallet className="w-3.5 h-3.5" /> Ringkasan Upah
-              </button>
-              <button
-                type="button"
-                onClick={() => setInfoTab("profil")}
-                className={`flex-1 py-2.5 px-3 font-medium border-b-2 inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                  infoTab === "profil"
-                    ? "border-brand text-brand font-semibold"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                <User className="w-3.5 h-3.5" /> Profil
-              </button>
-            </div>
+        {/* Ringkasan Cepat (lebih kecil & ringan agar tidak menyamai kartu detail lengkap di bawah) */}
+        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-50 border border-slate-200/80 tabular">
+            <CreditCard className="w-3 h-3 text-slate-400 shrink-0" />
+            <span>{emp.nik}</span>
+            <button
+              type="button"
+              onClick={() => copyText(emp.nik, "NIK")}
+              aria-label="Salin NIK"
+              className="text-slate-400 hover:text-brand cursor-pointer"
+            >
+              <Copy className="w-3 h-3" />
+            </button>
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-50 border border-slate-200/80 tabular">
+            <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+            <span>{emp.noHp}</span>
+            <button
+              type="button"
+              onClick={() => copyText(emp.noHp, "No HP")}
+              aria-label="Salin No HP"
+              className="text-slate-400 hover:text-brand cursor-pointer"
+            >
+              <Copy className="w-3 h-3" />
+            </button>
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-50 border border-slate-200/80">
+            <MapPin className="w-3 h-3 text-brand/70 shrink-0" />
+            <span className="truncate max-w-[170px]">{loc?.nama || "-"}</span>
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-50 border border-slate-200/80 tabular">
+            <Wallet className="w-3 h-3 text-slate-400 shrink-0" />
+            <span>{emp.bank} &bull; {emp.noRek}</span>
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-50 border border-slate-200/80 tabular">
+            <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+            <span>{tenureText}</span>
+          </span>
+          {emp.cvDataUrl && (
+            <button
+              type="button"
+              onClick={() => setCvPreviewOpen(true)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-brand/5 border border-brand/25 text-brand font-medium hover:bg-brand/10 cursor-pointer"
+            >
+              <FileText className="w-3 h-3 shrink-0" />
+              <span>CV PDF</span>
+            </button>
+          )}
+        </div>
+      </section>
 
-            {infoTab === "upah" ? (
-              <div className="p-4 space-y-2 text-[13px]">
-                <div className="text-xs text-slate-500 mb-1">Periode Payroll {fmtMonthId(CURRENT_PERIOD)}</div>
+      {/* 2 TAB UTAMA: DETAIL KARYAWAN | RIWAYAT ABSEN */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-3 flex-nowrap">
+        <button
+          type="button"
+          onClick={() => setActiveTab("detail")}
+          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg text-[13px] font-semibold cursor-pointer transition whitespace-nowrap ${
+            activeTab === "detail"
+              ? "bg-brand text-white shadow-xs"
+              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <User className="w-4 h-4 shrink-0" /> Detail Karyawan
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("absensi")}
+          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg text-[13px] font-semibold cursor-pointer transition whitespace-nowrap ${
+            activeTab === "absensi"
+              ? "bg-brand text-white shadow-xs"
+              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <Calendar className="w-4 h-4 shrink-0" /> Riwayat Absen
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[11px] tabular leading-none ${
+              activeTab === "absensi" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            {monthRecords.length}
+          </span>
+        </button>
+      </div>
+
+      {/* TAB 1: DETAIL KARYAWAN (2 KOLOM PRIBADI & PEKERJAAN + RINGKASAN GAJI & KONFIGURASI) */}
+      {activeTab === "detail" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            {/* Kartu Kiri: Detail Pribadi */}
+            <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-1">
+                <h3 className="font-semibold text-[15px] text-slate-900">Detail Pribadi</h3>
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                  Personal
+                </span>
+              </div>
+              <div className="space-y-2">
+                <DetailRow label="NIK" value={emp.nik} mono />
+                <DetailRow label="No KK" value={emp.noKk} mono />
+                <DetailRow label="Nama Lengkap" value={emp.nama} />
+                <DetailRow label="Tempat, Tgl Lahir" value={`${emp.tempatLahir}, ${fmtDateId(emp.tglLahir)}`} />
+                <DetailRow label="No HP / WA" value={emp.noHp} mono />
+                <DetailRow label="Pendidikan" value={emp.pendidikan} />
+                <DetailRow label="Ibu Kandung" value={emp.ibuKandung} />
+                <DetailRow label="Alamat" value={emp.alamat} />
+                <div
+                  className={`rounded-md border px-3.5 py-2.5 transition ${
+                    cvError
+                      ? "bg-red-50 border-red-400"
+                      : "bg-slate-50 border-slate-200/75"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span
+                      className={`text-[11px] font-semibold uppercase tracking-wide shrink-0 w-[38%] sm:w-[40%] ${
+                        cvError ? "text-red-700" : "text-slate-500"
+                      }`}
+                    >
+                      Dokumen CV
+                    </span>
+                    <div className="flex items-center justify-end gap-1.5 min-w-0 flex-1">
+                      {emp.cvDataUrl ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setCvPreviewOpen(true)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-brand/30 bg-white text-xs font-semibold text-brand hover:bg-brand/5 cursor-pointer max-w-full"
+                          >
+                            <FileText className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{emp.cvFileName || "CV.pdf"}</span>
+                            <span className="text-[10px] font-normal text-slate-500 tabular shrink-0">
+                              ({formatFileSize(emp.cvSize)})
+                            </span>
+                          </button>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCvError(null);
+                                updateEmployeeCv(emp.id, undefined);
+                              }}
+                              aria-label="Hapus CV"
+                              title="Hapus CV"
+                              className="p-1.5 rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <span className={`text-xs ${cvError ? "text-red-600 font-medium" : "text-slate-400"}`}>
+                            {cvError ? "Gagal upload" : "Belum diunggah"}
+                          </span>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => cvInputRef.current?.click()}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border bg-white text-xs font-medium cursor-pointer transition ${
+                                cvError
+                                  ? "border-red-300 text-red-700 hover:bg-red-50"
+                                  : "border-slate-300 text-slate-700 hover:bg-slate-50"
+                              }`}
+                            >
+                              <Upload className={`w-3 h-3 ${cvError ? "text-red-600" : "text-brand"}`} /> Upload PDF
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <input
+                        ref={cvInputRef}
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          setCvError(null);
+                          try {
+                            const pdf = await readPdfAsDataUrl(file, 2 * 1024 * 1024);
+                            updateEmployeeCv(emp.id, pdf);
+                          } catch (err) {
+                            const msg = err instanceof Error ? err.message : "Gagal mengunggah CV PDF.";
+                            setCvError(msg);
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
+                  {cvError && (
+                    <p
+                      role="alert"
+                      className="mt-2 pt-2 border-t border-red-200/80 flex items-start gap-1.5 text-[11px] font-medium text-red-700 leading-relaxed"
+                    >
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-red-600" />
+                      <span>{cvError}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Kartu Kanan: Detail Pekerjaan & Upah */}
+            <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-1">
+                <h3 className="font-semibold text-[15px] text-slate-900">Detail Pekerjaan &amp; Upah</h3>
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                  Pekerjaan
+                </span>
+              </div>
+              <div className="space-y-2">
+                <DetailRow label="Perusahaan" value={data.settings.companyName} />
+                <DetailRow label="Lokasi Unit" value={loc?.nama || "-"} />
+                <DetailRow label="Status" value={emp.status} />
+                {emp.status !== "Aktif" && emp.statusReason && (
+                  <DetailRow label="Alasan Status" value={emp.statusReason} />
+                )}
+                <DetailRow label="Tgl Bergabung" value={fmtDateId(emp.tglJoin)} mono />
+                <DetailRow label="Masa Kerja" value={tenureText} mono />
+                <DetailRow
+                  label="Shift Default"
+                  value={defaultShift ? `${defaultShift.nama} (${defaultShift.jamMasuk}–${defaultShift.jamPulang})` : "-"}
+                  mono
+                />
+                <DetailRow
+                  label="Struktur & Skema"
+                  value={`${currentStruct?.nama || rule.nama} (${rule.wageMode === "block" ? "Gaji Blok" : "Per Jam"})`}
+                />
+                <DetailRow
+                  label="Rekening Payroll"
+                  value={`${emp.bank} • ${emp.noRek}`}
+                  mono
+                />
+              </div>
+            </section>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            {/* Ringkasan Gaji Periode Berjalan */}
+            <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 text-[13px]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-semibold text-[15px] text-slate-900 inline-flex items-center gap-2">
+                  <Wallet className="w-4 h-4 text-brand shrink-0" />
+                  <span>Ringkasan Gaji Periode Ini</span>
+                </div>
+                <span className="text-xs text-slate-500">{fmtMonthId(CURRENT_PERIOD)}</span>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-slate-100">
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Hadir / Jam</span>
+                  <span className="text-slate-500">Hadir / Total Jam</span>
                   <span className="tabular font-medium text-slate-900">
-                    {paySum.hadir} hr ({paySum.totalJam} jam)
+                    {paySum.hadir} hari ({paySum.totalJam} jam)
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Tarif Harian</span>
+                  <span className="tabular text-slate-800">{fmtRp(rule.dailyRate)} / hari</span>
+                </div>
+                <div className="flex justify-between gap-2">
                   <span className="text-slate-500">Upah Pokok</span>
-                  <span className="tabular text-slate-800">{fmtRp(paySum.upahPokok)}</span>
+                  <span className="tabular text-slate-900 font-medium">{fmtRp(paySum.upahPokok)}</span>
                 </div>
                 {paySum.upahLembur > 0 && (
                   <div className="flex justify-between gap-2 text-teal-700">
-                    <span>Upah Lembur ({paySum.totalJamLembur}j)</span>
+                    <span>Upah Lembur ({paySum.totalJamLembur} jam)</span>
                     <span className="tabular font-medium">+ {fmtRp(paySum.upahLembur)}</span>
+                  </div>
+                )}
+                {paySum.tunjanganTotal > 0 && (
+                  <div className="flex justify-between gap-2 text-teal-700">
+                    <span>Tunjangan Struktur</span>
+                    <span className="tabular font-medium">+ {fmtRp(paySum.tunjanganTotal)}</span>
                   </div>
                 )}
                 {paySum.dendaTelat > 0 && (
                   <div className="flex justify-between gap-2 text-red-700">
                     <span>Denda Telat ({paySum.totalMenitTelat} mnt)</span>
                     <span className="tabular font-medium">- {fmtRp(paySum.dendaTelat)}</span>
+                  </div>
+                )}
+                {paySum.potonganStrukturTotal > 0 && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Potongan Struktur / BPJS</span>
+                    <span className="tabular text-slate-800">- {fmtRp(paySum.potonganStrukturTotal)}</span>
                   </div>
                 )}
                 <div className="flex justify-between gap-2">
@@ -467,67 +655,184 @@ export function AdminEmployeeDetailView({
                   <span className="text-slate-500">Potongan Kasbon</span>
                   <span className="tabular text-slate-800">- {fmtRp(paySum.potKasbon)}</span>
                 </div>
-                <div className="flex justify-between gap-2 font-bold text-[15px] pt-2 border-t border-slate-200 text-slate-900">
+                <div className="flex justify-between gap-2 font-bold text-base pt-2.5 border-t border-slate-200 text-slate-900">
                   <span>Gaji Bersih</span>
                   <span className="tabular text-brand">{fmtRp(paySum.gajiBersih)}</span>
                 </div>
               </div>
-            ) : (
-              <div className="p-4 space-y-1.5 text-[13px]">
-                <div className="flex justify-between gap-2 py-1 border-b border-slate-100">
-                  <span className="text-slate-500">No KK</span>
-                  <span className="tabular text-slate-800">{emp.noKk}</span>
+
+              <button
+                type="button"
+                onClick={() => setSlipEmpId(emp.id)}
+                className="w-full py-2.5 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-4 h-4" /> Lihat / Cetak Slip Gaji PDF
+              </button>
+            </section>
+
+            {/* Konfigurasi Skema Kerja & Shift Karyawan */}
+            <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 text-[13px]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-semibold text-[15px] text-slate-900 inline-flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-brand shrink-0" />
+                  <span>Konfigurasi Skema Kerja &amp; Shift</span>
                 </div>
-                <div className="flex justify-between gap-2 py-1 border-b border-slate-100">
-                  <span className="text-slate-500">TTL</span>
-                  <span className="text-slate-800 text-right">
-                    {emp.tempatLahir}, {fmtDateId(emp.tglLahir)}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2 py-1 border-b border-slate-100">
-                  <span className="text-slate-500">No HP</span>
-                  <span className="tabular text-slate-800">{emp.noHp}</span>
-                </div>
-                <div className="flex justify-between gap-2 py-1 border-b border-slate-100">
-                  <span className="text-slate-500">Rekening</span>
-                  <span className="tabular font-medium text-slate-900 text-right">
-                    {emp.bank} &bull; {emp.noRek}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2 py-1 border-b border-slate-100">
-                  <span className="text-slate-500">Pendidikan</span>
-                  <span className="text-slate-800">{emp.pendidikan}</span>
-                </div>
-                <div className="flex justify-between gap-2 py-1 border-b border-slate-100">
-                  <span className="text-slate-500">Tanggal Join</span>
-                  <span className="tabular text-slate-800">{fmtDateId(emp.tglJoin)}</span>
-                </div>
-                <div className="flex justify-between gap-2 py-1 border-b border-slate-100">
-                  <span className="text-slate-500">Ibu Kandung</span>
-                  <span className="text-slate-800 text-right">{emp.ibuKandung}</span>
-                </div>
-                <div className="pt-1">
-                  <div className="text-slate-500 text-xs">Alamat</div>
-                  <div className="mt-0.5 text-slate-800 leading-relaxed">{emp.alamat}</div>
-                </div>
+                <span
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
+                    isCustomRule
+                      ? "bg-amber-50 text-amber-800 border-amber-200"
+                      : "bg-sky-50 text-sky-800 border-sky-200"
+                  }`}
+                >
+                  {isCustomRule ? "Pengecualian" : "Default"}
+                </span>
               </div>
-            )}
+
+              {canEdit ? (
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Struktur Gaji (Tunjangan &amp; BPJS Otomatis)
+                    </label>
+                    <Select
+                      value={editStructId}
+                      onChange={(e) => setEditStructId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                    >
+                      <option value="">
+                        Ikuti Default Perusahaan{currentStruct ? ` — ${currentStruct.nama}` : ""}
+                      </option>
+                      {activeStructures.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.nama} ({fmtRp(st.dailyRate)}/hr)
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Skema Kerja &amp; Upah</label>
+                    <Select
+                      value={editRuleId}
+                      onChange={(e) => setEditRuleId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                    >
+                      <option value="">
+                        Ikuti Default Perusahaan — {companyDefaultRule.nama} ({fmtRp(companyDefaultRule.dailyRate)})
+                      </option>
+                      {data.workRules.map((wr) => {
+                        const eff = resolveWorkRuleForLocation(wr, loc);
+                        return (
+                          <option key={wr.id} value={wr.id}>
+                            Pengecualian: {wr.nama} ({fmtRp(eff.dailyRate)})
+                          </option>
+                        );
+                      })}
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Shift Default (jika tidak ada di Roster)
+                    </label>
+                    <Select
+                      value={editShiftId}
+                      onChange={(e) => setEditShiftId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                    >
+                      {shiftChoices.map((sh) => (
+                        <option key={sh.id} value={sh.id}>
+                          {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  {workConfigDirty && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateEmployeeWorkConfig(emp.id, {
+                          salaryStructureId: editStructId,
+                          workRuleId: editRuleId,
+                          defaultShiftId: editShiftId,
+                        })
+                      }
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
+                    >
+                      <Check className="w-4 h-4" /> Simpan Konfigurasi Karyawan
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2 pt-1">
+                  <DetailRow label="Struktur Gaji" value={currentStruct?.nama || "Default Perusahaan"} />
+                  <DetailRow label="Skema Kerja" value={`${rule.nama} (${isCustomRule ? "Pengecualian" : "Default"})`} />
+                  <DetailRow
+                    label="Shift Default"
+                    value={defaultShift ? `${defaultShift.nama} (${defaultShift.jamMasuk}–${defaultShift.jamPulang})` : "-"}
+                    mono
+                  />
+                </div>
+              )}
+
+              <div className="pt-2.5 border-t border-slate-100 text-xs text-slate-500 space-y-1 leading-relaxed">
+                <div>
+                  Denda telat: <span className="text-slate-700 font-medium">{formatLatePenaltySummary(rule)}</span>
+                </div>
+                {rule.overtimeEnabled && (
+                  <div>
+                    Lembur:{" "}
+                    <span className="text-slate-700 font-medium tabular">
+                      {fmtRp(rule.overtimeHourlyRate)}/jam (wajib approval)
+                    </span>
+                  </div>
+                )}
+              </div>
+            </section>
           </div>
         </div>
+      )}
 
-        {/* KOLOM KANAN (lg:col-span-8): DETAIL ABSENSI HARIAN PER PERIODE BULAN */}
-        <div className="lg:col-span-8 space-y-3.5">
-          {/* Bar Judul & Filter Status Cepat */}
-          <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <Calendar className="w-4 h-4 text-brand shrink-0" />
+      {/* TAB 2: RIWAYAT ABSEN (KHUSUS ABSENSI: KPI + FILTER + TABEL PC / KARTU HP) */}
+      {activeTab === "absensi" && (
+        <div className="space-y-3.5">
+          {/* Bar Filter Bulan & Status */}
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="min-w-0">
                 <h3 className="font-semibold text-sm sm:text-base text-slate-900 truncate">
-                  Detail Absensi — {fmtMonthId(selectedMonth)}
+                  Riwayat Absensi &mdash; {fmtMonthId(selectedMonth)}
                 </h3>
-                <p className="text-xs text-slate-500 tabular">
-                  {filteredRecords.length} dari {monthRecords.length} catatan ditampilkan ({stats.hariHadir} hari hadir)
+                <p className="text-xs text-slate-500 tabular mt-0.5">
+                  {filteredRecords.length} dari {monthRecords.length} catatan ditampilkan &middot; {stats.hariHadir} hari hadir
                 </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="compact-controls min-w-0">
+                  <input
+                    type="month"
+                    value={selectedMonth}
+                    onChange={(e) => {
+                      if (e.target.value) setSelectedMonth(e.target.value);
+                    }}
+                    aria-label="Pilih periode bulan absensi"
+                    className="border border-slate-300 bg-white tabular"
+                  />
+                </div>
+                {selectedMonth !== CURRENT_PERIOD && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMonth(CURRENT_PERIOD)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-brand hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Bulan Aktif
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPdfOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Unduh PDF
+                </button>
               </div>
             </div>
 
@@ -545,7 +850,7 @@ export function AdminEmployeeDetailView({
                   key={key}
                   type="button"
                   onClick={() => setStatusFilter(key)}
-                  className={`px-2.5 py-1.5 rounded-md border font-medium cursor-pointer transition ${
+                  className={`px-3 py-1.5 rounded-md border font-medium cursor-pointer transition ${
                     statusFilter === key
                       ? "bg-brand text-white border-brand"
                       : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
@@ -557,9 +862,40 @@ export function AdminEmployeeDetailView({
             </div>
           </div>
 
-          {/* Grid Kartu Absensi Harian (2 kolom di tablet/desktop, 1 kolom di HP) */}
+          {/* 4 KPI Ringkas + Total Upah Bulan Ini */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            <div className="bg-white border border-slate-200 rounded-lg p-3">
+              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-teal-700" /> Total Jam
+              </div>
+              <div className="text-xl font-bold tabular text-teal-700 mt-0.5">{stats.totalJam}j</div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg p-3">
+              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                <FileText className="w-3.5 h-3.5 text-amber-700" /> Izin / Cuti
+              </div>
+              <div className="text-xl font-bold tabular text-amber-700 mt-0.5">{stats.izin + stats.cuti}</div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg p-3">
+              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                <HeartPulse className="w-3.5 h-3.5 text-orange-700" /> Sakit
+              </div>
+              <div className="text-xl font-bold tabular text-orange-700 mt-0.5">{stats.sakit}</div>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-lg p-3">
+              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                <XCircle className="w-3.5 h-3.5 text-red-600" /> Alpa
+              </div>
+              <div className="text-xl font-bold tabular text-red-600 mt-0.5">{stats.alpa}</div>
+            </div>
+            <div className="col-span-2 sm:col-span-1 bg-white border border-slate-200 rounded-lg p-3">
+              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Estimasi Upah</div>
+              <div className="text-lg font-bold tabular text-brand mt-0.5 truncate">{fmtRp(stats.totalUpah)}</div>
+            </div>
+          </div>
+
           {pg.rows.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-2.5 text-sm text-slate-500">
+            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-2.5 text-sm text-slate-500">
               <div className="font-medium text-slate-700">
                 Belum ada catatan absensi pada periode {fmtMonthId(selectedMonth)}
                 {statusFilter !== "all" ? " untuk filter status ini" : ""}.
@@ -590,144 +926,167 @@ export function AdminEmployeeDetailView({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {/* Kartu Khusus HP (< md) */}
+              <div className="md:hidden space-y-2.5">
                 {pg.rows.map((rec) => {
                   const isWorking =
                     rec.durasiJam > 0 || ["Masuk", "Penuh", "Setengah Hari", "Kurang Jam"].includes(rec.status);
-                  const hasInPhoto = Boolean(rec.photoIn);
-                  const hasOutPhoto = Boolean(rec.photoOut);
-
+                  const hasPhoto = Boolean(rec.photoIn || rec.photoOut);
                   return (
-                    <div
-                      key={rec.id}
-                      className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 flex flex-col justify-between"
-                    >
-                      {/* Baris Tanggal + Status + Upah */}
+                    <div key={rec.id} className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="font-bold text-[15px] text-slate-900 tabular leading-tight">
-                            {fmtDateId(rec.tanggal)}
-                          </div>
-                          <div className="text-xs text-slate-500 mt-0.5 truncate">
+                          <div className="font-bold text-sm text-slate-900 tabular">{fmtDateId(rec.tanggal)}</div>
+                          <div className="text-xs text-slate-500">
                             {fmtDayNameId(rec.tanggal)}
                             {rec.shiftName ? ` · ${rec.shiftName}` : ""}
                           </div>
                         </div>
-
-                        <div className="shrink-0">
-                          <StatusBadge status={rec.status} />
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <div className="font-bold text-[15px] tabular text-slate-900 leading-tight">
-                            {fmtRp(rec.nominalUpah)}
-                          </div>
-                          <div className="text-[11px] text-slate-400 mt-0.5 tabular">
-                            {rec.durasiJam > 0 ? `${rec.durasiJam} jam` : "Upah"}
-                          </div>
-                        </div>
+                        <StatusBadge status={rec.status} />
                       </div>
 
+                      {isWorking && (
+                        <div className="grid grid-cols-2 gap-2 text-xs tabular">
+                          <div className="rounded bg-slate-50 border border-slate-200/75 px-2.5 py-1.5">
+                            <span className="text-slate-500">Masuk: </span>
+                            <strong className="text-slate-900">
+                              {rec.jamMasuk && rec.jamMasuk !== "-" ? `${rec.jamMasuk}` : "--:--"}
+                            </strong>
+                          </div>
+                          <div className="rounded bg-slate-50 border border-slate-200/75 px-2.5 py-1.5">
+                            <span className="text-slate-500">Pulang: </span>
+                            <strong className="text-slate-900">
+                              {rec.jamPulang && rec.jamPulang !== "-" ? `${rec.jamPulang}` : "--:--"}
+                            </strong>
+                          </div>
+                        </div>
+                      )}
+
                       {((rec.overtimeHours || 0) > 0 || (rec.lateMinutes || 0) > 0) && (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular">
+                        <div className="flex flex-wrap gap-x-3 text-xs tabular">
                           {(rec.overtimeHours || 0) > 0 && (
-                            <span className="text-teal-700 font-medium">
-                              Lembur +{rec.overtimeHours}j (+{fmtRp(rec.nominalLembur || 0)})
-                            </span>
+                            <span className="text-teal-700 font-medium">Lembur +{rec.overtimeHours}j</span>
                           )}
                           {(rec.lateMinutes || 0) > 0 && (
                             <span className="text-red-700 font-medium">
-                              Telat {rec.lateMinutes} mnt
-                              {(rec.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(rec.nominalDendaTelat || 0)})` : " (Toleransi)"}
+                              Telat {rec.lateMinutes} mnt{(rec.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(rec.nominalDendaTelat || 0)})` : ""}
                             </span>
                           )}
                         </div>
                       )}
 
-                      {isWorking ? (
-                        <div className="space-y-2.5">
-                          {/* Kotak Jam Masuk & Jam Pulang */}
-                          <div className="grid grid-cols-2 gap-2">
-                            <div className="rounded-md bg-slate-50 border border-slate-200/80 px-3 py-2 text-center">
-                              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 inline-flex items-center justify-center gap-1.5">
-                                <span className="w-2 h-2 rounded-full bg-teal-600 inline-block" />
-                                Masuk
-                              </div>
-                              <div className="text-sm font-bold tabular text-brand mt-0.5">
-                                {rec.jamMasuk && rec.jamMasuk !== "-" ? `${rec.jamMasuk} WIB` : "--:--"}
-                              </div>
-                            </div>
-                            <div className="rounded-md bg-slate-50 border border-slate-200/80 px-3 py-2 text-center">
-                              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 inline-flex items-center justify-center gap-1.5">
-                                <span className="w-2 h-2 rounded-full bg-red-600 inline-block" />
-                                Pulang
-                              </div>
-                              <div className="text-sm font-bold tabular text-brand mt-0.5">
-                                {rec.jamPulang && rec.jamPulang !== "-" ? `${rec.jamPulang} WIB` : "--:--"}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Bukti Foto Masuk & Pulang */}
-                          <div className="grid grid-cols-2 gap-2 pt-0.5 text-xs">
-                            <div className="min-w-0">
-                              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
-                                <Camera className="w-3 h-3 text-slate-400" /> Foto Masuk
-                              </div>
-                              {hasInPhoto ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setPhotoRec(rec)}
-                                  className="mt-1 inline-flex items-center gap-1.5 px-2 py-1 rounded border border-teal-200 bg-teal-50 text-teal-800 font-medium hover:bg-teal-100 cursor-pointer"
-                                >
-                                  <ImageIcon className="w-3.5 h-3.5" /> Lihat Foto
-                                </button>
-                              ) : (
-                                <div className="text-slate-400 mt-0.5">Belum ada foto</div>
-                              )}
-                            </div>
-
-                            <div className="min-w-0">
-                              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
-                                <Camera className="w-3 h-3 text-slate-400" /> Foto Pulang
-                              </div>
-                              {hasOutPhoto ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setPhotoRec(rec)}
-                                  className="mt-1 inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-200 bg-slate-50 text-brand font-medium hover:bg-slate-100 cursor-pointer"
-                                >
-                                  <ImageIcon className="w-3.5 h-3.5" /> Lihat Foto
-                                </button>
-                              ) : (
-                                <div className="text-slate-400 mt-0.5">
-                                  {rec.status === "Masuk" ? "Belum pulang" : "Belum ada foto"}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          {rec.catatan && (
-                            <div className="text-xs text-slate-600 bg-slate-50 border border-slate-100 rounded px-2.5 py-1.5 leading-relaxed">
-                              {rec.catatan}
-                            </div>
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                        <div className="font-bold text-sm tabular text-slate-900">
+                          {fmtRp(rec.nominalUpah)}
+                          {rec.durasiJam > 0 && (
+                            <span className="text-xs font-normal text-slate-500 ml-1">({rec.durasiJam}j)</span>
                           )}
                         </div>
-                      ) : (
-                        <div className="pt-1 border-t border-slate-100 space-y-1">
-                          <div className="text-xs text-slate-500">
-                            Tidak ada foto &mdash; status {rec.status}
-                          </div>
-                          {rec.catatan && (
-                            <div className="text-xs text-slate-600 bg-slate-50 border border-slate-100 rounded px-2.5 py-1.5">
-                              {rec.catatan}
-                            </div>
-                          )}
-                        </div>
-                      )}
+                        {hasPhoto ? (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoRec(rec)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-teal-200 bg-teal-50 text-xs font-medium text-teal-800 cursor-pointer"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5" /> Foto
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">Tanpa foto</span>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Tabel Penuh Tablet / PC (>= md) */}
+              <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-[13px]">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                        <th className="py-3 px-3.5 whitespace-nowrap">Tanggal &amp; Catatan</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">Shift &amp; Jam Kerja</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">Lembur / Telat</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">Status</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">Bukti</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap text-right">Upah</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pg.rows.map((rec) => {
+                        const hasPhoto = Boolean(rec.photoIn || rec.photoOut);
+                        return (
+                          <tr key={rec.id} className="hover:bg-slate-50/70">
+                            <td className="py-3 px-3.5">
+                              <div className="font-semibold text-slate-900 tabular whitespace-nowrap">
+                                {fmtDateId(rec.tanggal)}
+                                <span className="font-normal text-xs text-slate-500 ml-1.5">
+                                  ({fmtDayNameId(rec.tanggal)})
+                                </span>
+                              </div>
+                              {rec.catatan && (
+                                <div className="text-xs text-slate-500 truncate max-w-[260px]" title={rec.catatan}>
+                                  {rec.catatan}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-3.5 whitespace-nowrap">
+                              <div className="tabular text-slate-800 font-medium">
+                                {rec.durasiJam > 0
+                                  ? `${rec.jamMasuk}–${rec.jamPulang} WIB`
+                                  : rec.status === "Masuk"
+                                    ? `Masuk ${rec.jamMasuk} WIB`
+                                    : "-"}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {rec.shiftName || (rec.durasiJam > 0 ? `${rec.durasiJam} jam kerja` : "-")}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3.5 whitespace-nowrap tabular text-xs">
+                              {(rec.overtimeHours || 0) > 0 || (rec.lateMinutes || 0) > 0 ? (
+                                <div className="space-y-0.5">
+                                  {(rec.overtimeHours || 0) > 0 && (
+                                    <div className="text-teal-700 font-medium">
+                                      Lembur +{rec.overtimeHours}j (+{fmtRp(rec.nominalLembur || 0)})
+                                    </div>
+                                  )}
+                                  {(rec.lateMinutes || 0) > 0 && (
+                                    <div className="text-red-700 font-medium">
+                                      Telat {rec.lateMinutes} mnt
+                                      {(rec.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(rec.nominalDendaTelat || 0)})` : ""}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">-</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-3.5 whitespace-nowrap">
+                              <StatusBadge status={rec.status} />
+                            </td>
+                            <td className="py-3 px-3.5 whitespace-nowrap">
+                              {hasPhoto ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPhotoRec(rec)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-teal-200 bg-teal-50 text-xs font-medium text-teal-800 hover:bg-teal-100 cursor-pointer"
+                                >
+                                  <Camera className="w-3.5 h-3.5" /> Foto
+                                </button>
+                              ) : (
+                                <span className="text-xs text-slate-400">Input Korlap</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-3.5 whitespace-nowrap text-right tabular font-semibold text-slate-900">
+                              {fmtRp(rec.nominalUpah)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-2.5">
@@ -736,7 +1095,7 @@ export function AdminEmployeeDetailView({
             </>
           )}
         </div>
-      </div>
+      )}
 
       {/* Modal Foto Selfie & GPS */}
       {photoRec && (
@@ -745,6 +1104,124 @@ export function AdminEmployeeDetailView({
           empName={emp.nama}
           location={loc}
           onClose={() => setPhotoRec(null)}
+        />
+      )}
+
+      {/* Modal Konfirmasi Ubah Status (Aktif <-> Nonaktif / Resign / Cuti) */}
+      {statusModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 no-print"
+          onClick={(e) => e.target === e.currentTarget && setStatusModalOpen(false)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (targetStatus !== "Aktif" && !statusReasonInput.trim()) return;
+              updateEmployeeStatus(emp.id, targetStatus, statusReasonInput);
+              setStatusModalOpen(false);
+            }}
+            className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-5 space-y-3.5 text-sm shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold text-base text-slate-900">
+                {emp.status === "Aktif" ? "Nonaktifkan Status Karyawan" : "Aktifkan Kembali Karyawan"}
+              </h3>
+              <button
+                type="button"
+                aria-label="Tutup"
+                onClick={() => setStatusModalOpen(false)}
+                className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-[13px] text-slate-600">
+              Karyawan: <strong className="text-slate-900">{emp.nama}</strong> ({emp.nik})
+            </p>
+
+            {emp.status === "Aktif" ? (
+              <>
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1.5">Pilih Status Baru*</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(["Nonaktif", "Resign", "Cuti"] as EmployeeStatus[]).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setTargetStatus(st)}
+                        className={`py-2 rounded-md border text-xs font-semibold cursor-pointer transition ${
+                          targetStatus === st
+                            ? "border-brand bg-brand text-white"
+                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Alasan Perubahan Status*</label>
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {["Mengundurkan diri", "Habis kontrak", "Cuti panjang", "Evaluasi kinerja"].map((quick) => (
+                      <button
+                        key={quick}
+                        type="button"
+                        onClick={() => setStatusReasonInput(quick)}
+                        className="px-2 py-1 rounded border border-slate-200 bg-slate-50 text-[11px] text-slate-600 hover:border-brand/40 hover:text-brand cursor-pointer"
+                      >
+                        {quick}
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    required
+                    rows={3}
+                    value={statusReasonInput}
+                    onChange={(e) => setStatusReasonInput(e.target.value)}
+                    placeholder="Jelaskan alasan menonaktifkan akun karyawan ini..."
+                    className="w-full p-3 rounded-md border border-slate-300"
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-[13px] text-emerald-800 leading-relaxed">
+                Status karyawan akan dikembalikan menjadi <strong>Aktif</strong> sehingga akun dapat digunakan kembali untuk login dan absensi.
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setStatusModalOpen(false)}
+                className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className={`px-4 py-2 rounded-md text-white text-[13px] font-semibold cursor-pointer ${
+                  emp.status === "Aktif"
+                    ? "bg-red-600 hover:bg-red-700"
+                    : "bg-emerald-600 hover:bg-emerald-700"
+                }`}
+              >
+                {emp.status === "Aktif" ? `Simpan (${targetStatus})` : "Aktifkan Kembali"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Pratinjau Dokumen CV (PDF) */}
+      {cvPreviewOpen && emp.cvDataUrl && (
+        <CvPdfPreviewModal
+          title={`Dokumen CV — ${emp.nama}`}
+          fileName={emp.cvFileName}
+          dataUrl={emp.cvDataUrl}
+          onClose={() => setCvPreviewOpen(false)}
         />
       )}
 

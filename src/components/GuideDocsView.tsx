@@ -100,7 +100,7 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       screenCaption: "Pratinjau Jadwal & Riwayat — Ketuk baris riwayat di Dashboard untuk membuka seluruh riwayat absensi Anda.",
       steps: [
         "Buka tab Dashboard untuk melihat kotak kehadiran hari ini, pengingat shift hari ini dan besok, serta 5 riwayat absensi terbaru.",
-        "Ketuk salah satu baris riwayat atau tombol Semua Riwayat untuk masuk ke daftar riwayat kehadiran lengkap sekaligus mencetak rekap PDF.",
+        "Buka menu Absen lalu pilih sub-tab Riwayat Absen, atau ketuk salah satu baris riwayat / tombol Semua Riwayat di Dashboard untuk membuka tabel riwayat lengkap sekaligus mencetak rekap PDF.",
         "Untuk mengajukan Izin, Sakit, Cuti, Lembur, atau Tukar Shift, buka menu pengajuan di tab Absen, isi tanggal serta alasan, lalu kirim.",
         "Pantau status persetujuan (Menunggu / Disetujui / Ditolak) langsung dari Dashboard atau halaman Riwayat.",
       ],
@@ -111,14 +111,14 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
     {
       id: "emp-slip-gaji",
       title: "Melihat & Mencetak Slip Gaji PDF",
-      summary: "Memeriksa estimasi maupun slip gaji resmi periode berjalan, rincian tunjangan, potongan, dan unduh/cetak PDF.",
+      summary: "Memeriksa estimasi maupun slip gaji resmi periode berjalan, riwayat slip bulan sebelumnya, rincian tunjangan, dan cetak PDF.",
       screenId: "payroll",
       screenCaption: "Pratinjau Slip Gaji — Rincian hari hadir, upah pokok, lembur, tunjangan, potongan kasbon, dan gaji bersih.",
       steps: [
-        "Buka tab Slip dari navigasi bawah atau ketuk kartu Ringkasan Gaji pada Dashboard Anda.",
-        "Periksa rincian hari kerja, jam lembur, tunjangan, denda keterlambatan (bila ada), serta potongan rutin dan kasbon.",
-        "Perhatikan label status slip: Estimasi Berjalan berarti periode masih berjalan, sedangkan Final / Resmi berarti payroll sudah dikunci.",
-        "Ketuk tombol Cetak / PDF untuk menyimpan atau mencetak slip gaji resmi Anda.",
+        "Buka menu Slip Gaji (di HP lewat tab Slip pada navigasi bawah, di laptop/tablet lewat menu Slip Gaji di sidebar).",
+        "Periksa ringkasan slip periode berjalan beserta daftar Riwayat Slip Gaji dari bulan-bulan sebelumnya.",
+        "Perhatikan label status slip: Estimasi Berjalan berarti periode masih aktif, sedangkan Final / Resmi berarti payroll sudah dikunci.",
+        "Ketuk tombol Lihat / Cetak Slip PDF pada slip bulan berjalan maupun riwayat untuk menyimpan atau mencetak slip resmi Anda.",
       ],
       tips: [
         "Jika ada selisih hari kerja pada slip berstatus Estimasi, segera ajukan koreksi absensi sebelum periode dikunci.",
@@ -127,14 +127,14 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
     {
       id: "emp-kasbon",
       title: "Mengajukan Kasbon Koperasi & Cetak Surat",
-      summary: "Mengecek jadwal buka-tutup Koperasi, sisa limit otomatis dari gaji berjalan, hingga memantau pencairan dana.",
+      summary: "Mengecek jadwal buka-tutup Koperasi, sisa limit otomatis dari gaji berjalan, hingga memantau riwayat pencairan dana.",
       screenId: "kasbon",
       screenCaption: "Pratinjau Pengajuan Kasbon — Limit dihitung otomatis dari gaji berjalan dan langsung terhubung ke potongan slip.",
       steps: [
-        "Buka tab Kasbon untuk melihat status Koperasi (Buka/Tutup) dan sisa limit pinjaman yang tersedia bagi Anda.",
+        "Buka menu Koperasi Kasbon (di HP lewat tab Kasbon pada navigasi bawah, di laptop/tablet lewat menu Koperasi Kasbon di sidebar).",
         "Masukkan nominal kasbon sesuai batas minimal dan kelipatan yang berlaku, tambahkan catatan keperluan, lalu kirim pengajuan.",
-        "Pantau status ajuan Anda mulai dari Menunggu, Diproses, hingga Dicairkan beserta bukti transfer dari Admin Keuangan.",
-        "Gunakan tombol Cetak Surat untuk mencetak Surat Pengajuan atau Surat Perjanjian Kasbon sebagai arsip Anda.",
+        "Pantau riwayat dan status ajuan Anda mulai dari Menunggu, Diproses, hingga Dicairkan beserta bukti transfer dari Admin Keuangan.",
+        "Untuk mengakses Profil Saya atau Keluar akun, klik foto/nama profil Anda di pojok kanan atas header.",
       ],
       tips: [
         "Kasbon yang sudah berstatus Dicairkan akan otomatis terpotong di slip gaji bulan berjalan sesuai nominal kewajiban.",

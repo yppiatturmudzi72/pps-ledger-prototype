@@ -83,6 +83,7 @@ export interface MitraAccount {
   jabatan: string;
   lokasiId: string;
   active: boolean;
+  photo?: string;
 }
 
 export interface UccDisputeNote {
@@ -243,7 +244,7 @@ export interface LocationItem {
   active: boolean;
 }
 
-export type EmployeeStatus = "Aktif" | "Cuti" | "Nonaktif" | "Resign";
+export type EmployeeStatus = "Aktif" | "Cuti" | "Nonaktif" | "Resign" | "Menunggu ACC" | "Ditolak";
 
 export interface Employee {
   id: string;
@@ -264,7 +265,13 @@ export interface Employee {
   bank: string;
   noRek: string;
   status: EmployeeStatus;
+  statusReason?: string;
   password: string;
+  photo?: string;
+  cvFileName?: string;
+  cvDataUrl?: string;
+  cvSize?: number;
+  registeredAt?: string;
 }
 
 export interface AttendanceRecord {
@@ -409,6 +416,8 @@ export interface AppSettings {
   payrollLockedAt: string;
   lastBackupAt?: string;
   lastBackupFile?: string;
+  accountPhotos?: Record<string, string>;
+  accountPasswords?: Record<string, string>;
 }
 
 export interface AuditLog {

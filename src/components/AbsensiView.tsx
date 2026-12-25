@@ -1133,70 +1133,160 @@ export function AbsensiView({
             </div>
           </div>
 
-          <div className="space-y-2.5">
-            {pgLap.rows.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-lg p-6 text-center space-y-2">
-                <div className="text-sm font-medium text-slate-700">
-                  Tidak ada catatan absensi yang sesuai dengan filter.
-                </div>
-                {(lapSearch || (!isKorlap && lapLokasi)) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLapSearch("");
-                      if (!isKorlap) setLapLokasi("");
-                    }}
-                    className="inline-flex items-center px-3 py-1.5 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                  >
-                    Reset Filter
-                  </button>
-                )}
+          {pgLap.rows.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-lg p-6 text-center space-y-2">
+              <div className="text-sm font-medium text-slate-700">
+                Tidak ada catatan absensi yang sesuai dengan filter.
               </div>
-            ) : (
-              pgLap.rows.map((r) => {
-              const emp = data.employees.find((e) => e.id === r.karyawanId);
-              const l = data.locations.find((x) => x.id === r.lokasiId);
-              return (
-                <div key={r.id} className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 flex items-center justify-between gap-2.5">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-[15px] text-slate-900 truncate">{emp?.nama || "-"}</div>
-                    <div className="text-xs text-slate-500 tabular mt-0.5">
-                      {fmtDateId(r.tanggal)} &bull; {l?.nama}
-                      {r.shiftName ? ` • ${r.shiftName}` : ""}
-                    </div>
-                    {((r.overtimeHours || 0) > 0 || (r.lateMinutes || 0) > 0) && (
-                      <div className="text-xs tabular mt-0.5 flex flex-wrap gap-x-3">
-                        {(r.overtimeHours || 0) > 0 && (
-                          <span className="text-teal-700 font-medium">Lembur +{r.overtimeHours}j</span>
-                        )}
-                        {(r.lateMinutes || 0) > 0 && (
-                          <span className="text-red-700 font-medium">
-                            Telat {r.lateMinutes} mnt{(r.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(r.nominalDendaTelat || 0)})` : ""}
-                          </span>
+              {(lapSearch || (!isKorlap && lapLokasi)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLapSearch("");
+                    if (!isKorlap) setLapLokasi("");
+                  }}
+                  className="inline-flex items-center px-3 py-1.5 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Reset Filter
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* Tampilan kartu khusus HP (< md) */}
+              <div className="md:hidden space-y-2.5">
+                {pgLap.rows.map((r) => {
+                  const emp = data.employees.find((e) => e.id === r.karyawanId);
+                  const l = data.locations.find((x) => x.id === r.lokasiId);
+                  return (
+                    <div key={r.id} className="bg-white border border-slate-200 rounded-lg p-3.5 flex items-center justify-between gap-2.5">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[15px] text-slate-900 truncate">{emp?.nama || "-"}</div>
+                        <div className="text-xs text-slate-500 tabular mt-0.5">
+                          {fmtDateId(r.tanggal)} &bull; {l?.nama}
+                          {r.shiftName ? ` • ${r.shiftName}` : ""}
+                        </div>
+                        {((r.overtimeHours || 0) > 0 || (r.lateMinutes || 0) > 0) && (
+                          <div className="text-xs tabular mt-0.5 flex flex-wrap gap-x-3">
+                            {(r.overtimeHours || 0) > 0 && (
+                              <span className="text-teal-700 font-medium">Lembur +{r.overtimeHours}j</span>
+                            )}
+                            {(r.lateMinutes || 0) > 0 && (
+                              <span className="text-red-700 font-medium">
+                                Telat {r.lateMinutes} mnt{(r.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(r.nominalDendaTelat || 0)})` : ""}
+                              </span>
+                            )}
+                          </div>
                         )}
                       </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    {(r.photoIn || r.photoOut) && (
-                      <button
-                        type="button"
-                        onClick={() => setPhotoView({ rec: r, empName: emp?.nama || "-" })}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-teal-200 bg-teal-50 text-xs text-teal-700 font-medium hover:bg-teal-100 cursor-pointer"
-                      >
-                        <Camera className="w-3.5 h-3.5" /> Foto
-                      </button>
-                    )}
-                    <div className="text-right space-y-1">
-                      <StatusBadge status={r.status} />
-                      <div className="font-semibold text-[13px] tabular text-slate-900">{fmtRp(r.nominalUpah)}</div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        {(r.photoIn || r.photoOut) && (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoView({ rec: r, empName: emp?.nama || "-" })}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-teal-200 bg-teal-50 text-xs text-teal-700 font-medium hover:bg-teal-100 cursor-pointer"
+                          >
+                            <Camera className="w-3.5 h-3.5" /> Foto
+                          </button>
+                        )}
+                        <div className="text-right space-y-1">
+                          <StatusBadge status={r.status} />
+                          <div className="font-semibold text-[13px] tabular text-slate-900">{fmtRp(r.nominalUpah)}</div>
+                        </div>
+                      </div>
                     </div>
-                  </div>
+                  );
+                })}
+              </div>
+
+              {/* Tampilan tabel penuh untuk Tablet / PC (>= md) */}
+              <div className="hidden md:block bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-[13px]">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                        <th className="py-3 px-3.5 whitespace-nowrap">Tanggal</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">Karyawan &amp; Lokasi</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">Shift &amp; Jam</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">Lembur / Telat</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">Status</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">Bukti</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap text-right">Upah</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pgLap.rows.map((r) => {
+                        const emp = data.employees.find((e) => e.id === r.karyawanId);
+                        const l = data.locations.find((x) => x.id === r.lokasiId);
+                        return (
+                          <tr key={r.id} className="hover:bg-slate-50/70">
+                            <td className="py-3 px-3.5 whitespace-nowrap tabular font-medium text-slate-900">
+                              {fmtDateId(r.tanggal)}
+                            </td>
+                            <td className="py-3 px-3.5">
+                              <div className="font-semibold text-slate-900 truncate max-w-[240px]">
+                                {emp?.nama || "-"}
+                              </div>
+                              <div className="text-xs text-slate-500 truncate max-w-[240px]">
+                                {emp?.nik ? `${emp.nik} • ` : ""}{l?.nama || "-"}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3.5 whitespace-nowrap">
+                              <div className="tabular text-slate-800">
+                                {r.durasiJam > 0
+                                  ? `${r.jamMasuk}–${r.jamPulang} WIB`
+                                  : r.status === "Masuk"
+                                    ? `Masuk ${r.jamMasuk} WIB`
+                                    : "-"}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {r.shiftName || (r.durasiJam > 0 ? `${r.durasiJam} jam kerja` : "-")}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3.5 whitespace-nowrap tabular text-xs">
+                              {(r.overtimeHours || 0) > 0 || (r.lateMinutes || 0) > 0 ? (
+                                <div className="space-y-0.5">
+                                  {(r.overtimeHours || 0) > 0 && (
+                                    <div className="text-teal-700 font-medium">Lembur +{r.overtimeHours}j</div>
+                                  )}
+                                  {(r.lateMinutes || 0) > 0 && (
+                                    <div className="text-red-700 font-medium">
+                                      Telat {r.lateMinutes} mnt{(r.nominalDendaTelat || 0) > 0 ? ` (-${fmtRp(r.nominalDendaTelat || 0)})` : ""}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">-</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-3.5 whitespace-nowrap">
+                              <StatusBadge status={r.status} />
+                            </td>
+                            <td className="py-3 px-3.5 whitespace-nowrap">
+                              {r.photoIn || r.photoOut ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPhotoView({ rec: r, empName: emp?.nama || "-" })}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-teal-200 bg-teal-50 text-xs text-teal-700 font-medium hover:bg-teal-100 cursor-pointer"
+                                >
+                                  <Camera className="w-3.5 h-3.5" /> Foto
+                                </button>
+                              ) : (
+                                <span className="text-xs text-slate-400">Input Korlap</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-3.5 whitespace-nowrap text-right tabular font-semibold text-slate-900">
+                              {fmtRp(r.nominalUpah)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-              );
-              })
-            )}
-          </div>
+              </div>
+            </>
+          )}
           <Pager p={pgLap.pager} />
         </div>
       )}

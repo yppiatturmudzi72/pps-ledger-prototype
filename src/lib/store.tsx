@@ -5,6 +5,7 @@ import type {
   AppDataState,
   AppSettings,
   Employee,
+  EmployeeStatus,
   LeaveRequest,
   LeaveType,
   LocationItem,
@@ -86,10 +87,19 @@ interface AppContextValue {
   logout: () => void;
   resetDemoData: () => void;
   addEmployee: (emp: Omit<Employee, "id" | "status" | "password">) => { ok: boolean; error?: string };
+  registerEmployee: (
+    emp: Omit<Employee, "id" | "status" | "registeredAt">
+  ) => { ok: boolean; error?: string };
+  approveEmployee: (empId: string) => void;
+  rejectEmployee: (empId: string, reason: string) => void;
+  updateEmployeeStatus: (empId: string, status: EmployeeStatus, reason?: string) => void;
+  updateEmployeeCv: (empId: string, cv?: { fileName: string; dataUrl: string; size: number }) => void;
   updateEmployeeWorkConfig: (
     empId: string,
     patch: { workRuleId?: string; defaultShiftId?: string; salaryStructureId?: string }
   ) => void;
+  updateEmployeePhoto: (empId: string, photoDataUrl?: string) => void;
+  updateAccountPhoto: (photoDataUrl?: string) => void;
   bulkUpdateEmployeeWorkRule: (empIds: string[], workRuleId: string) => { ok: boolean; error?: string; count?: number };
   importSampleEmployees: () => number;
   importEmployeesFromExcel: (
@@ -106,6 +116,7 @@ interface AppContextValue {
   ) => { added: number; skipped: number; errors: string[] };
   resetEmployeePassword: (empId: string) => string | null;
   changeEmployeePassword: (empId: string, oldPw: string, newPw: string) => { ok: boolean; error?: string };
+  changeAccountPassword: (oldPw: string, newPw: string) => { ok: boolean; error?: string };
   saveBatchAttendance: (
     dStr: string,
     lokasiId: string,
@@ -481,10 +492,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const idTrim = identifier.trim();
       const pwTrim = password.trim();
 
-      // 1. Check staff accounts
-      const staff = STAFF_ACCOUNTS.find(
-        (a) => a.username.toLowerCase() === idTrim.toLowerCase() && a.password === pwTrim
-      );
+      // 1. Check staff accounts (respect custom password overrides if updated)
+      const staff = STAFF_ACCOUNTS.find((a) => {
+        const currentPw = data.settings.accountPasswords?.[a.user.id] ?? a.password;
+        return a.username.toLowerCase() === idTrim.toLowerCase() && currentPw === pwTrim;
+      });
       if (staff) {
         persist((prev) => ({ ...prev, session: staff.user }));
         showToast(`Selamat datang, ${staff.user.name}`);
@@ -523,8 +535,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // 3. Check employee NIK
       const emp = data.employees.find((e) => e.nik === idTrim && e.password === pwTrim);
       if (emp) {
+        if (emp.status === "Menunggu ACC") {
+          return {
+            ok: false,
+            error: "Akun Anda sedang menunggu persetujuan (ACC) dari Admin sebelum dapat digunakan untuk masuk.",
+          };
+        }
+        if (emp.status === "Ditolak") {
+          return {
+            ok: false,
+            error: emp.statusReason
+              ? `Pendaftaran akun Anda ditolak Admin (${emp.statusReason}).`
+              : "Pendaftaran akun Anda ditolak oleh Admin. Silakan hubungi Admin.",
+          };
+        }
         if (emp.status === "Resign" || emp.status === "Nonaktif") {
-          return { ok: false, error: "Akun karyawan sudah berstatus Nonaktif / Resign." };
+          return {
+            ok: false,
+            error: emp.statusReason
+              ? `Akun karyawan sedang berstatus ${emp.status} (${emp.statusReason}).`
+              : "Akun karyawan sudah berstatus Nonaktif / Resign.",
+          };
         }
         const loc = data.locations.find((l) => l.id === emp.lokasiId);
         const user: SessionUser = {
@@ -544,7 +575,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: false, error: "Username / NIK atau password tidak sesuai." };
     },
-    [data.employees, data.locations, data.mitraAccounts, data.settings.businessMode, persist, showToast]
+    [data.employees, data.locations, data.mitraAccounts, data.settings.accountPasswords, data.settings.businessMode, persist, showToast]
   );
 
   const logout = useCallback(() => {
@@ -595,6 +626,148 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [data.employees, data.shifts, persist, showToast]
   );
 
+  const registerEmployee = useCallback(
+    (empInput: Omit<Employee, "id" | "status" | "registeredAt">): { ok: boolean; error?: string } => {
+      const nikClean = empInput.nik.trim();
+      const existing = data.employees.find((e) => e.nik === nikClean);
+      if (existing) {
+        if (existing.status === "Menunggu ACC") {
+          return { ok: false, error: "NIK ini sudah didaftarkan dan sedang menunggu ACC Admin." };
+        }
+        return { ok: false, error: "NIK sudah terdaftar di sistem." };
+      }
+      if (!empInput.password || empInput.password.trim().length < 5) {
+        return { ok: false, error: "Password akun minimal 5 karakter." };
+      }
+      const newEmp: Employee = {
+        ...empInput,
+        id: "emp-reg-" + Date.now(),
+        nik: nikClean,
+        noKk: empInput.noKk.trim(),
+        nama: empInput.nama.trim(),
+        workRuleId: empInput.workRuleId ? empInput.workRuleId : undefined,
+        defaultShiftId: empInput.defaultShiftId || data.shifts[0]?.id || DEFAULT_SHIFTS[0].id,
+        status: "Menunggu ACC",
+        password: empInput.password.trim(),
+        registeredAt: makeTimestamp(),
+      };
+      persist((prev) => {
+        const loc = prev.locations.find((l) => l.id === newEmp.lokasiId);
+        return {
+          ...prev,
+          employees: [newEmp, ...prev.employees],
+          auditLogs: withAudit(
+            prev,
+            "Karyawan",
+            "Registrasi Mandiri Karyawan",
+            `${newEmp.nama} (${newEmp.nik})`,
+            `Menunggu ACC Admin • Unit: ${loc ? loc.nama : "-"}${newEmp.cvFileName ? ` • CV: ${newEmp.cvFileName}` : ""}`
+          ),
+        };
+      });
+      showToast("Pendaftaran dikirim. Menunggu ACC Admin.");
+      return { ok: true };
+    },
+    [data.employees, data.shifts, persist, showToast]
+  );
+
+  const approveEmployee = useCallback(
+    (empId: string) => {
+      const target = data.employees.find((e) => e.id === empId);
+      if (!target) return;
+      persist((prev) => ({
+        ...prev,
+        employees: prev.employees.map((e) =>
+          e.id === empId ? { ...e, status: "Aktif", statusReason: undefined } : e
+        ),
+        auditLogs: withAudit(
+          prev,
+          "Karyawan",
+          "ACC Akun Karyawan Baru",
+          `${target.nama} (${target.nik})`,
+          "Pendaftaran disetujui Admin. Akun kini Aktif dan dapat login."
+        ),
+      }));
+      showToast(`Akun ${target.nama} disetujui (Aktif).`);
+    },
+    [data.employees, persist, showToast]
+  );
+
+  const rejectEmployee = useCallback(
+    (empId: string, reason: string) => {
+      const target = data.employees.find((e) => e.id === empId);
+      if (!target) return;
+      const cleanReason = reason.trim();
+      persist((prev) => ({
+        ...prev,
+        employees: prev.employees.map((e) =>
+          e.id === empId ? { ...e, status: "Ditolak", statusReason: cleanReason || "Tidak memenuhi persyaratan." } : e
+        ),
+        auditLogs: withAudit(
+          prev,
+          "Karyawan",
+          "Tolak Pendaftaran Karyawan",
+          `${target.nama} (${target.nik})`,
+          `Alasan: ${cleanReason || "Tidak memenuhi persyaratan."}`
+        ),
+      }));
+      showToast(`Pendaftaran ${target.nama} ditolak.`);
+    },
+    [data.employees, persist, showToast]
+  );
+
+  const updateEmployeeStatus = useCallback(
+    (empId: string, status: EmployeeStatus, reason?: string) => {
+      const target = data.employees.find((e) => e.id === empId);
+      if (!target) return;
+      const cleanReason = status === "Aktif" ? undefined : reason?.trim() || undefined;
+      persist((prev) => ({
+        ...prev,
+        employees: prev.employees.map((e) =>
+          e.id === empId ? { ...e, status, statusReason: cleanReason } : e
+        ),
+        auditLogs: withAudit(
+          prev,
+          "Karyawan",
+          `Ubah Status -> ${status}`,
+          `${target.nama} (${target.nik})`,
+          cleanReason ? `Alasan: ${cleanReason}` : "Status diaktifkan kembali."
+        ),
+      }));
+      showToast(`Status ${target.nama} diubah menjadi ${status}.`);
+    },
+    [data.employees, persist, showToast]
+  );
+
+  const updateEmployeeCv = useCallback(
+    (empId: string, cv?: { fileName: string; dataUrl: string; size: number }) => {
+      const target = data.employees.find((e) => e.id === empId);
+      if (!target) return;
+      persist((prev) => ({
+        ...prev,
+        employees: prev.employees.map((e) =>
+          e.id === empId
+            ? {
+                ...e,
+                cvFileName: cv?.fileName,
+                cvDataUrl: cv?.dataUrl,
+                cvSize: cv?.size,
+              }
+            : e
+        ),
+        auditLogs: withAudit(
+          prev,
+          "Karyawan",
+          cv ? "Upload Dokumen CV" : "Hapus Dokumen CV",
+          `${target.nama} (${target.nik})`,
+          cv ? `File: ${cv.fileName}` : "Dokumen CV PDF dihapus."
+        ),
+      }));
+      showToast(cv ? "Dokumen CV PDF berhasil disimpan." : "Dokumen CV dihapus.");
+    },
+    [data.employees, persist, showToast]
+  );
+
   const updateEmployeeWorkConfig = useCallback(
     (empId: string, patch: { workRuleId?: string; defaultShiftId?: string; salaryStructureId?: string }) => {
       persist((prev) => {
@@ -635,6 +808,82 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast("Konfigurasi struktur gaji, skema kerja & shift karyawan diperbarui.");
     },
     [persist, showToast]
+  );
+
+  const updateEmployeePhoto = useCallback(
+    (empId: string, photoDataUrl?: string) => {
+      persist((prev) => {
+        const emp = prev.employees.find((e) => e.id === empId);
+        if (!emp) return prev;
+        return {
+          ...prev,
+          employees: prev.employees.map((e) =>
+            e.id === empId ? { ...e, photo: photoDataUrl || undefined } : e
+          ),
+          auditLogs: withAudit(
+            prev,
+            "Karyawan",
+            photoDataUrl ? "Upload Foto Profil" : "Hapus Foto Profil",
+            emp.nama,
+            photoDataUrl ? "Foto profil karyawan diperbarui." : "Foto profil dikembalikan ke inisial."
+          ),
+        };
+      });
+      showToast(photoDataUrl ? "Foto profil berhasil diperbarui." : "Foto profil dihapus.");
+    },
+    [persist, showToast]
+  );
+
+  const updateAccountPhoto = useCallback(
+    (photoDataUrl?: string) => {
+      const ses = data.session;
+      if (!ses) return;
+      if (ses.role === "employee" && ses.karyawanId) {
+        updateEmployeePhoto(ses.karyawanId, photoDataUrl);
+        return;
+      }
+      persist((prev) => {
+        const activeSession = prev.session;
+        if (!activeSession) return prev;
+        if (activeSession.role === "mitra") {
+          return {
+            ...prev,
+            mitraAccounts: (prev.mitraAccounts || []).map((m) =>
+              m.id === activeSession.id ? { ...m, photo: photoDataUrl || undefined } : m
+            ),
+            auditLogs: withAudit(
+              prev,
+              "Profil Akun",
+              photoDataUrl ? "Upload Foto Profil" : "Hapus Foto Profil",
+              activeSession.name,
+              photoDataUrl ? "Foto profil PIC Mitra diperbarui." : "Foto profil dikembalikan ke inisial."
+            ),
+          };
+        }
+        const nextPhotos = { ...(prev.settings.accountPhotos || {}) };
+        if (photoDataUrl) {
+          nextPhotos[activeSession.id] = photoDataUrl;
+        } else {
+          delete nextPhotos[activeSession.id];
+        }
+        return {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            accountPhotos: nextPhotos,
+          },
+          auditLogs: withAudit(
+            prev,
+            "Profil Akun",
+            photoDataUrl ? "Upload Foto Profil" : "Hapus Foto Profil",
+            activeSession.name,
+            photoDataUrl ? `Foto profil ${activeSession.roleLabel} diperbarui.` : "Foto profil dikembalikan ke inisial."
+          ),
+        };
+      });
+      showToast(photoDataUrl ? "Foto profil berhasil diperbarui." : "Foto profil dihapus.");
+    },
+    [data.session, persist, showToast, updateEmployeePhoto]
   );
 
   const bulkUpdateEmployeeWorkRule = useCallback(
@@ -829,6 +1078,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { ok: true };
     },
     [data.employees, persist, showToast]
+  );
+
+  const changeAccountPassword = useCallback(
+    (oldPw: string, newPw: string): { ok: boolean; error?: string } => {
+      const ses = data.session;
+      if (!ses) return { ok: false, error: "Sesi tidak ditemukan." };
+      if (ses.role === "employee" && ses.karyawanId) {
+        return changeEmployeePassword(ses.karyawanId, oldPw, newPw);
+      }
+      if (newPw.length < 5) {
+        return { ok: false, error: "Password baru minimal 5 karakter." };
+      }
+      if (ses.role === "mitra") {
+        const mitra = (data.mitraAccounts || []).find((m) => m.id === ses.id);
+        if (!mitra) return { ok: false, error: "Akun PIC Mitra tidak ditemukan." };
+        if (mitra.password !== oldPw) return { ok: false, error: "Password saat ini salah." };
+        persist((prev) => ({
+          ...prev,
+          mitraAccounts: (prev.mitraAccounts || []).map((m) =>
+            m.id === ses.id ? { ...m, password: newPw } : m
+          ),
+          auditLogs: withAudit(prev, "Profil Akun", "Ubah Password", ses.name, "Password akun PIC Mitra diperbarui."),
+        }));
+        showToast("Password berhasil diperbarui.");
+        return { ok: true };
+      }
+      const staff = STAFF_ACCOUNTS.find((a) => a.user.id === ses.id);
+      if (!staff) return { ok: false, error: "Akun tidak ditemukan." };
+      const currentPw = data.settings.accountPasswords?.[ses.id] ?? staff.password;
+      if (currentPw !== oldPw) return { ok: false, error: "Password saat ini salah." };
+      persist((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          accountPasswords: {
+            ...(prev.settings.accountPasswords || {}),
+            [ses.id]: newPw,
+          },
+        },
+        auditLogs: withAudit(prev, "Profil Akun", "Ubah Password", ses.name, `Password akun ${ses.roleLabel} diperbarui.`),
+      }));
+      showToast("Password berhasil diperbarui.");
+      return { ok: true };
+    },
+    [changeEmployeePassword, data.mitraAccounts, data.session, data.settings.accountPasswords, persist, showToast]
   );
 
   const saveBatchAttendance = useCallback(
@@ -3352,12 +3646,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         logout,
         resetDemoData,
         addEmployee,
+        registerEmployee,
+        approveEmployee,
+        rejectEmployee,
+        updateEmployeeStatus,
+        updateEmployeeCv,
         updateEmployeeWorkConfig,
+        updateEmployeePhoto,
+        updateAccountPhoto,
         bulkUpdateEmployeeWorkRule,
         importSampleEmployees,
         importEmployeesFromExcel,
         resetEmployeePassword,
         changeEmployeePassword,
+        changeAccountPassword,
         saveBatchAttendance,
         submitCorrection,
         approveCorrection,

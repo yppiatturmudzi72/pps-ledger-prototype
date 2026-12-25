@@ -41,7 +41,7 @@ export function EmployeeDashboardView({
 }: {
   emp: Employee;
   loc: LocationItem;
-  onChangeTab: (t: "beranda" | "absen" | "slip" | "kasbon" | "profil") => void;
+  onChangeTab: (t: "beranda" | "absen" | "riwayat" | "gaji" | "slip" | "kasbon" | "profil") => void;
   onOpenHistory: () => void;
   onOpenPhoto: (rec: AttendanceRecord) => void;
 }) {
@@ -296,7 +296,7 @@ export function EmployeeDashboardView({
             <span>
               {activeLoanCount > 0
                 ? `Pantau ${activeLoanCount} Pengajuan Kasbon`
-                : "Buka Menu Koperasi Kasbon"}
+                : "Buka Kasbon Koperasi"}
             </span>
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -338,7 +338,7 @@ export function EmployeeDashboardView({
               onClick={() => onChangeTab("slip")}
               className="py-2 px-3 rounded-md border border-slate-200 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1 cursor-pointer"
             >
-              Rincian Slip <ChevronRight className="w-4 h-4" />
+              Rincian Gaji <ChevronRight className="w-4 h-4" />
             </button>
             <button
               type="button"
