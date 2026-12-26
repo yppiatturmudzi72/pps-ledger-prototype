@@ -22,6 +22,7 @@ import {
   resolveEmployeeShiftForDate,
   resolveEmployeeWorkRule,
 } from "@/lib/workRules";
+import { getAnnualLeaveBalance } from "@/lib/hrPayrollExtras";
 import { StatusBadge } from "./ui";
 import Select from "./Select";
 
@@ -109,6 +110,11 @@ export function LeaveRequestModal({
   const jumlahHari = isLembur ? 1 : countDaysInclusive(tanggalMulai, tanggalSelesai);
   const lemburSelesai = addHoursToHHMM(lemburMulai, lemburJam);
   const estimasiLembur = Math.round(lemburJam * (rule.overtimeHourlyRate || 0));
+  const leaveBalance = useMemo(
+    () => getAnnualLeaveBalance(data, emp.id, Number((tanggalMulai || TODAY_DATE).slice(0, 4))),
+    [data, emp.id, tanggalMulai]
+  );
+  const exceedsLeaveQuota = jenis === "Cuti" && jumlahHari > leaveBalance.availableForNewRequest;
 
   const applyPresetDays = (days: number) => {
     setTanggalSelesai(addDaysIso(tanggalMulai, Math.max(0, days - 1)));
@@ -206,6 +212,36 @@ export function LeaveRequestModal({
               })}
             </div>
           </div>
+
+          {/* Info Saldo Cuti Tahunan saat pilih Cuti */}
+          {jenis === "Cuti" && (
+            <div
+              className={`p-3 rounded-lg border text-xs space-y-1.5 ${
+                exceedsLeaveQuota
+                  ? "bg-red-50 border-red-200 text-red-800"
+                  : "bg-slate-50 border-slate-200 text-slate-700"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold">Saldo Cuti Tahunan {leaveBalance.year}</span>
+                <span className="font-bold tabular">
+                  Tersedia {leaveBalance.availableForNewRequest} hari
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[11px] tabular opacity-90">
+                <span>
+                  Kuota {leaveBalance.quota} hr &middot; Terpakai {leaveBalance.usedApproved} hr
+                  {leaveBalance.pendingDays > 0 ? ` · Menunggu ${leaveBalance.pendingDays} hr` : ""}
+                </span>
+                <span>Pengajuan ini: {jumlahHari} hr</span>
+              </div>
+              {exceedsLeaveQuota && (
+                <div className="text-[11px] font-semibold text-red-700 pt-0.5">
+                  Durasi pengajuan melebihi sisa kuota cuti tahunan Anda ({leaveBalance.availableForNewRequest} hari).
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Pilihan Tanggal */}
           {isLembur ? (

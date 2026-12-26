@@ -207,6 +207,8 @@ export function SettingsView() {
   const [limitBasis, setLimitBasis] = useState<"gross" | "net_before_kasbon">(s.limitBasis || "gross");
   const [maxLoanNominal, setMaxLoanNominal] = useState(String(s.maxLoanNominal || 0));
   const [loanInterestPercent, setLoanInterestPercent] = useState(String(s.loanInterestPercent ?? 0));
+  const [maxLoanTenorMonths, setMaxLoanTenorMonths] = useState(String(s.maxLoanTenorMonths ?? 3));
+  const [defaultAnnualLeaveQuota, setDefaultAnnualLeaveQuota] = useState(String(s.defaultAnnualLeaveQuota ?? 12));
   const [flatAdminFee, setFlatAdminFee] = useState(String(s.flatAdminFee));
 
   // UCC Builder Modal State
@@ -1122,6 +1124,7 @@ export function SettingsView() {
                 limitBasis,
                 maxLoanNominal: Math.max(0, Number(maxLoanNominal) || 0),
                 loanInterestPercent: Math.min(30, Math.max(0, Number(loanInterestPercent.replace(",", ".")) || 0)),
+                maxLoanTenorMonths: Math.min(6, Math.max(1, Math.round(Number(maxLoanTenorMonths) || 1))),
                 flatAdminFee: Math.max(0, Number(flatAdminFee) || 0),
                 overrideMode: String(fd.get("overrideMode")) as "auto" | "force_open" | "force_closed",
                 weekdaysOnly: fd.get("weekdaysOnly") === "on",
@@ -1182,6 +1185,20 @@ export function SettingsView() {
                 <NumericInput value={flatAdminFee} onValueChange={setFlatAdminFee} maxLength={7} formatThousands prefix="Rp" required className="w-full px-3 py-2 rounded-md border border-slate-300" />
               </div>
               <div>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1">Maks. Tenor Cicilan (1–6 Bln)</label>
+                <Select
+                  value={maxLoanTenorMonths}
+                  onChange={(e) => setMaxLoanTenorMonths(e.target.value)}
+                  className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                >
+                  {[1, 2, 3, 4, 5, 6].map((m) => (
+                    <option key={m} value={String(m)}>
+                      {m === 1 ? "1 Bulan (Lunas Langsung)" : `Hingga ${m} Bulan (Cicilan)`}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="col-span-2">
                 <label className="block text-[13px] font-medium text-slate-700 mb-1">Override Darurat</label>
                 <Select name="overrideMode" defaultValue={s.overrideMode} className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
                   <option value="auto">Otomatis Sesuai Jadwal</option>
@@ -1196,7 +1213,8 @@ export function SettingsView() {
               <strong className="text-slate-900">
                 {limitBasis === "net_before_kasbon" ? "Gaji Bersih Sementara (setelah potongan wajib)" : "Gaji Kotor Berjalan"}
               </strong>
-              {Number(maxLoanNominal) > 0 ? <> (plafon maks <strong className="text-slate-900">Rp {Number(maxLoanNominal).toLocaleString("id-ID")}</strong>)</> : null}.
+              {Number(maxLoanNominal) > 0 ? <> (plafon maks <strong className="text-slate-900">Rp {Number(maxLoanNominal).toLocaleString("id-ID")}</strong>)</> : null}
+              {" "}dengan pilihan tenor <strong className="text-slate-900">1–{maxLoanTenorMonths} bulan</strong>.
               Admin dipotong saat transfer, sedangkan <strong className="text-slate-900">Pokok + Bunga ({loanInterestPercent || 0}%)</strong> dipotong otomatis di Payroll.
             </div>
             <label className="flex items-center gap-2 text-[13px] text-slate-700 cursor-pointer">
@@ -1231,6 +1249,45 @@ export function SettingsView() {
                 <input value={bankInput} onChange={(e) => setBankInput(e.target.value)} required placeholder="Tambah bank (misal: BSI)" className="flex-1 px-3 py-2 rounded-md border border-slate-300" />
                 <button type="submit" className="px-4 py-2 rounded-md border border-slate-300 text-[13px] font-medium hover:bg-slate-50 cursor-pointer shrink-0">Tambah</button>
               </form>
+            </div>
+
+            <div className="pt-3.5 border-t border-slate-100 space-y-2.5">
+              <div className="font-semibold text-[13px] text-slate-900">Kebijakan Cuti Tahunan &amp; PPh 21 TER</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Kuota Cuti Default (Hari/Thn)</label>
+                  <div className="flex gap-1.5">
+                    <NumericInput
+                      value={defaultAnnualLeaveQuota}
+                      onValueChange={setDefaultAnnualLeaveQuota}
+                      maxLength={2}
+                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateSettings({
+                          defaultAnnualLeaveQuota: Math.min(60, Math.max(0, Number(defaultAnnualLeaveQuota) || 12)),
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-md border border-slate-300 text-xs font-medium hover:bg-slate-50 cursor-pointer shrink-0"
+                    >
+                      Simpan
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">PPh 21 TER (PMK 168/2023)</label>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo({ page: "payroll", subTab: "thr_pph21" })}
+                    className="w-full px-3 py-1.5 rounded-md border border-slate-300 bg-slate-50 hover:border-brand hover:text-brand text-xs font-semibold text-slate-800 cursor-pointer text-left flex items-center justify-between"
+                  >
+                    <span>{s.pph21Enabled ? "Aktif — Atur THR & PPh 21" : "Nonaktif — Buka THR & PPh 21"}</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">

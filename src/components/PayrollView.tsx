@@ -45,8 +45,9 @@ import {
   SalaryComponentsPanel,
   SalaryStructuresPanel,
 } from "./PayrollConfigPanels";
+import { PayrollThrPphPanel } from "./PayrollThrPphPanel";
 
-type PayrollSubTab = "rekap" | "potongan" | "periode" | "komponen" | "struktur";
+type PayrollSubTab = "rekap" | "potongan" | "thr_pph21" | "periode" | "komponen" | "struktur";
 
 export function PayrollView({ initialTab }: { initialTab?: string }) {
   const {
@@ -77,7 +78,9 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
       : data.settings.payrollLocked;
 
   const parseInitialTab = (t?: string): PayrollSubTab =>
-    t === "potongan" || t === "periode" || t === "komponen" || t === "struktur" ? t : "rekap";
+    t === "potongan" || t === "thr_pph21" || t === "periode" || t === "komponen" || t === "struktur"
+      ? t
+      : "rekap";
 
   const [subTab, setSubTab] = useState<PayrollSubTab>(() => parseInitialTab(initialTab));
   const [locFilter, setLocFilter] = useState("");
@@ -118,6 +121,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
     if (
       initialTab === "rekap" ||
       initialTab === "potongan" ||
+      initialTab === "thr_pph21" ||
       initialTab === "periode" ||
       initialTab === "komponen" ||
       initialTab === "struktur"
@@ -163,6 +167,8 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   let totKotor = 0;
   let totLembur = 0;
   let totTunjangan = 0;
+  let totThr = 0;
+  let totPph21 = 0;
   let totPotNon = 0;
   let totDenda = 0;
   let totKasbon = 0;
@@ -176,10 +182,13 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
       currentPeriodObj?.periodeBulan || CURRENT_PERIOD,
       currentPeriodObj?.id
     );
+    const pph21Potong = sum.pph21Method === "gross" ? sum.pph21Nominal || 0 : 0;
     totKotor += sum.gajiKotor;
     totLembur += sum.upahLembur;
     totTunjangan += sum.tunjanganTotal;
-    totPotNon += sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal + (sum.potonganAlpa || 0);
+    totThr += sum.thrNominal || 0;
+    totPph21 += pph21Potong;
+    totPotNon += sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal + (sum.potonganAlpa || 0) + pph21Potong;
     totDenda += sum.dendaTelat;
     totKasbon += sum.potKasbon;
     totBersih += sum.gajiBersih;
@@ -475,6 +484,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
           [
             { id: "rekap", label: "Rekap & Proses Gaji" },
             { id: "potongan", label: "Potongan Gaji" },
+            { id: "thr_pph21", label: "THR & PPh 21" },
             { id: "periode", label: `Periode Penggajian (${periods.length})` },
             { id: "komponen", label: `Komponen Gaji (${(data.salaryComponents || []).length})` },
             { id: "struktur", label: `Struktur Gaji (${(data.salaryStructures || []).length})` },
@@ -494,6 +504,13 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
           </button>
         ))}
       </div>
+
+      {subTab === "thr_pph21" && (
+        <PayrollThrPphPanel
+          periodeBulan={currentPeriodObj?.periodeBulan || CURRENT_PERIOD}
+          periodId={currentPeriodObj?.id}
+        />
+      )}
 
       {subTab === "periode" && (
         <PayrollPeriodsPanel
@@ -697,12 +714,15 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 <div>Kotor {fmtRp(totKotor)}</div>
                 {totTunjangan > 0 && <div className="text-emerald-300">Tunjangan +{fmtRp(totTunjangan)}</div>}
                 {totLembur > 0 && <div className="text-emerald-300">Lembur +{fmtRp(totLembur)}</div>}
+                {totThr > 0 && <div className="text-emerald-300">THR +{fmtRp(totThr)}</div>}
+                {totPph21 > 0 && <div className="text-amber-300">PPh 21 -{fmtRp(totPph21)}</div>}
                 <div>Potongan -{fmtRp(totPotNon + totKasbon)}</div>
               </div>
             </div>
             {pg.rows.map(({ emp, sum }) => {
+              const pph21Potong = sum.pph21Method === "gross" ? sum.pph21Nominal || 0 : 0;
               const potNonDanDenda =
-                sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal + (sum.potonganAlpa || 0);
+                sum.potNonKasbon + sum.dendaTelat + sum.potonganStrukturTotal + (sum.potonganAlpa || 0) + pph21Potong;
               return (
                 <div key={emp.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
@@ -843,14 +863,22 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                         {sum.upahLembur > 0 && (
                           <div className="text-[11px] text-emerald-700">+{fmtRp(sum.upahLembur)} lembur</div>
                         )}
+                        {(sum.thrNominal || 0) > 0 && (
+                          <div className="text-[11px] text-teal-700">+{fmtRp(sum.thrNominal || 0)} THR</div>
+                        )}
                       </td>
                       <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap text-slate-500">
-                        <div>- {fmtRp(potNonDanDenda)}</div>
+                        <div>- {fmtRp(potNonDanDenda + (sum.pph21Method === "gross" ? sum.pph21Nominal || 0 : 0))}</div>
                         {(sum.potonganAlpa || 0) > 0 && (
                           <div className="text-[11px] text-red-700">Alpa -{fmtRp(sum.potonganAlpa || 0)}</div>
                         )}
                         {sum.potonganStrukturTotal > 0 && (
                           <div className="text-[11px] text-slate-500">BPJS/Str -{fmtRp(sum.potonganStrukturTotal)}</div>
+                        )}
+                        {(sum.pph21Nominal || 0) > 0 && (
+                          <div className="text-[11px] text-slate-600">
+                            PPh 21 {sum.pph21Method === "company_borne" ? "(PT)" : `-${fmtRp(sum.pph21Nominal || 0)}`}
+                          </div>
                         )}
                         {sum.dendaTelat > 0 && (
                           <div className="text-[11px] text-amber-800">Telat -{fmtRp(sum.dendaTelat)}</div>
@@ -874,9 +902,11 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                     <div>{fmtRp(totKotor)}</div>
                     {totTunjangan > 0 && <div className="text-[11px] font-medium text-emerald-700">+{fmtRp(totTunjangan)} tunjangan</div>}
                     {totLembur > 0 && <div className="text-[11px] font-medium text-emerald-700">+{fmtRp(totLembur)} lembur</div>}
+                    {totThr > 0 && <div className="text-[11px] font-medium text-teal-700">+{fmtRp(totThr)} THR</div>}
                   </td>
                   <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap">
                     <div>- {fmtRp(totPotNon)}</div>
+                    {totPph21 > 0 && <div className="text-[11px] font-medium text-slate-600">PPh 21 -{fmtRp(totPph21)}</div>}
                     {totDenda > 0 && <div className="text-[11px] font-medium text-amber-800">Denda -{fmtRp(totDenda)}</div>}
                   </td>
                   <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap">- {fmtRp(totKasbon)}</td>

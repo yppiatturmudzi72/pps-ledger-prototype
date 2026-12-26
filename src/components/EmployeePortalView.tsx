@@ -20,6 +20,7 @@ import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, TODAY_DATE, addDaysIso, fmtDateId, fmtMonthId, fmtRp, fmtWeekRangeShort, getKoperasiSchedule, getPayrollSummary, getWeekMondayIso } from "@/lib/seed";
 import type { AttendanceCorrection, AttendanceRecord, LoanRequest } from "@/lib/types";
 import { resolveEmployeeShiftForDate, resolveEmployeeWorkRule } from "@/lib/workRules";
+import { buildLoanInstallmentSchedule } from "@/lib/hrPayrollExtras";
 import { readAndCompressAvatar } from "@/lib/imageUtils";
 import { AttendanceHistoryPdfModal, AttendancePhotoModal, ProofModal, SlipGajiModal, StatusBadge } from "./ui";
 import { NumericInput } from "./NumericInput";
@@ -83,8 +84,10 @@ export function EmployeePortalView({
   const [photoViewRec, setPhotoViewRec] = useState<AttendanceRecord | null>(null);
 
   // 2-step kasbon modal
+  const maxLoanTenor = Math.max(1, Math.min(6, data.settings.maxLoanTenorMonths ?? 3));
   const [loanStep, setLoanStep] = useState<0 | 1 | 2>(0);
   const [loanNominal, setLoanNominal] = useState(Math.min(200000, sum.sisaLimit || 50000));
+  const [loanTenor, setLoanTenor] = useState<number>(1);
   const [loanNote, setLoanNote] = useState("");
   const [loanErr, setLoanErr] = useState<string | null>(null);
   const [viewProof, setViewProof] = useState<LoanRequest | null>(null);
@@ -871,6 +874,7 @@ export function EmployeePortalView({
                   onClick={() => {
                     setLoanErr(null);
                     setLoanNominal(Math.min(200000, sum.sisaLimit));
+                    setLoanTenor(1);
                     setLoanNote("");
                     setLoanStep(1);
                   }}
@@ -905,6 +909,11 @@ export function EmployeePortalView({
                   </div>
                   <div className="text-xs text-slate-600 tabular">
                     Rekening: {l.bank} &bull; {l.noRek}
+                    {(l.tenorMonths || 1) > 1 && (
+                      <span className="ml-2 font-semibold text-brand">
+                        &bull; Cicilan {l.tenorMonths} bln ({fmtRp(l.installmentPerMonth || 0)}/bln)
+                      </span>
+                    )}
                   </div>
                   {l.alasanTolak && <div className="text-xs text-red-700">Alasan: {l.alasanTolak}</div>}
                   <div className="flex flex-wrap gap-2 pt-1">
@@ -1198,6 +1207,29 @@ export function EmployeePortalView({
                       ))}
                   </div>
                 </div>
+                {maxLoanTenor > 1 && (
+                  <div>
+                    <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                      Tenor Cicilan Payroll (Maks. {maxLoanTenor} Bulan)
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Array.from({ length: maxLoanTenor }, (_, idx) => idx + 1).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setLoanTenor(t)}
+                          className={`px-3 py-1.5 rounded-md border text-xs font-semibold tabular cursor-pointer transition ${
+                            loanTenor === t
+                              ? "border-brand bg-brand text-white"
+                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          {t === 1 ? "1 Bln (Lunas)" : `${t} Bulan`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div>
                   <label className="block text-[13px] font-medium text-slate-700 mb-1.5">Keperluan (Opsional)</label>
                   <input type="text" value={loanNote} onChange={(e) => setLoanNote(e.target.value)} placeholder="Kebutuhan mendesak..." className="w-full px-3 py-2 rounded-md border border-slate-300" />
@@ -1207,6 +1239,7 @@ export function EmployeePortalView({
                   const bungaNom = Math.round((loanNominal * bungaPct) / 100);
                   const totalPotong = loanNominal + bungaNom;
                   const terimaBersih = Math.max(0, loanNominal - data.settings.flatAdminFee);
+                  const schedCalc = buildLoanInstallmentSchedule(CURRENT_PERIOD, totalPotong, loanTenor);
                   return (
                     <div className="p-3 rounded-md bg-slate-50 border border-slate-200 space-y-1 text-xs">
                       <div className="flex justify-between">
@@ -1218,8 +1251,16 @@ export function EmployeePortalView({
                         <span className="tabular text-slate-700">+ {fmtRp(bungaNom)}</span>
                       </div>
                       <div className="flex justify-between pt-1 border-t border-slate-200 font-semibold text-slate-900">
-                        <span>Total Potongan Payroll Bulan Ini</span>
-                        <span className="tabular text-brand">{fmtRp(totalPotong)}</span>
+                        <span>
+                          {schedCalc.tenor > 1
+                            ? `Cicilan Payroll (${schedCalc.tenor}x)`
+                            : "Total Potongan Payroll Bulan Ini"}
+                        </span>
+                        <span className="tabular text-brand">
+                          {schedCalc.tenor > 1
+                            ? `${fmtRp(schedCalc.installmentPerMonth)}/bln (Total ${fmtRp(totalPotong)})`
+                            : fmtRp(totalPotong)}
+                        </span>
                       </div>
                     </div>
                   );
@@ -1246,7 +1287,9 @@ export function EmployeePortalView({
               const bungaNom = Math.round((loanNominal * bungaPct) / 100);
               const totalPotong = loanNominal + bungaNom;
               const terimaBersih = Math.max(0, loanNominal - data.settings.flatAdminFee);
-              const estSisaGaji = Math.max(0, sum.gajiBersih - totalPotong);
+              const schedCalc = buildLoanInstallmentSchedule(CURRENT_PERIOD, totalPotong, loanTenor);
+              const firstMonthCut = schedCalc.schedule[0]?.nominal ?? totalPotong;
+              const estSisaGaji = Math.max(0, sum.gajiBersih - firstMonthCut);
               return (
                 <div className="space-y-3.5">
                   <div className="p-3.5 rounded-md border border-slate-200 space-y-2 text-[13px]">
@@ -1254,21 +1297,43 @@ export function EmployeePortalView({
                     <div className="flex justify-between"><span className="text-slate-500">Biaya Admin (Potong di Awal)</span><span className="tabular text-slate-800">{fmtRp(data.settings.flatAdminFee)}</span></div>
                     <div className="flex justify-between font-bold text-base pt-2 border-t border-slate-100 text-slate-900"><span>Uang Ditransfer ke Rekening</span><span className="tabular text-emerald-700">{fmtRp(terimaBersih)}</span></div>
                     <div className="flex justify-between pt-2 border-t border-slate-100"><span className="text-slate-500">Bunga Koperasi ({bungaPct}% flat)</span><span className="tabular text-slate-800">{fmtRp(bungaNom)}</span></div>
-                    <div className="flex justify-between font-semibold text-slate-900"><span>Total Potong Payroll ({fmtMonthId(CURRENT_PERIOD)})</span><span className="tabular text-brand">{fmtRp(totalPotong)}</span></div>
-                    <div className="flex justify-between text-xs text-slate-500"><span>Estimasi Sisa Gaji Saat Gajian</span><span className="tabular font-medium text-slate-700">{fmtRp(estSisaGaji)}</span></div>
+                    <div className="flex justify-between font-semibold text-slate-900">
+                      <span>{schedCalc.tenor > 1 ? `Total Kewajiban (${schedCalc.tenor} Bulan)` : `Total Potong Payroll (${fmtMonthId(CURRENT_PERIOD)})`}</span>
+                      <span className="tabular text-brand">{fmtRp(totalPotong)}</span>
+                    </div>
+                    {schedCalc.tenor > 1 && (
+                      <div className="pt-1.5 border-t border-slate-100 space-y-1">
+                        <div className="text-xs font-semibold text-slate-600">Jadwal Pemotongan Cicilan:</div>
+                        {schedCalc.schedule.map((inst) => (
+                          <div key={inst.ke} className="flex justify-between text-xs text-slate-600 tabular">
+                            <span>Cicilan {inst.ke}/{schedCalc.tenor} &middot; {fmtMonthId(inst.periode)}</span>
+                            <span className="font-medium text-slate-900">{fmtRp(inst.nominal)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex justify-between text-xs text-slate-500"><span>Estimasi Sisa Gaji Bulan Ini</span><span className="tabular font-medium text-slate-700">{fmtRp(estSisaGaji)}</span></div>
                     <div className="flex justify-between pt-1"><span className="text-slate-500">Tujuan</span><span className="tabular text-slate-800">{emp.bank} &bull; {emp.noRek}</span></div>
                   </div>
                   <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-md leading-relaxed">
-                    Dengan mengirim, Anda menyetujui pemotongan lunas 1x sebesar{" "}
-                    <strong className="text-slate-900">{fmtRp(totalPotong)}</strong>{" "}
-                    {bungaNom > 0 ? `(pokok ${fmtRp(loanNominal)} + bunga ${fmtRp(bungaNom)}) ` : ""}
-                    di slip gaji {fmtMonthId(CURRENT_PERIOD)} bila dicairkan.
+                    Dengan mengirim, Anda menyetujui pemotongan{" "}
+                    {schedCalc.tenor > 1 ? (
+                      <>
+                        cicilan <strong className="text-slate-900">{schedCalc.tenor} bulan</strong> (total{" "}
+                        <strong className="text-slate-900">{fmtRp(totalPotong)}</strong>)
+                      </>
+                    ) : (
+                      <>
+                        lunas 1x sebesar <strong className="text-slate-900">{fmtRp(totalPotong)}</strong>
+                      </>
+                    )}{" "}
+                    di slip gaji mulai {fmtMonthId(CURRENT_PERIOD)} bila dicairkan.
                   </p>
                   <div className="flex justify-end gap-2 pt-1">
                     <button onClick={() => setLoanStep(1)} className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">Kembali</button>
                     <button
                       onClick={() => {
-                        const res = createLoan(emp.id, loanNominal, loanNote, false);
+                        const res = createLoan(emp.id, loanNominal, loanNote, false, schedCalc.tenor);
                         if (!res.ok) { setLoanErr(res.error || "Gagal"); setLoanStep(1); }
                         else setLoanStep(0);
                       }}

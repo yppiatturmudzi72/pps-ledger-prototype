@@ -369,6 +369,12 @@ export function SlipGajiModal({
                   <span className="tabular font-medium shrink-0">+ {fmtRp(el.nominal)}</span>
                 </div>
               ))}
+              {(sum.thrNominal || 0) > 0 && (
+                <div className="flex justify-between gap-2 text-teal-700">
+                  <span className="truncate">THR Keagamaan</span>
+                  <span className="tabular font-medium shrink-0">+ {fmtRp(sum.thrNominal || 0)}</span>
+                </div>
+              )}
               <div className="flex justify-between font-semibold pt-2 border-t border-slate-200">
                 <span>Total Gaji Kotor</span><span className="tabular">{fmtRp(sum.gajiKotor)}</span>
               </div>
@@ -376,7 +382,7 @@ export function SlipGajiModal({
 
             <div className="border border-slate-200 rounded-md p-3.5 space-y-2">
               <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 pb-1.5 border-b border-slate-200">Potongan</div>
-              {sum.dendaTelat === 0 && (sum.potonganAlpa || 0) === 0 && sum.pots.length === 0 && (!sum.deductionLines || sum.deductionLines.length === 0) ? (
+              {sum.dendaTelat === 0 && (sum.potonganAlpa || 0) === 0 && (sum.pph21Nominal || 0) === 0 && sum.pots.length === 0 && (!sum.deductionLines || sum.deductionLines.length === 0) ? (
                 <div className="text-slate-500">Tidak ada potongan bulan ini.</div>
               ) : (
                 <>
@@ -398,6 +404,18 @@ export function SlipGajiModal({
                       <span className="tabular shrink-0">- {fmtRp(dl.nominal)}</span>
                     </div>
                   ))}
+                  {(sum.pph21Nominal || 0) > 0 && (
+                    <div className="flex justify-between gap-2">
+                      <span className="truncate">
+                        PPh 21 TER ({sum.ptkpStatus} &middot; Kat. {sum.pph21Kategori} &middot; {sum.pph21RatePercent}%)
+                      </span>
+                      <span className="tabular shrink-0">
+                        {sum.pph21Method === "company_borne"
+                          ? `${fmtRp(sum.pph21Nominal || 0)} (Ditanggung PT)`
+                          : `- ${fmtRp(sum.pph21Nominal || 0)}`}
+                      </span>
+                    </div>
+                  )}
                   {sum.pots.map((p) => (
                     <div key={p.id} className="flex justify-between gap-2">
                       <span className="truncate">{p.jenis}{p.isSystemKasbon ? " (Auto)" : ""}</span>

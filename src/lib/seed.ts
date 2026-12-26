@@ -42,6 +42,7 @@ import {
   resolveStaffDeductionPolicy,
 } from "./payrollConfig";
 import { createDefaultStaffAccounts } from "./staffConfig";
+import { calcPph21Ter } from "./hrPayrollExtras";
 import {
   DEFAULT_FINANCE_CATEGORIES,
   DEFAULT_FINANCE_SETTINGS,
@@ -747,6 +748,10 @@ export function createSeedData(): AppDataState {
     limitBasis: "gross",
     maxLoanNominal: 0,
     loanInterestPercent: 0,
+    maxLoanTenorMonths: 3,
+    defaultAnnualLeaveQuota: 12,
+    pph21Enabled: false,
+    pph21Method: "gross",
     minLoan: 50000,
     loanStep: 50000,
     flatAdminFee: 0,
@@ -867,6 +872,36 @@ export function createSeedData(): AppDataState {
 
   const staffAccounts = createDefaultStaffAccounts();
 
+  // Lengkapi metadata default Kontrak (PKWT/PKWTT), PTKP & Kuota Cuti pada data awal
+  const enrichedEmployees: Employee[] = employees.map((e, idx) => {
+    if (e.isInternalStaff) {
+      return {
+        ...e,
+        contractType: e.contractType || "PKWTT",
+        contractStartDate: e.contractStartDate || e.tglJoin,
+        ptkpStatus: e.ptkpStatus || (idx % 2 === 0 ? "K/1" : "TK/0"),
+        annualLeaveQuota: e.annualLeaveQuota ?? 12,
+      };
+    }
+    const endOffset =
+      e.id === "emp-1"
+        ? 5
+        : e.id === "emp-2"
+          ? 18
+          : e.id === "emp-3"
+            ? -2
+            : 95 + (idx % 5) * 30;
+    return {
+      ...e,
+      contractType: e.contractType || "PKWT",
+      contractNumber: e.contractNumber || `PKWT/${TODAY_DATE.slice(0, 4)}/${String(idx + 1).padStart(3, "0")}`,
+      contractStartDate: e.contractStartDate || e.tglJoin,
+      contractEndDate: e.contractEndDate || addDaysIso(TODAY_DATE, endOffset),
+      ptkpStatus: e.ptkpStatus || (idx % 3 === 0 ? "K/1" : "TK/0"),
+      annualLeaveQuota: e.annualLeaveQuota ?? 12,
+    };
+  });
+
   const draftState: AppDataState = {
     session: null,
     locations,
@@ -878,12 +913,13 @@ export function createSeedData(): AppDataState {
     payrollPeriods,
     activePayrollPeriodId: payrollPeriods[0]?.id || `per-${CURRENT_PERIOD}-all`,
     banks,
-    employees,
+    employees: enrichedEmployees,
     attendance,
     corrections,
     leaveRequests,
     loans,
     deductions,
+    thrRecords: [],
     staffAccounts,
     mitraAccounts,
     uccRecords: [],
@@ -1118,18 +1154,45 @@ export function getPayrollSummary(
     potonganStrukturTotal = compResult.potonganStrukturTotal;
   }
 
-  const gajiKotor = upahPokok + upahLembur + tunjanganTotal;
+  // THR yang digabung ke slip periode berjalan (bila ada)
+  const thrNominal = (data.thrRecords || [])
+    .filter((t) => t.karyawanId === empId && t.periodeBulan === effectiveMonth && t.includeInPayroll)
+    .reduce((s, t) => s + Math.max(0, Math.round(t.nominalThr || 0)), 0);
+
+  const gajiKotor = upahPokok + upahLembur + tunjanganTotal + thrNominal;
+
+  // PPh 21 Skema TER (PMK 168/2023)
+  const ptkpStatus = emp?.ptkpStatus || "TK/0";
+  const pph21Method = data.settings.pph21Method || "gross";
+  const pph21Calc = data.settings.pph21Enabled
+    ? calcPph21Ter(gajiKotor, ptkpStatus)
+    : { kategori: calcPph21Ter(0, ptkpStatus).kategori, ratePercent: 0, taxNominal: 0 };
+  const pph21Nominal = pph21Calc.taxNominal;
+  const pph21Deduction = data.settings.pph21Enabled && pph21Method === "gross" ? pph21Nominal : 0;
+
   const pots = data.deductions.filter((d) => d.karyawanId === empId && d.periode === effectiveMonth);
   const potNonKasbon = pots.filter((p) => !p.isSystemKasbon).reduce((s, p) => s + p.nominal, 0);
   const potKasbon = pots.filter((p) => p.isSystemKasbon).reduce((s, p) => s + p.nominal, 0);
-  const totalPotongan = dendaTelat + potonganStrukturTotal + potNonKasbon + potKasbon;
+  const totalPotongan = dendaTelat + potonganStrukturTotal + potNonKasbon + potKasbon + pph21Deduction;
   const gajiBersih = Math.max(0, gajiKotor - totalPotongan);
 
-  const gajiBersihSebelumKasbon = Math.max(0, gajiKotor - dendaTelat - potonganStrukturTotal - potNonKasbon);
-  const activeLoans = data.loans.filter(
-    (l) => l.karyawanId === empId && l.periode === effectiveMonth && ["Menunggu", "Diproses", "Dicairkan"].includes(l.status)
+  const gajiBersihSebelumKasbon = Math.max(
+    0,
+    gajiKotor - dendaTelat - potonganStrukturTotal - potNonKasbon - pph21Deduction
   );
-  const totalKasbonAktif = activeLoans.reduce((s, l) => s + l.nominal, 0);
+  const activeLoans = data.loans.filter(
+    (l) => l.karyawanId === empId && ["Menunggu", "Diproses", "Dicairkan"].includes(l.status)
+  );
+  const totalKasbonAktif = activeLoans.reduce((s, l) => {
+    if (l.periode === effectiveMonth) {
+      // Untuk pinjaman baru bulan ini: jika multi-tenor, beban aktif bulan ini adalah cicilan bulan ini atau pokok
+      const instThisMonth = l.installmentSchedule?.find((inst) => inst.periode === effectiveMonth);
+      return s + (instThisMonth ? instThisMonth.nominal : l.nominal);
+    }
+    // Pinjaman bulan sebelumnya dengan cicilan jatuh tempo di bulan ini
+    const instDue = l.installmentSchedule?.find((inst) => inst.periode === effectiveMonth);
+    return s + (instDue ? instDue.nominal : 0);
+  }, 0);
   const step = data.settings.loanStep || 50000;
   const limitBasis = data.settings.limitBasis || "gross";
   const basisGajiLimit = limitBasis === "net_before_kasbon" ? gajiBersihSebelumKasbon : gajiKotor;
@@ -1183,6 +1246,12 @@ export function getPayrollSummary(
     totalKasbonAktif,
     maxCap,
     sisaLimit,
+    thrNominal,
+    ptkpStatus,
+    pph21Kategori: pph21Calc.kategori,
+    pph21RatePercent: pph21Calc.ratePercent,
+    pph21Nominal,
+    pph21Method,
   };
 }
 

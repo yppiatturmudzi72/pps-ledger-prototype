@@ -6,6 +6,7 @@ import type {
   AppModulePermission,
   AppSettings,
   AttendanceGpsMode,
+  ContractType,
   Employee,
   EmployeeStatus,
   FinanceAccount,
@@ -21,6 +22,7 @@ import type {
   MitraAccount,
   PayrollPeriod,
   PayrollPeriodStatus,
+  PtkpStatus,
   RecurringExpense,
   SalaryComponent,
   SalaryStructure,
@@ -31,6 +33,7 @@ import type {
   StaffDeductionPolicy,
   StaffRoleTemplate,
   StaffSalaryPackage,
+  ThrRecord,
   UccConfig,
   UccDocumentRecord,
   WorkRule,
@@ -100,6 +103,11 @@ import {
   resolveFinanceCategories,
   resolveFinanceSettings,
 } from "./finance";
+import {
+  buildLoanInstallmentSchedule,
+  calcEmployeeThrPreview,
+  getAnnualLeaveBalance,
+} from "./hrPayrollExtras";
 
 const STORAGE_KEY = "pps_ledger_app_v2";
 
@@ -192,6 +200,17 @@ interface AppContextValue {
       allowedAttendanceLokasiIds?: string[];
     }
   ) => void;
+  updateEmployeeHrProfile: (
+    empId: string,
+    patch: {
+      contractType?: ContractType;
+      contractNumber?: string;
+      contractStartDate?: string;
+      contractEndDate?: string;
+      ptkpStatus?: PtkpStatus;
+      annualLeaveQuota?: number;
+    }
+  ) => void;
   updateEmployeePhoto: (empId: string, photoDataUrl?: string) => void;
   updateAccountPhoto: (photoDataUrl?: string) => void;
   bulkUpdateEmployeeWorkRule: (empIds: string[], workRuleId: string) => { ok: boolean; error?: string; count?: number };
@@ -211,11 +230,28 @@ interface AppContextValue {
   submitCorrection: (karyawanId: string, lokasiId: string, tanggal: string, statusLama: string, statusDiajukan: string, alasan: string) => void;
   approveCorrection: (corId: string) => void;
   rejectCorrection: (corId: string, alasanTolak: string) => void;
-  createLoan: (karyawanId: string, nominal: number, catatan: string, isManualAdmin?: boolean) => { ok: boolean; error?: string; kode?: string };
+  createLoan: (
+    karyawanId: string,
+    nominal: number,
+    catatan: string,
+    isManualAdmin?: boolean,
+    tenorMonths?: number
+  ) => { ok: boolean; error?: string; kode?: string };
   processLoan: (loanId: string) => void;
   disburseLoan: (loanId: string, proofName: string) => void;
   rejectLoan: (loanId: string, alasan: string) => void;
   cancelLoan: (loanId: string) => void;
+  generateThrBatch: (payload: {
+    tahun: number;
+    periodeBulan: string;
+    refDate: string;
+    employeeIds: string[];
+    includeInPayroll: boolean;
+    catatan?: string;
+  }) => { ok: boolean; count: number; error?: string };
+  disburseThrRecord: (id: string) => void;
+  disburseAllThrForPeriod: (periodeBulan: string) => number;
+  deleteThrRecord: (id: string) => void;
   applyBulkDeduction: (lokasiId: string, jenis: string, nominal: number, keterangan: string) => { ok: boolean; error?: string; count?: number };
   saveSingleDeduction: (karyawanId: string, jenis: string, nominal: number, keterangan: string) => void;
   applySelectedDeductions: (
@@ -1160,6 +1196,70 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [persist, showToast]
   );
 
+  const updateEmployeeHrProfile = useCallback(
+    (
+      empId: string,
+      patch: {
+        contractType?: ContractType;
+        contractNumber?: string;
+        contractStartDate?: string;
+        contractEndDate?: string;
+        ptkpStatus?: PtkpStatus;
+        annualLeaveQuota?: number;
+      }
+    ) => {
+      persist((prev) => {
+        const emp = prev.employees.find((e) => e.id === empId);
+        if (!emp) return prev;
+        const nextType = patch.contractType ?? emp.contractType ?? (emp.isInternalStaff ? "PKWTT" : "PKWT");
+        const nextEndDate =
+          nextType === "PKWTT"
+            ? undefined
+            : "contractEndDate" in patch
+              ? patch.contractEndDate || undefined
+              : emp.contractEndDate;
+        const nextStartDate =
+          "contractStartDate" in patch
+            ? patch.contractStartDate || emp.tglJoin
+            : emp.contractStartDate || emp.tglJoin;
+        const nextNumber =
+          "contractNumber" in patch
+            ? patch.contractNumber?.trim() || undefined
+            : emp.contractNumber;
+        const nextPtkp = patch.ptkpStatus ?? emp.ptkpStatus ?? "TK/0";
+        const nextQuota =
+          "annualLeaveQuota" in patch && typeof patch.annualLeaveQuota === "number" && Number.isFinite(patch.annualLeaveQuota)
+            ? Math.max(0, Math.min(60, Math.round(patch.annualLeaveQuota)))
+            : emp.annualLeaveQuota;
+        return {
+          ...prev,
+          employees: prev.employees.map((e) =>
+            e.id === empId
+              ? {
+                  ...e,
+                  contractType: nextType,
+                  contractNumber: nextNumber,
+                  contractStartDate: nextStartDate,
+                  contractEndDate: nextEndDate,
+                  ptkpStatus: nextPtkp,
+                  annualLeaveQuota: nextQuota,
+                }
+              : e
+          ),
+          auditLogs: withAudit(
+            prev,
+            "Karyawan",
+            "Perbarui Kontrak, PTKP & Cuti",
+            emp.nama,
+            `Kontrak: ${nextType}${nextEndDate ? ` s/d ${nextEndDate}` : ""} • PTKP: ${nextPtkp}${nextQuota !== undefined ? ` • Cuti: ${nextQuota} hr/thn` : ""}`
+          ),
+        };
+      });
+      showToast("Data kontrak kerja, PTKP & kuota cuti diperbarui.");
+    },
+    [persist, showToast]
+  );
+
   const updateEmployeePhoto = useCallback(
     (empId: string, photoDataUrl?: string) => {
       persist((prev) => {
@@ -1839,18 +1939,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const createLoan = useCallback(
-    (karyawanId: string, nominal: number, catatan: string, isManualAdmin = false): { ok: boolean; error?: string; kode?: string } => {
+    (
+      karyawanId: string,
+      nominal: number,
+      catatan: string,
+      isManualAdmin = false,
+      tenorMonths = 1
+    ): { ok: boolean; error?: string; kode?: string } => {
       const emp = data.employees.find((e) => e.id === karyawanId);
       if (!emp) return { ok: false, error: "Karyawan tidak ditemukan." };
       const sum = getPayrollSummary(data, karyawanId);
       if (nominal < data.settings.minLoan || nominal > sum.sisaLimit) {
         return { ok: false, error: `Nominal harus antara ${fmtRp(data.settings.minLoan)} dan sisa limit ${fmtRp(sum.sisaLimit)}.` };
       }
+      const maxTenor = Math.max(1, Math.min(6, Math.round(data.settings.maxLoanTenorMonths ?? 3)));
+      const safeTenor = Math.max(1, Math.min(maxTenor, Math.round(tenorMonths || 1)));
       const kode = `KSB-2612-${String(data.loans.length + 1).padStart(3, "0")}`;
       const fee = Math.max(0, Math.round(Number(data.settings.flatAdminFee) || 0));
       const bungaPercent = Math.max(0, Number(data.settings.loanInterestPercent) || 0);
       const bungaNominal = Math.round((nominal * bungaPercent) / 100);
       const totalPotong = nominal + bungaNominal;
+      const { tenor, installmentPerMonth, schedule } = buildLoanInstallmentSchedule(
+        CURRENT_PERIOD,
+        totalPotong,
+        safeTenor
+      );
       persist((prev) => ({
         ...prev,
         loans: [
@@ -1864,6 +1977,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             bungaPercent,
             bungaNominal,
             totalPotong,
+            tenorMonths: tenor,
+            installmentPerMonth,
+            installmentSchedule: schedule,
             diterima: Math.max(0, nominal - fee),
             limitSaatAjuan: sum.sisaLimit,
             bank: emp.bank,
@@ -1882,10 +1998,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           "Koperasi",
           isManualAdmin ? "Input Kasbon Manual" : "Pengajuan Mandiri Karyawan",
           `${kode} (${emp.nama})`,
-          `Pokok ${fmtRp(nominal)}${bungaNominal > 0 ? ` + Bunga ${bungaPercent}% (${fmtRp(bungaNominal)})` : ""}${catatan ? " — " + catatan : ""}`
+          `Pokok ${fmtRp(nominal)}${bungaNominal > 0 ? ` + Bunga ${bungaPercent}% (${fmtRp(bungaNominal)})` : ""}${tenor > 1 ? ` • Tenor ${tenor} bln (${fmtRp(installmentPerMonth)}/bln)` : ""}${catatan ? " — " + catatan : ""}`
         ),
       }));
-      showToast(`Pengajuan ${kode} berhasil dikirim.`);
+      showToast(`Pengajuan ${kode} berhasil dikirim${tenor > 1 ? ` (cicilan ${tenor} bulan)` : ""}.`);
       return { ok: true, kode };
     },
     [data, persist, showToast]
@@ -1918,31 +2034,56 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const hasPot = prev.deductions.some((d) => d.pinjamanId === l.id);
         const bunga = l.bungaNominal || 0;
         const totalPotongPayroll = l.totalPotong ?? (l.nominal + bunga);
-        const nextDeductions = hasPot
-          ? prev.deductions
-          : [
-              ...prev.deductions,
-              {
-                id: `pot-ksb-${l.id}`,
-                karyawanId: l.karyawanId,
-                periode: l.periode,
-                jenis: "Kasbon Koperasi",
-                nominal: totalPotongPayroll,
-                isSystemKasbon: true,
-                pinjamanId: l.id,
-                keterangan: `Auto-sync pencairan ${l.kode} (${l.tanggal})${bunga > 0 ? ` — pokok ${fmtRp(l.nominal)} + bunga ${fmtRp(bunga)}` : ""}`,
-              },
-            ];
+        const tenor = Math.max(1, l.tenorMonths || 1);
+        const schedule =
+          l.installmentSchedule && l.installmentSchedule.length > 0
+            ? l.installmentSchedule
+            : buildLoanInstallmentSchedule(l.periode, totalPotongPayroll, tenor).schedule;
+
+        const generatedDeds = schedule.map((inst) => ({
+          id: tenor > 1 ? `pot-ksb-${l.id}-c${inst.ke}` : `pot-ksb-${l.id}`,
+          karyawanId: l.karyawanId,
+          periode: inst.periode,
+          jenis: "Kasbon Koperasi",
+          nominal: inst.nominal,
+          isSystemKasbon: true,
+          pinjamanId: l.id,
+          keterangan:
+            tenor > 1
+              ? `Cicilan ${inst.ke}/${tenor} Kasbon ${l.kode} (${l.tanggal})${bunga > 0 ? ` • total potong ${fmtRp(totalPotongPayroll)}` : ""}`
+              : `Auto-sync pencairan ${l.kode} (${l.tanggal})${bunga > 0 ? ` — pokok ${fmtRp(l.nominal)} + bunga ${fmtRp(bunga)}` : ""}`,
+        }));
+
+        const nextDeductions = hasPot ? prev.deductions : [...prev.deductions, ...generatedDeds];
+        const nextSchedule = schedule.map((inst, idx) => ({
+          ...inst,
+          status: idx === 0 ? ("Dipotong" as const) : ("Terjadwal" as const),
+        }));
+
         return {
           ...prev,
           loans: prev.loans.map((x) =>
-            x.id === loanId ? { ...x, status: "Dicairkan", buktiTransfer: fname, dicairkanAt: makeTimestamp() } : x
+            x.id === loanId
+              ? {
+                  ...x,
+                  status: "Dicairkan",
+                  buktiTransfer: fname,
+                  dicairkanAt: makeTimestamp(),
+                  installmentSchedule: nextSchedule,
+                }
+              : x
           ),
           deductions: nextDeductions,
-          auditLogs: withAudit(prev, "Koperasi", "Cairkan Kasbon", `${l.kode} (${emp ? emp.nama : ""})`, `Transfer ${fmtRp(l.diterima)} • Potong payroll ${fmtRp(totalPotongPayroll)} + bukti ${fname}`),
+          auditLogs: withAudit(
+            prev,
+            "Koperasi",
+            "Cairkan Kasbon",
+            `${l.kode} (${emp ? emp.nama : ""})`,
+            `Transfer ${fmtRp(l.diterima)} • Total potong ${fmtRp(totalPotongPayroll)}${tenor > 1 ? ` (${tenor}x cicilan)` : ""} + bukti ${fname}`
+          ),
         };
       });
-      showToast("Kasbon dicairkan & otomatis tercatat di Potongan Gaji.");
+      showToast("Kasbon dicairkan & jadwal potongan payroll otomatis tercatat.");
     },
     [persist, showToast]
   );
@@ -1971,6 +2112,150 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loans: prev.loans.map((x) => (x.id === loanId && x.status === "Menunggu" ? { ...x, status: "Dibatalkan" } : x)),
       }));
       showToast("Pengajuan kasbon dibatalkan.");
+    },
+    [persist, showToast]
+  );
+
+  // --- THR KEAGAMAAN (PRORATA MASA KERJA) ---
+  const generateThrBatch = useCallback(
+    (payload: {
+      tahun: number;
+      periodeBulan: string;
+      refDate: string;
+      employeeIds: string[];
+      includeInPayroll: boolean;
+      catatan?: string;
+    }): { ok: boolean; count: number; error?: string } => {
+      if (payload.employeeIds.length === 0) {
+        return { ok: false, count: 0, error: "Pilih minimal 1 karyawan untuk generate THR." };
+      }
+      const existing = data.thrRecords || [];
+      const newItems: ThrRecord[] = [];
+      const targetSet = new Set(payload.employeeIds);
+
+      payload.employeeIds.forEach((empId, idx) => {
+        const emp = data.employees.find((e) => e.id === empId);
+        if (!emp || emp.status === "Resign" || emp.status === "Nonaktif") return;
+        const calc = calcEmployeeThrPreview(data, emp, payload.refDate);
+        if (!calc.eligible || calc.nominalThr <= 0) return;
+        const prevRec = existing.find(
+          (t) => t.karyawanId === empId && t.tahun === payload.tahun && t.periodeBulan === payload.periodeBulan
+        );
+        if (prevRec && prevRec.status === "Dicairkan") {
+          return;
+        }
+        newItems.push({
+          id: prevRec?.id || `thr-${payload.tahun}-${Date.now()}-${idx}`,
+          karyawanId: empId,
+          tahun: payload.tahun,
+          periodeBulan: payload.periodeBulan,
+          basisUpah: calc.basisUpah,
+          masaKerjaBulan: calc.masaKerjaBulan,
+          nominalThr: calc.nominalThr,
+          includeInPayroll: payload.includeInPayroll,
+          status: "Draft",
+          catatan: payload.catatan?.trim() || calc.formulaNote,
+          createdAt: makeTimestamp(),
+        });
+      });
+
+      if (newItems.length === 0) {
+        return {
+          ok: false,
+          count: 0,
+          error: "Tidak ada karyawan terpilih yang memenuhi syarat THR (masa kerja ≥ 1 bulan atau sudah dicairkan).",
+        };
+      }
+
+      persist((prev) => {
+        const kept = (prev.thrRecords || []).filter(
+          (t) =>
+            !(
+              targetSet.has(t.karyawanId) &&
+              t.tahun === payload.tahun &&
+              t.periodeBulan === payload.periodeBulan &&
+              t.status !== "Dicairkan"
+            )
+        );
+        return {
+          ...prev,
+          thrRecords: [...newItems, ...kept],
+          auditLogs: withAudit(
+            prev,
+            "Payroll",
+            "Generate THR Massal",
+            `THR ${payload.tahun} (${payload.periodeBulan})`,
+            `${newItems.length} karyawan • ${payload.includeInPayroll ? "Digabung di Slip Payroll" : "Pencairan Terpisah"}`
+          ),
+        };
+      });
+
+      showToast(`THR berhasil dihitung untuk ${newItems.length} karyawan.`);
+      return { ok: true, count: newItems.length };
+    },
+    [data, persist, showToast]
+  );
+
+  const disburseThrRecord = useCallback(
+    (id: string) => {
+      persist((prev) => {
+        const target = (prev.thrRecords || []).find((t) => t.id === id);
+        if (!target || target.status === "Dicairkan") return prev;
+        const emp = prev.employees.find((e) => e.id === target.karyawanId);
+        return {
+          ...prev,
+          thrRecords: (prev.thrRecords || []).map((t) =>
+            t.id === id ? { ...t, status: "Dicairkan", paidAt: makeTimestamp() } : t
+          ),
+          auditLogs: withAudit(
+            prev,
+            "Payroll",
+            "Cairkan THR",
+            `${emp?.nama || target.karyawanId} (${target.tahun})`,
+            `Nominal THR ${fmtRp(target.nominalThr)} ditandai cair.`
+          ),
+        };
+      });
+      showToast("THR ditandai sudah dicairkan.");
+    },
+    [persist, showToast]
+  );
+
+  const disburseAllThrForPeriod = useCallback(
+    (periodeBulan: string): number => {
+      const drafts = (data.thrRecords || []).filter(
+        (t) => t.periodeBulan === periodeBulan && t.status === "Draft"
+      );
+      if (drafts.length === 0) return 0;
+      const total = drafts.reduce((s, t) => s + t.nominalThr, 0);
+      persist((prev) => ({
+        ...prev,
+        thrRecords: (prev.thrRecords || []).map((t) =>
+          t.periodeBulan === periodeBulan && t.status === "Draft"
+            ? { ...t, status: "Dicairkan", paidAt: makeTimestamp() }
+            : t
+        ),
+        auditLogs: withAudit(
+          prev,
+          "Payroll",
+          "Cairkan THR Massal",
+          `Periode ${periodeBulan}`,
+          `${drafts.length} karyawan • Total ${fmtRp(total)}`
+        ),
+      }));
+      showToast(`${drafts.length} data THR periode ${periodeBulan} ditandai dicairkan.`);
+      return drafts.length;
+    },
+    [data.thrRecords, persist, showToast]
+  );
+
+  const deleteThrRecord = useCallback(
+    (id: string) => {
+      persist((prev) => ({
+        ...prev,
+        thrRecords: (prev.thrRecords || []).filter((t) => t.id !== id),
+      }));
+      showToast("Data THR dihapus.");
     },
     [persist, showToast]
   );
@@ -3157,6 +3442,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const rule = resolveEmployeeWorkRule(data.workRules, data.locations, emp);
       const currentShift = resolveEmployeeShiftForDate(data, emp, payload.tanggalMulai);
       const jumlahHari = payload.jenis === "Lembur" ? 1 : countDaysInclusive(payload.tanggalMulai, payload.tanggalSelesai);
+
+      // Validasi saldo kuota cuti tahunan
+      if (payload.jenis === "Cuti") {
+        const reqYear = Number(payload.tanggalMulai.slice(0, 4)) || Number(TODAY_DATE.slice(0, 4));
+        const bal = getAnnualLeaveBalance(data, emp.id, reqYear);
+        if (jumlahHari > bal.availableForNewRequest) {
+          return {
+            ok: false,
+            error: `Saldo cuti tahun ${reqYear} tidak mencukupi. Tersedia ${bal.availableForNewRequest} hari (kuota ${bal.quota}, terpakai ${bal.usedApproved}${bal.pendingDays > 0 ? `, menunggu ${bal.pendingDays}` : ""}), sedangkan diajukan ${jumlahHari} hari.`,
+          };
+        }
+      }
       const seq = String((data.leaveRequests?.length || 0) + 1).padStart(3, "0");
       const prefix = payload.jenis === "Lembur" ? "LMB" : payload.jenis === "Tukar Shift" ? "SHF" : "IZN";
       const kode = `${prefix}-2612-${seq}`;
@@ -6015,6 +6312,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateEmployeeCv,
         updateEmployeeKtp,
         updateEmployeeWorkConfig,
+        updateEmployeeHrProfile,
         updateEmployeePhoto,
         updateAccountPhoto,
         bulkUpdateEmployeeWorkRule,
@@ -6032,6 +6330,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         disburseLoan,
         rejectLoan,
         cancelLoan,
+        generateThrBatch,
+        disburseThrRecord,
+        disburseAllThrForPeriod,
+        deleteThrRecord,
         applyBulkDeduction,
         saveSingleDeduction,
         applySelectedDeductions,

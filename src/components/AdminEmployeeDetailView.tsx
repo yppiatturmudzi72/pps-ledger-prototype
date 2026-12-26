@@ -27,7 +27,14 @@ import {
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
-import type { AttendanceRecord, Employee, EmployeeStatus } from "@/lib/types";
+import type { AttendanceRecord, ContractType, Employee, EmployeeStatus, PtkpStatus } from "@/lib/types";
+import {
+  CONTRACT_TYPE_LABELS,
+  PTKP_OPTIONS,
+  addMonthsToIsoDate,
+  getAnnualLeaveBalance,
+  getEmployeeContractStatus,
+} from "@/lib/hrPayrollExtras";
 import {
   formatLatePenaltySummary,
   getShiftsForLocation,
@@ -74,6 +81,7 @@ export function AdminEmployeeDetailView({
     resetEmployeePassword,
     setSlipEmpId,
     updateEmployeeWorkConfig,
+    updateEmployeeHrProfile,
     updateEmployeePhoto,
     updateEmployeeStatus,
     updateEmployeeCv,
@@ -113,18 +121,73 @@ export function AdminEmployeeDetailView({
   const [editStructId, setEditStructId] = useState<string>(emp.salaryStructureId || "");
   const [editRuleId, setEditRuleId] = useState<string>(emp.workRuleId || "");
   const [editShiftId, setEditShiftId] = useState<string>(emp.defaultShiftId || defaultShift?.id || "");
+
+  // Editable HR Profile: Kontrak, PTKP, Kuota Cuti Tahunan
+  const defaultContractType: ContractType = emp.contractType || (emp.isInternalStaff ? "PKWTT" : "PKWT");
+  const defaultPtkp: PtkpStatus = emp.ptkpStatus || "TK/0";
+  const defaultQuota = emp.annualLeaveQuota ?? (data.settings.defaultAnnualLeaveQuota ?? 12);
+  const [editContractType, setEditContractType] = useState<ContractType>(defaultContractType);
+  const [editContractNo, setEditContractNo] = useState<string>(emp.contractNumber || "");
+  const [editContractStart, setEditContractStart] = useState<string>(emp.contractStartDate || emp.tglJoin);
+  const [editContractEnd, setEditContractEnd] = useState<string>(emp.contractEndDate || "");
+  const [editPtkp, setEditPtkp] = useState<PtkpStatus>(defaultPtkp);
+  const [editLeaveQuota, setEditLeaveQuota] = useState<number>(defaultQuota);
+
   useEffect(() => {
     setEditStructId(emp.salaryStructureId || "");
     setEditRuleId(emp.workRuleId || "");
     setEditShiftId(emp.defaultShiftId || defaultShift?.id || "");
+    setEditContractType(emp.contractType || (emp.isInternalStaff ? "PKWTT" : "PKWT"));
+    setEditContractNo(emp.contractNumber || "");
+    setEditContractStart(emp.contractStartDate || emp.tglJoin);
+    setEditContractEnd(emp.contractEndDate || "");
+    setEditPtkp(emp.ptkpStatus || "TK/0");
+    setEditLeaveQuota(emp.annualLeaveQuota ?? (data.settings.defaultAnnualLeaveQuota ?? 12));
     setCvError(null);
     setKtpError(null);
-  }, [emp.id, emp.salaryStructureId, emp.workRuleId, emp.defaultShiftId, defaultShift?.id]);
+  }, [
+    emp.id,
+    emp.salaryStructureId,
+    emp.workRuleId,
+    emp.defaultShiftId,
+    defaultShift?.id,
+    emp.contractType,
+    emp.contractNumber,
+    emp.contractStartDate,
+    emp.contractEndDate,
+    emp.ptkpStatus,
+    emp.annualLeaveQuota,
+    emp.isInternalStaff,
+    emp.tglJoin,
+    data.settings.defaultAnnualLeaveQuota,
+  ]);
 
   const workConfigDirty =
     editStructId !== (emp.salaryStructureId || "") ||
     editRuleId !== (emp.workRuleId || "") ||
     editShiftId !== (emp.defaultShiftId || defaultShift?.id || "");
+
+  const hrProfileDirty =
+    editContractType !== defaultContractType ||
+    editContractNo.trim() !== (emp.contractNumber || "") ||
+    editContractStart !== (emp.contractStartDate || emp.tglJoin) ||
+    (editContractType !== "PKWTT" && editContractEnd !== (emp.contractEndDate || "")) ||
+    editPtkp !== defaultPtkp ||
+    editLeaveQuota !== defaultQuota;
+
+  const contractStatus = useMemo(() => getEmployeeContractStatus(emp, TODAY_DATE), [emp]);
+  const leaveBalance = useMemo(
+    () => getAnnualLeaveBalance(data, emp.id, Number(TODAY_DATE.slice(0, 4))),
+    [data, emp.id]
+  );
+
+  const handleQuickExtendContract = (months: number) => {
+    const baseDate =
+      editContractEnd && editContractEnd > TODAY_DATE ? editContractEnd : TODAY_DATE;
+    const nextEnd = addMonthsToIsoDate(baseDate, months);
+    setEditContractEnd(nextEnd);
+    if (editContractType === "PKWTT") setEditContractType("PKWT");
+  };
 
   const activeStructures = (data.salaryStructures || []).filter(
     (s) => s.active && (!s.lokasiId || s.lokasiId === emp.lokasiId)
@@ -717,6 +780,203 @@ export function AdminEmployeeDetailView({
             </section>
           </div>
 
+          {/* Kontrak Kerja, Pajak PTKP & Saldo Cuti Tahunan */}
+          <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+              <div>
+                <h3 className="font-semibold text-[15px] text-slate-900">
+                  Kontrak Kerja, Pajak PTKP &amp; Saldo Cuti Tahunan
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Kelola masa berlaku PKWT/PKWTT, status PTKP untuk PPh 21 TER, dan kuota cuti tahun {leaveBalance.year}.
+                </p>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-md text-xs font-semibold tabular border ${
+                  contractStatus.level === "expired" || contractStatus.level === "critical"
+                    ? "bg-red-50 text-red-700 border-red-200"
+                    : contractStatus.level === "warning"
+                      ? "bg-amber-50 text-amber-800 border-amber-200"
+                      : contractStatus.level === "permanent"
+                        ? "bg-teal-50 text-teal-800 border-teal-200"
+                        : "bg-slate-50 text-slate-700 border-slate-200"
+                }`}
+              >
+                {contractStatus.contractType} &middot; {contractStatus.label}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* Form Kontrak & PTKP */}
+              <div className="lg:col-span-8 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Jenis Kontrak</label>
+                    <Select
+                      disabled={!canEdit}
+                      value={editContractType}
+                      onChange={(e) => setEditContractType(e.target.value as ContractType)}
+                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs disabled:bg-slate-50"
+                    >
+                      {(["PKWT", "PKWTT", "Harian"] as ContractType[]).map((ct) => (
+                        <option key={ct} value={ct}>
+                          {CONTRACT_TYPE_LABELS[ct]}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Nomor Kontrak</label>
+                    <input
+                      type="text"
+                      disabled={!canEdit}
+                      value={editContractNo}
+                      onChange={(e) => setEditContractNo(e.target.value)}
+                      placeholder="Contoh: PKWT/2026/001"
+                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular disabled:bg-slate-50"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Status PTKP (PPh 21)</label>
+                    <Select
+                      disabled={!canEdit}
+                      value={editPtkp}
+                      onChange={(e) => setEditPtkp(e.target.value as PtkpStatus)}
+                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs disabled:bg-slate-50"
+                    >
+                      {PTKP_OPTIONS.map((p) => (
+                        <option key={p.value} value={p.value}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Tanggal Mulai Kontrak</label>
+                    <input
+                      type="date"
+                      disabled={!canEdit}
+                      value={editContractStart}
+                      onChange={(e) => setEditContractStart(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular disabled:bg-slate-50"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Tanggal Berakhir {editContractType === "PKWTT" ? "(Tetap)" : ""}
+                    </label>
+                    <input
+                      type="date"
+                      disabled={!canEdit || editContractType === "PKWTT"}
+                      value={editContractType === "PKWTT" ? "" : editContractEnd}
+                      onChange={(e) => setEditContractEnd(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular disabled:bg-slate-50"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Kuota Cuti / Tahun (Hari)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={60}
+                      disabled={!canEdit}
+                      value={editLeaveQuota}
+                      onChange={(e) => setEditLeaveQuota(Math.max(0, Math.min(60, Number(e.target.value) || 0)))}
+                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular disabled:bg-slate-50"
+                    />
+                  </div>
+                </div>
+
+                {canEdit && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {editContractType !== "PKWTT" ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs text-slate-500">Perpanjang cepat:</span>
+                        {[3, 6, 12].map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => handleQuickExtendContract(m)}
+                            className="px-2.5 py-1 rounded border border-slate-200 bg-slate-50 hover:border-brand hover:text-brand text-xs font-medium tabular cursor-pointer whitespace-nowrap"
+                          >
+                            +{m} Bln
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-500">PKWTT tidak memiliki tanggal berakhir kontrak.</span>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={!hrProfileDirty}
+                      onClick={() =>
+                        updateEmployeeHrProfile(emp.id, {
+                          contractType: editContractType,
+                          contractNumber: editContractNo.trim() || undefined,
+                          contractStartDate: editContractStart || undefined,
+                          contractEndDate: editContractType === "PKWTT" ? undefined : editContractEnd || undefined,
+                          ptkpStatus: editPtkp,
+                          annualLeaveQuota: editLeaveQuota,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                    >
+                      <Check className="w-3.5 h-3.5" /> Simpan Profil HR
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Kartu Saldo Cuti Tahunan */}
+              <div className="lg:col-span-4 rounded-lg bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    Saldo Cuti {leaveBalance.year}
+                  </span>
+                  <span
+                    className={`text-sm font-bold tabular ${
+                      leaveBalance.remaining <= 2 ? "text-amber-700" : "text-brand"
+                    }`}
+                  >
+                    Sisa {leaveBalance.remaining} / {leaveBalance.quota} hr
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${
+                      leaveBalance.usedApproved >= leaveBalance.quota ? "bg-red-500" : "bg-brand"
+                    }`}
+                    style={{
+                      width: `${
+                        leaveBalance.quota > 0
+                          ? Math.min(100, Math.round((leaveBalance.usedApproved / leaveBalance.quota) * 100))
+                          : 100
+                      }%`,
+                    }}
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center pt-0.5 tabular">
+                  <div className="bg-white border border-slate-200 rounded p-1.5">
+                    <div className="text-[11px] text-slate-500">Kuota</div>
+                    <div className="font-bold text-slate-900">{leaveBalance.quota}</div>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded p-1.5">
+                    <div className="text-[11px] text-slate-500">Terpakai</div>
+                    <div className="font-bold text-slate-900">{leaveBalance.usedApproved}</div>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded p-1.5">
+                    <div className="text-[11px] text-slate-500">Menunggu</div>
+                    <div className="font-bold text-amber-700">{leaveBalance.pendingDays}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
             {/* Ringkasan Gaji Periode Berjalan */}
             <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 text-[13px]">
@@ -755,6 +1015,12 @@ export function AdminEmployeeDetailView({
                     <span className="tabular font-medium">+ {fmtRp(paySum.tunjanganTotal)}</span>
                   </div>
                 )}
+                {(paySum.thrNominal || 0) > 0 && (
+                  <div className="flex justify-between gap-2 text-teal-700">
+                    <span>THR Keagamaan</span>
+                    <span className="tabular font-medium">+ {fmtRp(paySum.thrNominal || 0)}</span>
+                  </div>
+                )}
                 {paySum.dendaTelat > 0 && (
                   <div className="flex justify-between gap-2 text-red-700">
                     <span>Denda Telat ({paySum.totalMenitTelat} mnt)</span>
@@ -765,6 +1031,18 @@ export function AdminEmployeeDetailView({
                   <div className="flex justify-between gap-2">
                     <span className="text-slate-500">Potongan Struktur / BPJS</span>
                     <span className="tabular text-slate-800">- {fmtRp(paySum.potonganStrukturTotal)}</span>
+                  </div>
+                )}
+                {(paySum.pph21Nominal || 0) > 0 && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">
+                      PPh 21 TER ({paySum.ptkpStatus} &middot; {paySum.pph21RatePercent}%)
+                    </span>
+                    <span className="tabular text-slate-800">
+                      {paySum.pph21Method === "company_borne"
+                        ? `${fmtRp(paySum.pph21Nominal || 0)} (Ditanggung PT)`
+                        : `- ${fmtRp(paySum.pph21Nominal || 0)}`}
+                    </span>
                   </div>
                 )}
                 <div className="flex justify-between gap-2">

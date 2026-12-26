@@ -17,6 +17,7 @@ import {
 import type { Employee } from "@/lib/types";
 import { canViewInternalStaff, getSessionScopedLocationIds } from "@/lib/staffConfig";
 import { resolveEmployeeSalaryStructure } from "@/lib/payrollConfig";
+import { getEmployeeContractStatus } from "@/lib/hrPayrollExtras";
 import { CvPdfPreviewModal, KtpPreviewModal, StatusBadge } from "./ui";
 import { NumericInput } from "./NumericInput";
 import { AdminEmployeeDetailView } from "./AdminEmployeeDetailView";
@@ -46,6 +47,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
     scopedLocIds && scopedLocIds.length === 1 ? scopedLocIds[0] : initialLokasi || ""
   );
   const [statusFilter, setStatusFilter] = useState("");
+  const [contractFilter, setContractFilter] = useState<"" | "expiring" | "expired" | "PKWT" | "PKWTT">("");
   const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<Employee | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -102,6 +104,13 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       if (canSeeInternal && groupFilter === "mitra" && e.isInternalStaff) return false;
       if (lokasi && e.lokasiId !== lokasi) return false;
       if (statusFilter && e.status !== statusFilter) return false;
+      if (contractFilter) {
+        const cs = getEmployeeContractStatus(e, TODAY_DATE);
+        if (contractFilter === "expiring" && !(cs.level === "expired" || cs.level === "critical" || cs.level === "warning")) return false;
+        if (contractFilter === "expired" && cs.level !== "expired") return false;
+        if (contractFilter === "PKWT" && cs.contractType !== "PKWT") return false;
+        if (contractFilter === "PKWTT" && cs.contractType !== "PKWTT") return false;
+      }
       if (
         q &&
         !(
@@ -458,11 +467,22 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
               <option key={l.id} value={l.id}>{l.nama}</option>
             ))}
           </Select>
-          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="lg:w-40 px-3 py-2 rounded-md border border-slate-300 bg-white">
+          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="lg:w-36 px-3 py-2 rounded-md border border-slate-300 bg-white">
             <option value="">Semua Status</option>
             {["Aktif", "Cuti", "Nonaktif", "Resign"].map((s) => (
               <option key={s} value={s}>{s}</option>
             ))}
+          </Select>
+          <Select
+            value={contractFilter}
+            onChange={(e) => setContractFilter(e.target.value as "" | "expiring" | "expired" | "PKWT" | "PKWTT")}
+            className="lg:w-44 px-3 py-2 rounded-md border border-slate-300 bg-white"
+          >
+            <option value="">Semua Kontrak</option>
+            <option value="expiring">Kontrak Segera Habis / Expired</option>
+            <option value="expired">Kontrak Sudah Habis</option>
+            <option value="PKWT">PKWT (Kontrak)</option>
+            <option value="PKWTT">PKWTT (Tetap)</option>
           </Select>
         </div>
 
@@ -648,7 +668,24 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                       )}
                     </div>
                   </div>
-                  <div className="min-w-0"><div className="text-xs text-slate-500">Rekening</div><div className="tabular text-slate-800 truncate">{e.bank} &bull; {e.noRek}</div></div>
+                  <div className="min-w-0">
+                    <div className="text-xs text-slate-500">Rekening &amp; Kontrak</div>
+                    <div className="tabular text-slate-800 truncate">{e.bank} &bull; {e.noRek}</div>
+                    {(() => {
+                      const cs = getEmployeeContractStatus(e, TODAY_DATE);
+                      const cls =
+                        cs.level === "expired" || cs.level === "critical"
+                          ? "text-red-700 font-semibold"
+                          : cs.level === "warning"
+                            ? "text-amber-700 font-semibold"
+                            : "text-slate-500";
+                      return (
+                        <div className={`text-xs tabular truncate ${cls}`}>
+                          {cs.contractType} &middot; {cs.label}
+                        </div>
+                      );
+                    })()}
+                  </div>
                 </div>
                 <div className="flex gap-2 pt-1 text-[13px]" onClick={(ev) => ev.stopPropagation()}>
                   <button onClick={() => setSelectedEmpId(e.id)} className="flex-1 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer">Detail &amp; Absensi</button>
@@ -778,7 +815,23 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                     <div className="text-xs text-slate-500 tabular">{e.bank} &bull; {e.noRek}</div>
                   </td>
                   <td className="py-3 px-2.5 2xl:px-3.5 whitespace-nowrap text-slate-700">{e.pendidikan}</td>
-                  <td className="py-3 px-2.5 2xl:px-3.5 whitespace-nowrap tabular text-slate-700">{fmtDateId(e.tglJoin)}</td>
+                  <td className="py-3 px-2.5 2xl:px-3.5 whitespace-nowrap">
+                    <div className="tabular text-slate-700">{fmtDateId(e.tglJoin)}</div>
+                    {(() => {
+                      const cs = getEmployeeContractStatus(e, TODAY_DATE);
+                      const cls =
+                        cs.level === "expired" || cs.level === "critical"
+                          ? "text-red-700 font-semibold"
+                          : cs.level === "warning"
+                            ? "text-amber-700 font-semibold"
+                            : "text-slate-500";
+                      return (
+                        <div className={`text-[11px] tabular ${cls}`}>
+                          {cs.contractType} &middot; {cs.label}
+                        </div>
+                      );
+                    })()}
+                  </td>
                   <td className="py-3 px-2.5 2xl:px-3.5 whitespace-nowrap"><StatusBadge status={e.status} /></td>
                   <td className="py-3 px-2.5 2xl:px-3.5 text-right space-x-1.5 whitespace-nowrap" onClick={(ev) => ev.stopPropagation()}>
                     <button onClick={() => setSelectedEmpId(e.id)} className="px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium hover:bg-slate-100 cursor-pointer">Detail</button>

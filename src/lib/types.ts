@@ -280,6 +280,9 @@ export interface LocationItem {
 }
 
 export type EmployeeStatus = "Aktif" | "Cuti" | "Nonaktif" | "Resign" | "Menunggu ACC" | "Ditolak";
+export type ContractType = "PKWT" | "PKWTT" | "Harian";
+export type PtkpStatus = "TK/0" | "TK/1" | "TK/2" | "TK/3" | "K/0" | "K/1" | "K/2" | "K/3";
+export type Pph21Method = "gross" | "company_borne";
 
 export interface Employee {
   id: string;
@@ -317,6 +320,13 @@ export interface Employee {
   ktpSize?: number;
   ktpMimeType?: string;
   registeredAt?: string;
+  // Manajemen Kontrak, Pajak PTKP & Kuota Cuti Tahunan
+  contractType?: ContractType;
+  contractNumber?: string;
+  contractStartDate?: string; // YYYY-MM-DD
+  contractEndDate?: string; // YYYY-MM-DD (untuk PKWT/Harian)
+  ptkpStatus?: PtkpStatus;
+  annualLeaveQuota?: number; // Override kuota cuti tahunan (default mengikuti pengaturan perusahaan, 12 hari)
 }
 
 export interface AttendanceRecord {
@@ -405,6 +415,13 @@ export type LoanStatus = "Menunggu" | "Diproses" | "Dicairkan" | "Ditolak" | "Di
 
 export type LoanLimitBasis = "gross" | "net_before_kasbon";
 
+export interface LoanInstallmentItem {
+  periode: string; // YYYY-MM
+  ke: number;
+  nominal: number;
+  status: "Terjadwal" | "Dipotong";
+}
+
 export interface LoanRequest {
   id: string;
   kode: string;
@@ -415,6 +432,9 @@ export interface LoanRequest {
   bungaPercent?: number;
   bungaNominal?: number;
   totalPotong?: number; // Pokok + Bunga yang dipotong di Payroll (Admin dipotong di awal transfer)
+  tenorMonths?: number; // 1 = lunas 1 periode, 2..6 = cicilan multi-bulan
+  installmentPerMonth?: number; // Cicilan rata-rata per bulan
+  installmentSchedule?: LoanInstallmentItem[];
   diterima: number;
   limitSaatAjuan: number;
   bank: string;
@@ -425,6 +445,21 @@ export interface LoanRequest {
   alasanTolak: string;
   catatan: string;
   dicairkanAt: string;
+}
+
+export interface ThrRecord {
+  id: string;
+  karyawanId: string;
+  tahun: number;
+  periodeBulan: string; // YYYY-MM
+  basisUpah: number;
+  masaKerjaBulan: number;
+  nominalThr: number;
+  includeInPayroll: boolean;
+  status: "Draft" | "Dicairkan";
+  catatan?: string;
+  createdAt: string;
+  paidAt?: string;
 }
 
 export interface DeductionRecord {
@@ -467,6 +502,10 @@ export interface AppSettings {
   limitBasis?: LoanLimitBasis;
   maxLoanNominal?: number; // Opsional batas plafon nominal maksimal (Rp); 0 = tanpa batas nominal
   loanInterestPercent?: number; // Tarif bunga / jasa koperasi flat (%) per pengajuan
+  maxLoanTenorMonths?: number; // Maksimal tenor cicilan kasbon (1..6 bulan; default 3)
+  defaultAnnualLeaveQuota?: number; // Kuota cuti tahunan bawaan (default 12 hari/tahun)
+  pph21Enabled?: boolean; // Aktifkan perhitungan otomatis PPh 21 skema TER (PMK 168/2023)
+  pph21Method?: Pph21Method; // "gross" (potong karyawan) | "company_borne" (ditanggung perusahaan)
   minLoan: number;
   loanStep: number;
   flatAdminFee: number;
@@ -660,6 +699,13 @@ export interface PayrollSummary {
   maxLoanNominal: number;
   maxCap: number;
   sisaLimit: number;
+  // THR & PPh 21 (TER PMK 168/2023)
+  thrNominal?: number;
+  ptkpStatus?: PtkpStatus;
+  pph21Kategori?: "A" | "B" | "C";
+  pph21RatePercent?: number;
+  pph21Nominal?: number;
+  pph21Method?: Pph21Method;
 }
 
 export type FinanceAccountType = "cash" | "bank" | "ewallet";
@@ -862,6 +908,7 @@ export interface AppDataState {
   leaveRequests: LeaveRequest[];
   loans: LoanRequest[];
   deductions: DeductionRecord[];
+  thrRecords?: ThrRecord[];
   staffAccounts?: StaffAccount[];
   mitraAccounts?: MitraAccount[];
   uccRecords?: UccDocumentRecord[];

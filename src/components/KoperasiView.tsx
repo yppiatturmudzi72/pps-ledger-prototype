@@ -11,6 +11,7 @@ import type { LoanRequest } from "@/lib/types";
 import { ProofModal, StatusBadge, WhatsAppModal } from "./ui";
 import { KasbonDocumentPrintModal, type KasbonDocMode } from "./KasbonDocumentPrintModal";
 import { NumericInput } from "./NumericInput";
+import { buildLoanInstallmentSchedule } from "@/lib/hrPayrollExtras";
 
 export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?: string; initialLokasi?: string }) {
   const { data, processLoan, disburseLoan, rejectLoan, createLoan, showToast } = useApp();
@@ -28,9 +29,11 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
   const [viewProof, setViewProof] = useState<LoanRequest | null>(null);
   const [waLoan, setWaLoan] = useState<LoanRequest | null>(null);
   const [docModal, setDocModal] = useState<{ loan: LoanRequest; mode: KasbonDocMode } | null>(null);
+  const maxLoanTenor = Math.max(1, Math.min(6, data.settings.maxLoanTenorMonths ?? 3));
   const [showManual, setShowManual] = useState(false);
   const [manualEmpId, setManualEmpId] = useState(data.employees[0]?.id || "emp-1");
   const [manualNom, setManualNom] = useState(200000);
+  const [manualTenor, setManualTenor] = useState<number>(1);
   const [manualNote, setManualNote] = useState("");
   const [manualErr, setManualErr] = useState<string | null>(null);
 
@@ -163,6 +166,11 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                         Bunga {l.bungaPercent || 0}% ({fmtRp(l.bungaNominal || 0)}) &bull; Potong {fmtRp(l.totalPotong ?? (l.nominal + (l.bungaNominal || 0)))}
                       </div>
                     )}
+                    {(l.tenorMonths || 1) > 1 && (
+                      <div className="text-[11px] font-semibold text-brand tabular">
+                        Cicilan {l.tenorMonths} bln &middot; {fmtRp(l.installmentPerMonth || 0)}/bln
+                      </div>
+                    )}
                     {l.buktiTransfer && (
                       <button onClick={() => setViewProof(l)} className="underline text-xs text-slate-500 hover:text-brand cursor-pointer">Bukti TF</button>
                     )}
@@ -248,6 +256,11 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                         + Bunga {fmtRp(l.bungaNominal || 0)} &rarr; Potong {fmtRp(l.totalPotong ?? (l.nominal + (l.bungaNominal || 0)))}
                       </div>
                     )}
+                    {(l.tenorMonths || 1) > 1 && (
+                      <div className="text-[11px] font-semibold text-brand">
+                        Cicilan {l.tenorMonths} bln &middot; {fmtRp(l.installmentPerMonth || 0)}/bln
+                      </div>
+                    )}
                   </td>
                   <td className="py-3 px-2.5 2xl:px-3.5 whitespace-nowrap">
                     <StatusBadge status={l.status} />
@@ -330,12 +343,35 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                 <div className="flex justify-between gap-2 text-xs text-slate-600"><span>Bunga Koperasi ({disburseLoanObj.bungaPercent || 0}%)</span><span className="tabular">+ {fmtRp(disburseLoanObj.bungaNominal || 0)}</span></div>
               )}
               <div className="flex justify-between gap-2 text-xs font-semibold text-slate-800"><span>Total Potong Payroll</span><span className="tabular">{fmtRp(disburseLoanObj.totalPotong ?? (disburseLoanObj.nominal + (disburseLoanObj.bungaNominal || 0)))}</span></div>
+              {(disburseLoanObj.tenorMonths || 1) > 1 && (
+                <div className="pt-1.5 border-t border-slate-200/70 space-y-1 text-xs">
+                  <div className="font-semibold text-brand">
+                    Skema Cicilan {disburseLoanObj.tenorMonths} Bulan ({fmtRp(disburseLoanObj.installmentPerMonth || 0)}/bln)
+                  </div>
+                  {(disburseLoanObj.installmentSchedule || []).map((inst) => (
+                    <div key={inst.ke} className="flex justify-between text-slate-600 tabular">
+                      <span>Cicilan {inst.ke}/{disburseLoanObj.tenorMonths} &middot; {fmtMonthId(inst.periode)}</span>
+                      <span className="font-medium text-slate-800">{fmtRp(inst.nominal)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             <div>
               <label className="block text-[13px] font-medium text-slate-700 mb-1.5">Unggah Bukti Transfer (Opsional di Demo)</label>
               <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setProofFileName(e.target.files?.[0]?.name || "")} className="w-full px-2.5 py-2 rounded-md border border-slate-300 text-[13px]" />
             </div>
-            <div className="text-xs text-slate-500 leading-relaxed">Auto-sync: otomatis menambahkan potongan <strong className="text-slate-700">Kasbon Koperasi ({fmtRp(disburseLoanObj.totalPotong ?? (disburseLoanObj.nominal + (disburseLoanObj.bungaNominal || 0)))})</strong> di payroll {fmtMonthId(disburseLoanObj.periode || CURRENT_PERIOD)}.</div>
+            <div className="text-xs text-slate-500 leading-relaxed">
+              {(disburseLoanObj.tenorMonths || 1) > 1 ? (
+                <>
+                  Auto-sync: otomatis menjadwalkan <strong className="text-slate-700">{disburseLoanObj.tenorMonths} cicilan Kasbon Koperasi</strong> mulai payroll {fmtMonthId(disburseLoanObj.periode || CURRENT_PERIOD)}.
+                </>
+              ) : (
+                <>
+                  Auto-sync: otomatis menambahkan potongan <strong className="text-slate-700">Kasbon Koperasi ({fmtRp(disburseLoanObj.totalPotong ?? (disburseLoanObj.nominal + (disburseLoanObj.bungaNominal || 0)))})</strong> di payroll {fmtMonthId(disburseLoanObj.periode || CURRENT_PERIOD)}.
+                </>
+              )}
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button
                 type="button"
@@ -382,9 +418,9 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const res = createLoan(manualEmpId, manualNom, manualNote, true);
+              const res = createLoan(manualEmpId, manualNom, manualNote, true, manualTenor);
               if (!res.ok) setManualErr(res.error || "Gagal");
-              else { setManualNote(""); setShowManual(false); }
+              else { setManualNote(""); setManualTenor(1); setShowManual(false); }
             }}
             className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm"
           >
@@ -418,15 +454,41 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
               {manualNom > 0 && (() => {
                 const bp = Math.max(0, Number(data.settings.loanInterestPercent) || 0);
                 const bn = Math.round((manualNom * bp) / 100);
+                const totPot = manualNom + bn;
+                const sc = buildLoanInstallmentSchedule(CURRENT_PERIOD, totPot, manualTenor);
                 return (
                   <div className="text-[11px] text-slate-500 tabular mt-1">
                     Transfer: <strong className="text-slate-800">{fmtRp(Math.max(0, manualNom - data.settings.flatAdminFee))}</strong>
                     {bp > 0 ? <> &bull; Bunga {bp}%: <strong className="text-slate-800">{fmtRp(bn)}</strong></> : null}
-                    {" "}&bull; Potong payroll: <strong className="text-brand">{fmtRp(manualNom + bn)}</strong>
+                    {" "}&bull; Potong:{" "}
+                    <strong className="text-brand">
+                      {sc.tenor > 1 ? `${fmtRp(sc.installmentPerMonth)}/bln × ${sc.tenor}` : fmtRp(totPot)}
+                    </strong>
                   </div>
                 );
               })()}
             </div>
+            {maxLoanTenor > 1 && (
+              <div>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1">Tenor Cicilan Payroll</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {Array.from({ length: maxLoanTenor }, (_, idx) => idx + 1).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setManualTenor(t)}
+                      className={`px-3 py-1.5 rounded-md border text-xs font-semibold tabular cursor-pointer transition ${
+                        manualTenor === t
+                          ? "border-brand bg-brand text-white"
+                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      {t === 1 ? "1 Bln (Lunas)" : `${t} Bln`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div>
               <label className="block text-[13px] font-medium text-slate-700 mb-1">Catatan</label>
               <input type="text" required value={manualNote} onChange={(e) => setManualNote(e.target.value)} placeholder="Alasan input manual..." className="w-full px-3 py-2 rounded-md border border-slate-300" />

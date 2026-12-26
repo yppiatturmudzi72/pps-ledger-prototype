@@ -31,6 +31,7 @@ import { downloadFullExcelReport } from "@/lib/fullReportExcel";
 import { calculateLocationUcc } from "@/lib/ucc";
 import { resolveEmployeeShiftForDate } from "@/lib/workRules";
 import { canViewInternalStaff, getSessionScopedLocationIds } from "@/lib/staffConfig";
+import { getEmployeeContractStatus } from "@/lib/hrPayrollExtras";
 import { StatusBadge } from "./ui";
 import { AttendanceReminderCard } from "./AttendanceReminderCard";
 
@@ -324,6 +325,14 @@ export function DashboardView() {
     (u) => mitraLocIdSet.has(u.lokasiId) && u.periode === CURRENT_PERIOD && Boolean(u.invoiceNumber)
   ).length;
   const activeLoansQueue = [...loansMenunggu, ...loansDiproses];
+
+  const expiringContracts = useMemo(() => {
+    return emps
+      .filter((e) => e.status === "Aktif")
+      .map((e) => ({ emp: e, status: getEmployeeContractStatus(e, TODAY_DATE) }))
+      .filter((x) => x.status.level === "expired" || x.status.level === "critical" || x.status.level === "warning")
+      .sort((a, b) => (a.status.daysRemaining ?? 9999) - (b.status.daysRemaining ?? 9999));
+  }, [emps]);
 
   // Komponen Ringkas Progress Mitra untuk Admin Perusahaan & Admin Keuangan
   const mitraProgressSection = hasMitra ? (
@@ -1308,6 +1317,63 @@ export function DashboardView() {
         showLocationFilter={!activeLocId}
         canConfigure={session.role === "super_admin"}
       />
+
+      {/* Pengingat Kontrak PKWT Habis / Segera Berakhir */}
+      {expiringContracts.length > 0 && (
+        <section className="bg-amber-50/60 border border-amber-200 rounded-lg p-4 space-y-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <h2 className="font-semibold text-[14px] text-slate-900">
+                  Pengingat Kontrak Kerja ({expiringContracts.length} Karyawan)
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5 tabular">
+                  {expiringContracts.filter((x) => x.status.level === "expired").length} habis masa berlaku &middot;{" "}
+                  {expiringContracts.filter((x) => x.status.level === "critical").length} kritis (&le;7 hari) &middot;{" "}
+                  {expiringContracts.filter((x) => x.status.level === "warning").length} segera habis (&le;30 hari)
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigateTo({ page: "employees", lokasiId: activeLocId })}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-amber-300 bg-white text-xs font-semibold text-amber-900 hover:bg-amber-50 cursor-pointer whitespace-nowrap"
+            >
+              Kelola Kontrak <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            {expiringContracts.slice(0, 4).map(({ emp, status }) => {
+              const empLoc = data.locations.find((l) => l.id === emp.lokasiId);
+              const isDanger = status.level === "expired" || status.level === "critical";
+              return (
+                <button
+                  key={emp.id}
+                  type="button"
+                  onClick={() => navigateTo({ page: "employees", lokasiId: emp.lokasiId })}
+                  className="bg-white border border-slate-200 hover:border-brand rounded-md p-2.5 text-left transition cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="font-semibold text-xs text-slate-900 truncate">{emp.nama}</span>
+                    <span
+                      className={`text-[11px] font-semibold tabular shrink-0 ${
+                        isDanger ? "text-red-700" : "text-amber-700"
+                      }`}
+                    >
+                      {status.label}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate mt-0.5">{empLoc?.nama || "-"}</div>
+                  <div className="text-[11px] text-slate-600 tabular mt-1">
+                    {status.contractType} &middot; Habis {emp.contractEndDate ? fmtDateId(emp.contractEndDate) : "-"}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Row 2: Daily Trend Chart + Payroll Composition */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
