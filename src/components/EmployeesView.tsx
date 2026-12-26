@@ -3,8 +3,8 @@
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
 import React, { useState } from "react";
-import { Plus, Search, Upload, X, Download, Layers, Check, FileText, UserCheck, UserX, CreditCard } from "lucide-react";
-import { useApp } from "@/lib/store";
+import { Plus, Search, Upload, X, Download, Layers, Check, FileText, UserCheck, UserX, CreditCard, Zap, ClipboardList } from "lucide-react";
+import { useApp, type EmployeeExcelImportRow } from "@/lib/store";
 import { TODAY_DATE, fmtDateId, fmtRp } from "@/lib/seed";
 import { downloadExcel, readExcelFile } from "@/lib/excel";
 import { formatFileSize } from "@/lib/imageUtils";
@@ -53,19 +53,10 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const [previewKtpEmp, setPreviewKtpEmp] = useState<Employee | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [importMode, setImportMode] = useState<"cepat" | "lengkap" | null>(null);
+  const [importInputKey, setImportInputKey] = useState(0);
   const [importFileName, setImportFileName] = useState("");
-  const [importRows, setImportRows] = useState<
-    {
-      nik: string;
-      noKk?: string;
-      nama: string;
-      lokasi?: string;
-      bank?: string;
-      noRek?: string;
-      noHp?: string;
-      tglJoin?: string;
-    }[]
-  >([]);
+  const [importRows, setImportRows] = useState<EmployeeExcelImportRow[]>([]);
   const [importParseErr, setImportParseErr] = useState<string | null>(null);
   const [importResultErrors, setImportResultErrors] = useState<string[]>([]);
   const [addError, setAddError] = useState<string | null>(null);
@@ -519,6 +510,8 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
             </button>
             <button
               onClick={() => {
+                setImportMode(null);
+                setImportInputKey((k) => k + 1);
                 setImportFileName("");
                 setImportRows([]);
                 setImportParseErr(null);
@@ -1031,184 +1024,464 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
         </div>
       )}
 
-      {/* Import Modal (Excel .xlsx) */}
+      {/* Import Modal (Excel .xlsx — Pilihan Cepat & Lengkap) */}
       {showImport && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setShowImport(false)}>
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden text-sm">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={(e) => e.target === e.currentTarget && setShowImport(false)}
+        >
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden text-sm">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h3 className="font-semibold text-base text-slate-900">Import Massal Karyawan (Excel)</h3>
-              <button onClick={() => setShowImport(false)} aria-label="Tutup" className="p-2 -m-1 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
-            </div>
-            <div className="p-5 space-y-3.5 overflow-y-auto">
-              <p className="text-[13px] text-slate-500 leading-relaxed">
-                Unggah file Excel (<strong>.xlsx</strong>) sesuai template. Kolom NIK, No KK, No Rekening, dan No HP otomatis diformat sebagai teks agar tidak berubah menjadi notasi ilmiah (seperti 3.20401E+15).
-              </p>
-
-              <div className="space-y-1.5">
-                <label className="block text-[13px] font-medium text-slate-700">Pilih File Excel (.xlsx)</label>
-                <input
-                  type="file"
-                  accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    setImportParseErr(null);
-                    setImportResultErrors([]);
-                    if (!file) {
-                      setImportFileName("");
-                      setImportRows([]);
-                      return;
-                    }
-                    setImportFileName(file.name);
-                    try {
-                      const parsed = await readExcelFile(file);
-                      const mapped = parsed.rows.map((r) => ({
-                        nik: r.nik || r.nik_16_digit || "",
-                        noKk: r.no_kk || r.nokk || r.kk || "",
-                        nama: r.nama || r.nama_lengkap || "",
-                        lokasi: r.lokasi || r.lokasi_penempatan || r.unit || "",
-                        bank: r.bank || r.nama_bank || "",
-                        noRek: r.no_rek || r.norek || r.no_rekening || r.rekening || "",
-                        noHp: r.no_hp || r.nohp || r.hp || r.telepon || "",
-                        tglJoin: r.tgl_join || r.tanggal_join || r.tgl_masuk || "",
-                      }));
-                      if (mapped.length === 0) {
-                        setImportParseErr("File tidak berisi baris data karyawan di bawah header.");
-                        setImportRows([]);
-                        return;
-                      }
-                      setImportRows(mapped);
-                    } catch (err) {
-                      setImportRows([]);
-                      setImportParseErr(
-                        err instanceof Error ? err.message : "Gagal membaca file Excel (.xlsx). Pastikan file sesuai template."
-                      );
-                    }
-                  }}
-                  className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
-                />
+              <div>
+                <h3 className="font-semibold text-base text-slate-900">
+                  Import Massal Karyawan (Excel)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {importMode === null
+                    ? "Pilih jenis template import sesuai kelengkapan data yang ingin dimasukkan."
+                    : importMode === "cepat"
+                      ? "Mode Cepat • 8 kolom data inti karyawan."
+                      : "Mode Lengkap • 17 kolom (semua isian form Tambah Karyawan kecuali upload KTP & CV)."}
+                </p>
               </div>
+              <button
+                onClick={() => setShowImport(false)}
+                aria-label="Tutup"
+                className="p-2 -m-1 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-              {importParseErr && (
-                <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs">
-                  {importParseErr}
-                </div>
-              )}
-
-              {importRows.length > 0 && (
-                <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 space-y-2 text-[13px]">
-                  <div className="font-semibold text-slate-900">
-                    Pratinjau {importRows.length} Baris dari {importFileName}
-                  </div>
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                    {importRows.slice(0, 8).map((r, i) => (
-                      <div key={`${r.nik}-${i}`} className="flex justify-between items-center gap-2 text-xs">
-                        <span className="truncate">
-                          <strong className="text-slate-800">{r.nama || "(Tanpa Nama)"}</strong> &bull;{" "}
-                          <span className="tabular text-slate-500">{r.nik || "-"}</span>
-                        </span>
-                        <span className="text-slate-500 shrink-0">{r.lokasi || "Default"}</span>
-                      </div>
-                    ))}
-                    {importRows.length > 8 && (
-                      <div className="text-xs text-slate-500 pt-1">
-                        +{importRows.length - 8} baris lainnya siap divalidasi saat import.
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {importResultErrors.length > 0 && (
-                <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-xs space-y-1 max-h-32 overflow-y-auto">
-                  <div className="font-semibold">Catatan Validasi:</div>
-                  <ul className="list-disc pl-4 space-y-0.5">
-                    {importResultErrors.map((msg, i) => (
-                      <li key={i}>{msg}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {importRows.length === 0 && !importParseErr && (
-                <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 space-y-2 text-[13px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-900">Belum punya file Excel?</span>
+            <div className="p-5 space-y-4 overflow-y-auto">
+              {/* Pilihan Mode: Cepat vs Lengkap */}
+              {importMode === null ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <button
                       type="button"
                       onClick={() => {
-                        importSampleEmployees();
-                        setShowImport(false);
+                        setImportMode("cepat");
+                        setImportInputKey((k) => k + 1);
+                        setImportFileName("");
+                        setImportRows([]);
+                        setImportParseErr(null);
+                        setImportResultErrors([]);
                       }}
-                      className="text-xs font-medium text-brand underline hover:text-brand-hover cursor-pointer"
+                      className="text-left p-4 rounded-lg border border-slate-200 hover:border-brand hover:bg-slate-50/70 transition cursor-pointer flex flex-col justify-between gap-3"
                     >
-                      Coba 2 Data Contoh
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="w-9 h-9 rounded-md bg-brand/10 text-brand flex items-center justify-center shrink-0">
+                            <Zap className="w-4 h-4" />
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-500 tabular">
+                            8 Kolom Inti
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-900 text-[15px]">
+                          Import Cepat
+                        </div>
+                        <p className="text-xs text-slate-500 leading-relaxed">
+                          Template ringkas untuk input cepat: <strong>NIK, No KK, Nama, Lokasi, Bank, No Rekening, No HP, Tanggal Join</strong>. Data pribadi lainnya otomatis diisi nilai bawaan dan bisa dilengkapi belakangan.
+                        </p>
+                      </div>
+                      <div className="text-xs font-semibold text-brand">
+                        Pilih Import Cepat &rarr;
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportMode("lengkap");
+                        setImportInputKey((k) => k + 1);
+                        setImportFileName("");
+                        setImportRows([]);
+                        setImportParseErr(null);
+                        setImportResultErrors([]);
+                      }}
+                      className="text-left p-4 rounded-lg border border-slate-200 hover:border-brand hover:bg-slate-50/70 transition cursor-pointer flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="w-9 h-9 rounded-md bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                            <ClipboardList className="w-4 h-4" />
+                          </span>
+                          <span className="text-[11px] font-semibold text-emerald-700 tabular">
+                            17 Kolom Form
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-900 text-[15px]">
+                          Import Lengkap
+                        </div>
+                        <p className="text-xs text-slate-500 leading-relaxed">
+                          Seluruh isian form <strong>Tambah Karyawan Baru</strong> kecuali upload KTP &amp; CV: <strong>Jabatan, Tempat &amp; Tgl Lahir, Alamat, Pendidikan, Ibu Kandung, Struktur Gaji, Skema Kerja, Shift Default</strong>, serta data inti &amp; rekening.
+                        </p>
+                      </div>
+                      <div className="text-xs font-semibold text-brand">
+                        Pilih Import Lengkap &rarr;
+                      </div>
                     </button>
                   </div>
-                  <p className="text-xs text-slate-500">
-                    Unduh Template Excel di bawah, isi data karyawan (kolom angka otomatis tersimpan sebagai teks), lalu unggah kembali di sini.
-                  </p>
-                </div>
-              )}
 
-              <div className="flex flex-wrap justify-between gap-2 pt-3 border-t border-slate-100 text-[13px]">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await downloadExcel({
-                        filename: "template_import_karyawan.xlsx",
-                        sheetName: "Template Karyawan",
-                        columns: [
-                          { header: "nik", kind: "text", minWidth: 20 },
-                          { header: "no_kk", kind: "text", minWidth: 20 },
-                          { header: "nama", kind: "text", minWidth: 24 },
-                          { header: "lokasi", kind: "text", minWidth: 22 },
-                          { header: "bank", kind: "text", minWidth: 12 },
-                          { header: "no_rek", kind: "text", minWidth: 20 },
-                          { header: "no_hp", kind: "text", minWidth: 16 },
-                          { header: "tgl_join", kind: "date", minWidth: 14 },
-                        ],
-                        rows: [
-                          [
-                            "3204120102990021",
-                            "3204120102990099",
-                            "Ilham Maulana",
-                            data.locations[0]?.nama || "DC JNT KATAPANG",
-                            "BCA",
-                            "2820410099",
-                            "081220110021",
-                            TODAY_DATE,
-                          ],
-                        ],
-                        preformatBlankRows: 200,
-                        autoFilter: false,
-                      });
-                      showToast("Template Excel (.xlsx) berhasil diunduh.");
-                    } catch {
-                      showToast("Gagal membuat template Excel.");
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" /> Template Excel
-                </button>
-                <button
-                  type="button"
-                  disabled={importRows.length === 0}
-                  onClick={() => {
-                    const res = importEmployeesFromExcel(importRows);
-                    if (res.errors.length > 0) {
-                      setImportResultErrors(res.errors);
-                      if (res.added > 0) setImportRows([]);
-                    } else {
-                      setShowImport(false);
-                    }
-                  }}
-                  className="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  Konfirmasi Import
-                </button>
-              </div>
+                  <div className="bg-slate-50 border border-slate-200 rounded-md p-3 text-xs text-slate-600 leading-relaxed">
+                    Masing-masing mode menyediakan <strong>template Excel (.xlsx) berbeda</strong> dengan format kolom teks otomatis agar NIK 16 digit, No KK, No HP, dan No Rekening tidak berubah menjadi notasi ilmiah (3.20401E+15).
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Switcher cepat antar mode di bagian atas */}
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-md bg-slate-100 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (importMode === "cepat") return;
+                        setImportMode("cepat");
+                        setImportInputKey((k) => k + 1);
+                        setImportFileName("");
+                        setImportRows([]);
+                        setImportParseErr(null);
+                        setImportResultErrors([]);
+                      }}
+                      className={`px-3 py-2 rounded text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                        importMode === "cepat"
+                          ? "bg-white text-brand border border-slate-200"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      Import Cepat (8 Kolom)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (importMode === "lengkap") return;
+                        setImportMode("lengkap");
+                        setImportInputKey((k) => k + 1);
+                        setImportFileName("");
+                        setImportRows([]);
+                        setImportParseErr(null);
+                        setImportResultErrors([]);
+                      }}
+                      className={`px-3 py-2 rounded text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                        importMode === "lengkap"
+                          ? "bg-white text-brand border border-slate-200"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <ClipboardList className="w-3.5 h-3.5" />
+                      Import Lengkap (17 Kolom)
+                    </button>
+                  </div>
+
+                  <div className="bg-slate-50 border border-slate-200 rounded-md p-3 space-y-1.5 text-xs text-slate-600 leading-relaxed">
+                    {importMode === "cepat" ? (
+                      <>
+                        <div className="font-semibold text-slate-800">Kolom Template Cepat:</div>
+                        <div>
+                          <code>nik</code>, <code>no_kk</code>, <code>nama</code>, <code>lokasi</code>,{" "}
+                          <code>bank</code>, <code>no_rek</code>, <code>no_hp</code>, <code>tgl_join</code>.
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="font-semibold text-slate-800">Kolom Template Lengkap (sesuai Form Tambah Karyawan):</div>
+                        <div>
+                          <code>nik</code>, <code>no_kk</code>, <code>nama</code>, <code>jabatan</code> (opsional),{" "}
+                          <code>no_hp</code>, <code>tempat_lahir</code>, <code>tgl_lahir</code>, <code>alamat</code>,{" "}
+                          <code>pendidikan</code> (SD/SMP/SMA/SMK/D3/S1/S2), <code>ibu_kandung</code>,{" "}
+                          <code>tgl_join</code>, <code>lokasi</code>, <code>struktur_gaji</code> (opsional),{" "}
+                          <code>skema_kerja</code> (opsional), <code>shift_default</code> (opsional),{" "}
+                          <code>bank</code>, <code>no_rek</code>.
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Kosongkan <strong>struktur_gaji</strong>, <strong>skema_kerja</strong>, atau{" "}
+                          <strong>shift_default</strong> bila ingin mengikuti pengaturan default perusahaan/lokasi. Format tanggal: <code>YYYY-MM-DD</code> atau <code>DD/MM/YYYY</code>.
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-medium text-slate-700">
+                      Unggah File Excel {importMode === "cepat" ? "Template Cepat" : "Template Lengkap"} (.xlsx)
+                    </label>
+                    <input
+                      key={importInputKey}
+                      type="file"
+                      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        setImportParseErr(null);
+                        setImportResultErrors([]);
+                        if (!file) {
+                          setImportFileName("");
+                          setImportRows([]);
+                          return;
+                        }
+                        setImportFileName(file.name);
+                        try {
+                          const parsed = await readExcelFile(file);
+                          const mapped: EmployeeExcelImportRow[] = parsed.rows.map((r) => ({
+                            nik: r.nik || r.nik_16_digit || "",
+                            noKk: r.no_kk || r.nokk || r.kk || r.no_kk_16_digit || "",
+                            nama: r.nama || r.nama_lengkap || "",
+                            jabatan: r.jabatan || r.posisi || r.jabatan_posisi || "",
+                            noHp: r.no_hp || r.nohp || r.hp || r.telepon || r.no_hp_wa || "",
+                            tempatLahir: r.tempat_lahir || r.tempatlahir || "",
+                            tglLahir: r.tgl_lahir || r.tanggal_lahir || r.tgllahir || "",
+                            alamat: r.alamat || r.alamat_lengkap || "",
+                            pendidikan: r.pendidikan || r.pendidikan_terakhir || "",
+                            ibuKandung: r.ibu_kandung || r.nama_ibu_kandung || r.ibukandung || "",
+                            tglJoin: r.tgl_join || r.tanggal_join || r.tgl_masuk || r.tanggal_masuk || "",
+                            lokasi: r.lokasi || r.lokasi_penempatan || r.unit || "",
+                            salaryStructure: r.struktur_gaji || r.strukturgaji || r.salary_structure || "",
+                            workRule: r.skema_kerja || r.skemakerja || r.skema_kerja_upah || r.work_rule || "",
+                            defaultShift: r.shift_default || r.shiftdefault || r.shift || "",
+                            bank: r.bank || r.nama_bank || "",
+                            noRek: r.no_rek || r.norek || r.no_rekening || r.rekening || "",
+                          }));
+                          if (mapped.length === 0) {
+                            setImportParseErr("File tidak berisi baris data karyawan di bawah header.");
+                            setImportRows([]);
+                            return;
+                          }
+                          setImportRows(mapped);
+                        } catch (err) {
+                          setImportRows([]);
+                          setImportParseErr(
+                            err instanceof Error
+                              ? err.message
+                              : "Gagal membaca file Excel (.xlsx). Pastikan file sesuai template."
+                          );
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                    />
+                  </div>
+
+                  {importParseErr && (
+                    <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs">
+                      {importParseErr}
+                    </div>
+                  )}
+
+                  {importRows.length > 0 && (
+                    <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 space-y-2 text-[13px]">
+                      <div className="font-semibold text-slate-900">
+                        Pratinjau {importRows.length} Baris dari {importFileName}
+                      </div>
+                      <div className="overflow-x-auto max-h-48 overflow-y-auto border border-slate-200 rounded bg-white">
+                        <table className="w-full text-xs">
+                          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                            <tr>
+                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Nama</th>
+                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">NIK</th>
+                              {importMode === "lengkap" && (
+                                <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Jabatan</th>
+                              )}
+                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Lokasi</th>
+                              {importMode === "lengkap" && (
+                                <>
+                                  <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">TTL</th>
+                                  <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Pend.</th>
+                                </>
+                              )}
+                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Rekening</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {importRows.slice(0, 8).map((r, i) => (
+                              <tr key={`${r.nik}-${i}`}>
+                                <td className="px-2.5 py-1.5 font-medium text-slate-800 whitespace-nowrap">
+                                  {r.nama || "(Tanpa Nama)"}
+                                </td>
+                                <td className="px-2.5 py-1.5 tabular text-slate-600 whitespace-nowrap">
+                                  {r.nik || "-"}
+                                </td>
+                                {importMode === "lengkap" && (
+                                  <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
+                                    {r.jabatan || "-"}
+                                  </td>
+                                )}
+                                <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
+                                  {r.lokasi || "Default"}
+                                </td>
+                                {importMode === "lengkap" && (
+                                  <>
+                                    <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap tabular">
+                                      {[r.tempatLahir, r.tglLahir].filter(Boolean).join(", ") || "-"}
+                                    </td>
+                                    <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
+                                      {r.pendidikan || "SMA/SMK"}
+                                    </td>
+                                  </>
+                                )}
+                                <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap tabular">
+                                  {[r.bank, r.noRek].filter(Boolean).join(" • ") || "-"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {importRows.length > 8 && (
+                        <div className="text-xs text-slate-500">
+                          +{importRows.length - 8} baris lainnya siap divalidasi saat import.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {importResultErrors.length > 0 && (
+                    <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-xs space-y-1 max-h-36 overflow-y-auto">
+                      <div className="font-semibold">Catatan Validasi:</div>
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        {importResultErrors.map((msg, i) => (
+                          <li key={i}>{msg}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {importRows.length === 0 && !importParseErr && importMode === "cepat" && (
+                    <div className="bg-slate-50 border border-slate-200 rounded-md p-3 flex items-center justify-between gap-2 text-xs">
+                      <span className="text-slate-600">
+                        Ingin langsung uji coba tanpa unggah file?
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          importSampleEmployees();
+                          setShowImport(false);
+                        }}
+                        className="font-semibold text-brand underline hover:text-brand-hover cursor-pointer whitespace-nowrap"
+                      >
+                        Coba 2 Data Contoh
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap justify-between items-center gap-2 pt-3 border-t border-slate-100 text-[13px]">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const defaultLoc = scopedLocs[0] || data.locations[0];
+                          const defaultBank = data.banks[0] || "BCA";
+                          if (importMode === "cepat") {
+                            await downloadExcel({
+                              filename: "template_import_karyawan_cepat.xlsx",
+                              sheetName: "Template Cepat",
+                              columns: [
+                                { header: "nik", kind: "text", minWidth: 20 },
+                                { header: "no_kk", kind: "text", minWidth: 20 },
+                                { header: "nama", kind: "text", minWidth: 24 },
+                                { header: "lokasi", kind: "text", minWidth: 22 },
+                                { header: "bank", kind: "text", minWidth: 12 },
+                                { header: "no_rek", kind: "text", minWidth: 20 },
+                                { header: "no_hp", kind: "text", minWidth: 16 },
+                                { header: "tgl_join", kind: "date", minWidth: 14 },
+                              ],
+                              rows: [
+                                [
+                                  "3204120102990021",
+                                  "3204120102990099",
+                                  "Ilham Maulana",
+                                  defaultLoc?.nama || "DC JNT KATAPANG",
+                                  defaultBank,
+                                  "2820410099",
+                                  "081220110021",
+                                  TODAY_DATE,
+                                ],
+                              ],
+                              preformatBlankRows: 200,
+                              autoFilter: false,
+                            });
+                            showToast("Template Import Cepat (.xlsx) berhasil diunduh.");
+                          } else {
+                            const locShifts = getShiftsForLocation(data.shifts, defaultLoc);
+                            const locStruct = (data.salaryStructures || []).find(
+                              (s) => s.active && (!s.lokasiId || s.lokasiId === defaultLoc?.id)
+                            );
+                            const defRule = resolveLocationDefaultWorkRule(data.workRules, defaultLoc);
+                            await downloadExcel({
+                              filename: "template_import_karyawan_lengkap.xlsx",
+                              sheetName: "Template Lengkap",
+                              columns: [
+                                { header: "nik", kind: "text", minWidth: 20 },
+                                { header: "no_kk", kind: "text", minWidth: 20 },
+                                { header: "nama", kind: "text", minWidth: 24 },
+                                { header: "jabatan", kind: "text", minWidth: 20 },
+                                { header: "no_hp", kind: "text", minWidth: 16 },
+                                { header: "tempat_lahir", kind: "text", minWidth: 16 },
+                                { header: "tgl_lahir", kind: "date", minWidth: 14 },
+                                { header: "alamat", kind: "text", minWidth: 34 },
+                                { header: "pendidikan", kind: "text", minWidth: 13 },
+                                { header: "ibu_kandung", kind: "text", minWidth: 20 },
+                                { header: "tgl_join", kind: "date", minWidth: 14 },
+                                { header: "lokasi", kind: "text", minWidth: 24 },
+                                { header: "struktur_gaji", kind: "text", minWidth: 24 },
+                                { header: "skema_kerja", kind: "text", minWidth: 22 },
+                                { header: "shift_default", kind: "text", minWidth: 18 },
+                                { header: "bank", kind: "text", minWidth: 12 },
+                                { header: "no_rek", kind: "text", minWidth: 20 },
+                              ],
+                              rows: [
+                                [
+                                  "3204120102990021",
+                                  "3204120102990099",
+                                  "Ilham Maulana",
+                                  "Operator Gudang",
+                                  "081220110021",
+                                  "Bandung",
+                                  "1998-05-10",
+                                  "Jl. Raya Katapang No. 12, Kab. Bandung",
+                                  "SMA/SMK",
+                                  "Siti Aminah",
+                                  TODAY_DATE,
+                                  defaultLoc?.nama || "DC JNT KATAPANG",
+                                  locStruct?.nama || "",
+                                  defRule?.nama || "",
+                                  locShifts[0]?.nama || data.shifts[0]?.nama || "",
+                                  defaultBank,
+                                  "2820410099",
+                                ],
+                              ],
+                              preformatBlankRows: 200,
+                              autoFilter: false,
+                            });
+                            showToast("Template Import Lengkap (.xlsx) berhasil diunduh.");
+                          }
+                        } catch {
+                          showToast("Gagal membuat template Excel.");
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-4 h-4" />
+                      {importMode === "cepat" ? "Download Template Cepat" : "Download Template Lengkap"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={importRows.length === 0}
+                      onClick={() => {
+                        const res = importEmployeesFromExcel(importRows, { mode: importMode });
+                        if (res.errors.length > 0) {
+                          setImportResultErrors(res.errors);
+                          if (res.added > 0) setImportRows([]);
+                        } else {
+                          setShowImport(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                    >
+                      Konfirmasi Import
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>

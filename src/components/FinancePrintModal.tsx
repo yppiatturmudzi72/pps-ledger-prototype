@@ -84,6 +84,7 @@ export function FinancePrintModal({
                 {s.revenueUccDpp > 0 && lineRow("Pendapatan Jasa / Invoice Mitra (DPP)", s.revenueUccDpp, { indent: true })}
                 {s.revenueDirect > 0 && lineRow("Penjualan / Pendapatan Usaha", s.revenueDirect, { indent: true })}
                 {s.revenueLoanAdmin > 0 && lineRow("Pendapatan Admin Koperasi", s.revenueLoanAdmin, { indent: true })}
+                {s.revenueLoanInterest > 0 && lineRow("Pendapatan Bunga / Jasa Koperasi", s.revenueLoanInterest, { indent: true })}
                 {s.revenueRecovery > 0 && lineRow("Pemulihan Biaya (Seragam / Admin Bank)", s.revenueRecovery, { indent: true })}
                 {s.revenueOther > 0 && lineRow("Pendapatan Lain-lain", s.revenueOther, { indent: true })}
                 {lineRow("Total Pendapatan", s.totalRevenue, { bold: true, topBorder: true })}
@@ -127,11 +128,15 @@ export function FinancePrintModal({
                 {s.balanceFixedAssetBookValue > 0 && lineRow("Nilai Buku Aset Tetap", s.balanceFixedAssetBookValue, { indent: true })}
                 {lineRow("Total Aset", s.totalAssets, { bold: true, topBorder: true })}
                 {lineRow("Hutang Gaji (Terkunci Belum Bayar)", s.balancePayrollPayable, { indent: true })}
+                {s.balanceAccountsPayable > 0 && lineRow("Hutang Usaha (Biaya Disetujui)", s.balanceAccountsPayable, { indent: true })}
                 {lineRow("Kewajiban Setor BPJS", s.balanceBpjsPayable, { indent: true })}
-                {lineRow("PPN Keluaran Neto", s.balancePpnPayable, { indent: true })}
+                {lineRow("PPN Keluaran Neto (Kumulatif)", s.balancePpnPayable, { indent: true })}
                 {s.balanceOtherLiabilities > 0 && lineRow("Hutang Usaha & Pinjaman / Leasing", s.balanceOtherLiabilities, { indent: true })}
                 {lineRow("Total Kewajiban", s.totalLiabilities, { bold: true, topBorder: true })}
-                {lineRow("Ekuitas Bersih (Modal + Laba Ditahan − Prive)", s.balanceEquityNet, { bold: true, topBorder: true })}
+                {lineRow("Modal & Saldo Awal", s.balanceEquityPaidIn, { indent: true })}
+                {s.balanceEquityDrawings > 0 && lineRow("Prive / Penarikan Pemilik", s.balanceEquityDrawings, { indent: true, negative: true })}
+                {lineRow("Laba Ditahan & Periode Berjalan", s.balanceRetainedEarnings, { indent: true })}
+                {lineRow("Total Ekuitas", s.balanceEquityNet, { bold: true, topBorder: true })}
               </tbody>
             </table>
           </section>

@@ -20,9 +20,14 @@ import {
   Navigation,
   Briefcase,
   Sliders,
+  Upload,
+  Download,
+  Zap,
+  ClipboardList,
 } from "lucide-react";
-import { useApp } from "@/lib/store";
-import { fmtRp } from "@/lib/seed";
+import { useApp, type StaffExcelImportRow } from "@/lib/store";
+import { TODAY_DATE, fmtRp } from "@/lib/seed";
+import { downloadExcel, readExcelFile } from "@/lib/excel";
 import type {
   AppModulePermission,
   AttendanceGpsMode,
@@ -119,10 +124,12 @@ export function StaffManagementPanel() {
   const {
     data,
     saveStaffAccount,
+    importStaffAccountsFromExcel,
     toggleStaffAccount,
     deleteStaffAccount,
     resetStaffPassword,
     updateStaffDeductionPolicy,
+    showToast,
   } = useApp();
 
   const businessMode: BusinessMode = data.settings.businessMode || "hybrid";
@@ -158,6 +165,13 @@ export function StaffManagementPanel() {
   const [showCustomPerms, setShowCustomPerms] = useState(false);
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<StaffAccount | null>(null);
   const [resetNotice, setResetNotice] = useState<{ nama: string; username: string; pw: string } | null>(null);
+  const [showStaffImport, setShowStaffImport] = useState(false);
+  const [staffImportMode, setStaffImportMode] = useState<"cepat" | "lengkap" | null>(null);
+  const [staffImportInputKey, setStaffImportInputKey] = useState(0);
+  const [staffImportFileName, setStaffImportFileName] = useState("");
+  const [staffImportRows, setStaffImportRows] = useState<StaffExcelImportRow[]>([]);
+  const [staffImportParseErr, setStaffImportParseErr] = useState<string | null>(null);
+  const [staffImportResultErrors, setStaffImportResultErrors] = useState<string[]>([]);
 
   // Panel terpusat: Kebijakan Potongan Staff Internal (atur sekali, berlaku ke semua staff)
   const [policyOpen, setPolicyOpen] = useState(false);
@@ -495,14 +509,32 @@ export function StaffManagementPanel() {
               Kelola akun pengelola (Admin, HR, Korlap/Supervisor, Keuangan), atur jabatan &amp; hak akses modul, serta tautkan ke absensi GPS dan penggajian bulanan internal.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={openAddModal}
-            className="px-3.5 py-2 rounded-md bg-brand text-white hover:bg-brand-hover font-medium text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition"
-          >
-            <Plus className="w-4 h-4" />
-            Tambah Staff Internal
-          </button>
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setStaffImportMode(null);
+                setStaffImportInputKey((k) => k + 1);
+                setStaffImportFileName("");
+                setStaffImportRows([]);
+                setStaffImportParseErr(null);
+                setStaffImportResultErrors([]);
+                setShowStaffImport(true);
+              }}
+              className="px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition whitespace-nowrap"
+            >
+              <Upload className="w-4 h-4" />
+              Import Excel
+            </button>
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="px-3.5 py-2 rounded-md bg-brand text-white hover:bg-brand-hover font-medium text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              Tambah Staff Internal
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4">
@@ -1832,6 +1864,475 @@ export function StaffManagementPanel() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Import Massal Staff Internal / Karyawan Tetap (Excel .xlsx) */}
+      {showStaffImport && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={(e) => e.target === e.currentTarget && setShowStaffImport(false)}
+        >
+          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden text-sm">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <div>
+                <h3 className="font-semibold text-base text-slate-900">
+                  Import Massal Karyawan Tetap / Staff Internal (Excel)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {staffImportMode === null
+                    ? "Pilih jenis template import sesuai kelengkapan akun & paket gaji yang ingin dimasukkan."
+                    : staffImportMode === "cepat"
+                      ? "Mode Cepat • 10 kolom inti akun login & paket gaji bulanan."
+                      : "Mode Lengkap • 20 kolom (seluruh isian form Tambah Staff Internal termasuk GPS, cakupan lokasi, lembur, BPJS, & NIK)."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowStaffImport(false)}
+                aria-label="Tutup"
+                className="p-2 -m-1 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto">
+              {staffImportMode === null ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStaffImportMode("cepat");
+                        setStaffImportInputKey((k) => k + 1);
+                        setStaffImportFileName("");
+                        setStaffImportRows([]);
+                        setStaffImportParseErr(null);
+                        setStaffImportResultErrors([]);
+                      }}
+                      className="text-left p-4 rounded-lg border border-slate-200 hover:border-brand hover:bg-slate-50/70 transition cursor-pointer flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="w-9 h-9 rounded-md bg-brand/10 text-brand flex items-center justify-center shrink-0">
+                            <Zap className="w-4 h-4" />
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-500 tabular">
+                            10 Kolom Inti
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-900 text-[15px]">
+                          Import Cepat
+                        </div>
+                        <p className="text-xs text-slate-500 leading-relaxed">
+                          Template ringkas untuk input cepat karyawan tetap: <strong>Nama, Jabatan, Username, Password, Role, No HP, Gaji Pokok Bulanan, Tunjangan, Bank, No Rekening</strong>. Otomatis ditautkan ke absensi HQ &amp; BPJS kantor.
+                        </p>
+                      </div>
+                      <div className="text-xs font-semibold text-brand">
+                        Pilih Import Cepat &rarr;
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStaffImportMode("lengkap");
+                        setStaffImportInputKey((k) => k + 1);
+                        setStaffImportFileName("");
+                        setStaffImportRows([]);
+                        setStaffImportParseErr(null);
+                        setStaffImportResultErrors([]);
+                      }}
+                      className="text-left p-4 rounded-lg border border-slate-200 hover:border-brand hover:bg-slate-50/70 transition cursor-pointer flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="w-9 h-9 rounded-md bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                            <ClipboardList className="w-4 h-4" />
+                          </span>
+                          <span className="text-[11px] font-semibold text-emerald-700 tabular">
+                            20 Kolom Form
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-900 text-[15px]">
+                          Import Lengkap
+                        </div>
+                        <p className="text-xs text-slate-500 leading-relaxed">
+                          Seluruh isian form <strong>Tambah Staff Internal</strong>: Cakupan Lokasi, Ikut Absen/Payroll, Lokasi Absen, Mode GPS (locked/multi/mobile), Lokasi Tambahan, Gaji Pokok, Tunjangan, Lembur &amp; Tarif/Jam, BPJS, NIK, Bank, Rekening, dan Tanggal Join.
+                        </p>
+                      </div>
+                      <div className="text-xs font-semibold text-brand">
+                        Pilih Import Lengkap &rarr;
+                      </div>
+                    </button>
+                  </div>
+
+                  <div className="bg-slate-50 border border-slate-200 rounded-md p-3 text-xs text-slate-600 leading-relaxed">
+                    Setiap karyawan tetap yang diimpor dengan status ikut absensi &amp; payroll otomatis dibuatkan akun login sekaligus masuk ke daftar penggajian bulanan internal (terpisah dari tagihan UCC/Invoice mitra).
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Switcher antar mode */}
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-md bg-slate-100 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (staffImportMode === "cepat") return;
+                        setStaffImportMode("cepat");
+                        setStaffImportInputKey((k) => k + 1);
+                        setStaffImportFileName("");
+                        setStaffImportRows([]);
+                        setStaffImportParseErr(null);
+                        setStaffImportResultErrors([]);
+                      }}
+                      className={`px-3 py-2 rounded text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                        staffImportMode === "cepat"
+                          ? "bg-white text-brand border border-slate-200"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      Import Cepat (10 Kolom)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (staffImportMode === "lengkap") return;
+                        setStaffImportMode("lengkap");
+                        setStaffImportInputKey((k) => k + 1);
+                        setStaffImportFileName("");
+                        setStaffImportRows([]);
+                        setStaffImportParseErr(null);
+                        setStaffImportResultErrors([]);
+                      }}
+                      className={`px-3 py-2 rounded text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                        staffImportMode === "lengkap"
+                          ? "bg-white text-brand border border-slate-200"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <ClipboardList className="w-3.5 h-3.5" />
+                      Import Lengkap (20 Kolom)
+                    </button>
+                  </div>
+
+                  <div className="bg-slate-50 border border-slate-200 rounded-md p-3 space-y-1.5 text-xs text-slate-600 leading-relaxed">
+                    {staffImportMode === "cepat" ? (
+                      <>
+                        <div className="font-semibold text-slate-800">Kolom Template Cepat Karyawan Tetap:</div>
+                        <div>
+                          <code>nama</code>, <code>jabatan</code>, <code>username</code>, <code>password</code>,{" "}
+                          <code>role</code> (super_admin/hr_admin/korlap/finance), <code>no_hp</code>,{" "}
+                          <code>gaji_pokok_bulanan</code>, <code>tunjangan</code> (opsional), <code>bank</code>,{" "}
+                          <code>no_rek</code>.
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="font-semibold text-slate-800">Kolom Template Lengkap Karyawan Tetap:</div>
+                        <div>
+                          <code>nama</code>, <code>jabatan</code>, <code>no_hp</code>, <code>username</code>,{" "}
+                          <code>password</code>, <code>role</code>, <code>cakupan_lokasi</code>,{" "}
+                          <code>ikut_absensi_payroll</code> (Ya/Tidak), <code>lokasi_absen</code>,{" "}
+                          <code>mode_gps</code> (locked/multi/mobile), <code>lokasi_absen_tambahan</code>,{" "}
+                          <code>gaji_pokok_bulanan</code>, <code>tunjangan</code>, <code>lembur_dibayar</code> (Ya/Tidak),{" "}
+                          <code>tarif_lembur_per_jam</code>, <code>ikut_bpjs</code> (Ya/Tidak),{" "}
+                          <code>nik</code> (opsional), <code>bank</code>, <code>no_rek</code>, <code>tgl_join</code>.
+                        </div>
+                      </>
+                    )}
+                    <div className="text-[11px] text-slate-500">
+                      Format kolom <strong>tunjangan</strong>: <code>Tunjangan Jabatan:500000; Tunjangan Makan:300000</code> (kosongkan bila Rp 0). Kolom multi-lokasi dipisah titik koma (<code>;</code>).
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-medium text-slate-700">
+                      Unggah File Excel {staffImportMode === "cepat" ? "Template Cepat" : "Template Lengkap"} (.xlsx)
+                    </label>
+                    <input
+                      key={staffImportInputKey}
+                      type="file"
+                      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        setStaffImportParseErr(null);
+                        setStaffImportResultErrors([]);
+                        if (!file) {
+                          setStaffImportFileName("");
+                          setStaffImportRows([]);
+                          return;
+                        }
+                        setStaffImportFileName(file.name);
+                        try {
+                          const parsed = await readExcelFile(file);
+                          const mapped: StaffExcelImportRow[] = parsed.rows.map((r) => {
+                            const extraAllowances: string[] = [];
+                            const baseTunj = r.tunjangan || r.tunjangan_tetap || "";
+                            if (baseTunj) extraAllowances.push(baseTunj);
+                            if (r.tunjangan_jabatan) extraAllowances.push(`Tunjangan Jabatan:${r.tunjangan_jabatan}`);
+                            if (r.tunjangan_transport) extraAllowances.push(`Tunjangan Transport:${r.tunjangan_transport}`);
+                            if (r.tunjangan_makan) extraAllowances.push(`Tunjangan Makan:${r.tunjangan_makan}`);
+                            return {
+                              nama: r.nama || r.nama_lengkap || "",
+                              jabatan: r.jabatan || r.posisi || r.jabatan_posisi || "",
+                              username: r.username || r.username_login || r.user || "",
+                              password: r.password || r.password_login || r.sandi || "",
+                              role: r.role || r.template_role || r.hak_akses || "",
+                              noHp: r.no_hp || r.nohp || r.hp || r.telepon || r.no_hp_wa || "",
+                              cakupanLokasi: r.cakupan_lokasi || r.lokasi_kelola || r.scope_lokasi || "",
+                              ikutAbsensiPayroll:
+                                r.ikut_absensi_payroll || r.ikut_absensi || r.ikut_payroll || "",
+                              lokasiAbsen: r.lokasi_absen || r.lokasi_utama_absen || r.lokasi || "",
+                              modeGps: r.mode_gps || r.aturan_gps || r.gps_mode || "",
+                              lokasiAbsenTambahan:
+                                r.lokasi_absen_tambahan || r.lokasi_tambahan || "",
+                              gajiPokokBulanan:
+                                r.gaji_pokok_bulanan || r.gaji_pokok || r.gaji || "",
+                              tunjangan: extraAllowances.join("; "),
+                              lemburDibayar: r.lembur_dibayar || r.aturan_lembur || r.lembur || "",
+                              tarifLemburPerJam:
+                                r.tarif_lembur_per_jam || r.tarif_lembur || r.lembur_per_jam || "",
+                              ikutBpjs: r.ikut_bpjs || r.bpjs || r.bpjs_kantor || "",
+                              nik: r.nik || r.nik_16_digit || "",
+                              noKk: r.no_kk || r.nokk || "",
+                              bank: r.bank || r.nama_bank || r.bank_transfer || "",
+                              noRek: r.no_rek || r.norek || r.no_rekening || r.rekening || "",
+                              tglJoin: r.tgl_join || r.tanggal_join || r.tgl_masuk || "",
+                              aktif: r.aktif || r.status || "",
+                            };
+                          });
+                          if (mapped.length === 0) {
+                            setStaffImportParseErr("File tidak berisi baris data staff di bawah header.");
+                            setStaffImportRows([]);
+                            return;
+                          }
+                          setStaffImportRows(mapped);
+                        } catch (err) {
+                          setStaffImportRows([]);
+                          setStaffImportParseErr(
+                            err instanceof Error
+                              ? err.message
+                              : "Gagal membaca file Excel (.xlsx). Pastikan file sesuai template."
+                          );
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                    />
+                  </div>
+
+                  {staffImportParseErr && (
+                    <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs">
+                      {staffImportParseErr}
+                    </div>
+                  )}
+
+                  {staffImportRows.length > 0 && (
+                    <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 space-y-2 text-[13px]">
+                      <div className="font-semibold text-slate-900">
+                        Pratinjau {staffImportRows.length} Baris dari {staffImportFileName}
+                      </div>
+                      <div className="overflow-x-auto max-h-48 overflow-y-auto border border-slate-200 rounded bg-white">
+                        <table className="w-full text-xs">
+                          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                            <tr>
+                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Nama</th>
+                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Jabatan</th>
+                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Username</th>
+                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Role</th>
+                              <th className="text-right px-2.5 py-1.5 font-semibold whitespace-nowrap">Gaji Pokok</th>
+                              {staffImportMode === "lengkap" && (
+                                <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">GPS / BPJS</th>
+                              )}
+                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Rekening</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {staffImportRows.slice(0, 8).map((r, i) => {
+                              const gajiNum = Number((r.gajiPokokBulanan || "").replace(/[^\d]/g, "")) || 0;
+                              return (
+                                <tr key={`${r.username}-${i}`}>
+                                  <td className="px-2.5 py-1.5 font-medium text-slate-800 whitespace-nowrap">
+                                    {r.nama || "(Tanpa Nama)"}
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
+                                    {r.jabatan || "-"}
+                                  </td>
+                                  <td className="px-2.5 py-1.5 font-mono text-slate-600 whitespace-nowrap">
+                                    @{r.username || "-"}
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
+                                    {r.role || "hr_admin"}
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-right tabular font-medium text-slate-800 whitespace-nowrap">
+                                    {gajiNum > 0 ? fmtRp(gajiNum) : "-"}
+                                  </td>
+                                  {staffImportMode === "lengkap" && (
+                                    <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
+                                      {(r.modeGps || "locked")} &bull; BPJS {r.ikutBpjs || "Ya"}
+                                    </td>
+                                  )}
+                                  <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap tabular">
+                                    {[r.bank, r.noRek].filter(Boolean).join(" • ") || "-"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                      {staffImportRows.length > 8 && (
+                        <div className="text-xs text-slate-500">
+                          +{staffImportRows.length - 8} baris lainnya siap divalidasi saat import.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {staffImportResultErrors.length > 0 && (
+                    <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-xs space-y-1 max-h-36 overflow-y-auto">
+                      <div className="font-semibold">Catatan Validasi:</div>
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        {staffImportResultErrors.map((msg, i) => (
+                          <li key={i}>{msg}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap justify-between items-center gap-2 pt-3 border-t border-slate-100 text-[13px]">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const hqLoc =
+                            data.locations.find((l) => l.id === defaultHqId) || data.locations[0];
+                          const defaultBank = data.banks[0] || "BCA";
+                          if (staffImportMode === "cepat") {
+                            await downloadExcel({
+                              filename: "template_import_staff_tetap_cepat.xlsx",
+                              sheetName: "Staff Tetap Cepat",
+                              columns: [
+                                { header: "nama", kind: "text", minWidth: 24 },
+                                { header: "jabatan", kind: "text", minWidth: 22 },
+                                { header: "username", kind: "text", minWidth: 16 },
+                                { header: "password", kind: "text", minWidth: 14 },
+                                { header: "role", kind: "text", minWidth: 14 },
+                                { header: "no_hp", kind: "text", minWidth: 16 },
+                                { header: "gaji_pokok_bulanan", kind: "currency", minWidth: 18 },
+                                { header: "tunjangan", kind: "text", minWidth: 34 },
+                                { header: "bank", kind: "text", minWidth: 12 },
+                                { header: "no_rek", kind: "text", minWidth: 20 },
+                              ],
+                              rows: [
+                                [
+                                  "Rina Kartika",
+                                  "Staff HRD & Rekrutmen",
+                                  "rina.hrd",
+                                  "staff123",
+                                  "hr_admin",
+                                  "081220110088",
+                                  4500000,
+                                  "Tunjangan Jabatan:500000; Tunjangan Makan:300000",
+                                  defaultBank,
+                                  "2820410088",
+                                ],
+                              ],
+                              preformatBlankRows: 100,
+                              autoFilter: false,
+                            });
+                            showToast("Template Import Cepat Karyawan Tetap (.xlsx) berhasil diunduh.");
+                          } else {
+                            await downloadExcel({
+                              filename: "template_import_staff_tetap_lengkap.xlsx",
+                              sheetName: "Staff Tetap Lengkap",
+                              columns: [
+                                { header: "nama", kind: "text", minWidth: 24 },
+                                { header: "jabatan", kind: "text", minWidth: 22 },
+                                { header: "no_hp", kind: "text", minWidth: 16 },
+                                { header: "username", kind: "text", minWidth: 16 },
+                                { header: "password", kind: "text", minWidth: 14 },
+                                { header: "role", kind: "text", minWidth: 14 },
+                                { header: "cakupan_lokasi", kind: "text", minWidth: 24 },
+                                { header: "ikut_absensi_payroll", kind: "text", minWidth: 18 },
+                                { header: "lokasi_absen", kind: "text", minWidth: 24 },
+                                { header: "mode_gps", kind: "text", minWidth: 12 },
+                                { header: "lokasi_absen_tambahan", kind: "text", minWidth: 24 },
+                                { header: "gaji_pokok_bulanan", kind: "currency", minWidth: 18 },
+                                { header: "tunjangan", kind: "text", minWidth: 36 },
+                                { header: "lembur_dibayar", kind: "text", minWidth: 14 },
+                                { header: "tarif_lembur_per_jam", kind: "currency", minWidth: 18 },
+                                { header: "ikut_bpjs", kind: "text", minWidth: 12 },
+                                { header: "nik", kind: "text", minWidth: 20 },
+                                { header: "bank", kind: "text", minWidth: 12 },
+                                { header: "no_rek", kind: "text", minWidth: 20 },
+                                { header: "tgl_join", kind: "date", minWidth: 14 },
+                              ],
+                              rows: [
+                                [
+                                  "Rina Kartika",
+                                  "Staff HRD & Rekrutmen",
+                                  "081220110088",
+                                  "rina.hrd",
+                                  "staff123",
+                                  "hr_admin",
+                                  "",
+                                  "Ya",
+                                  hqLoc?.nama || "Kantor Pusat",
+                                  "locked",
+                                  "",
+                                  4500000,
+                                  "Tunjangan Jabatan:500000; Tunjangan Makan:300000",
+                                  "Tidak",
+                                  0,
+                                  "Ya",
+                                  "3273010101960011",
+                                  defaultBank,
+                                  "2820410088",
+                                  TODAY_DATE,
+                                ],
+                              ],
+                              preformatBlankRows: 100,
+                              autoFilter: false,
+                            });
+                            showToast("Template Import Lengkap Karyawan Tetap (.xlsx) berhasil diunduh.");
+                          }
+                        } catch {
+                          showToast("Gagal membuat template Excel.");
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-4 h-4" />
+                      {staffImportMode === "cepat"
+                        ? "Download Template Cepat"
+                        : "Download Template Lengkap"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={staffImportRows.length === 0}
+                      onClick={() => {
+                        const res = importStaffAccountsFromExcel(staffImportRows, {
+                          mode: staffImportMode,
+                        });
+                        if (res.errors.length > 0) {
+                          setStaffImportResultErrors(res.errors);
+                          if (res.added > 0) setStaffImportRows([]);
+                        } else {
+                          setShowStaffImport(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                    >
+                      Konfirmasi Import
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}

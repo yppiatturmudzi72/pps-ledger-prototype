@@ -34,7 +34,7 @@ export function FinanceAssetsPanel({ month, locked }: { month: string; locked: b
   const [purchaseDate, setPurchaseDate] = useState(TODAY_DATE);
   const [purchaseCost, setPurchaseCost] = useState("");
   const [residualValue, setResidualValue] = useState("0");
-  const [usefulLifeMonths, setUsefulLifeMonths] = useState("48");
+  const [usefulLifeYears, setUsefulLifeYears] = useState("4");
   const [lokasiId, setLokasiId] = useState("");
   const [accountId, setAccountId] = useState(accounts[0]?.id || "");
   const [recordCashOut, setRecordCashOut] = useState(true);
@@ -49,7 +49,7 @@ export function FinanceAssetsPanel({ month, locked }: { month: string; locked: b
     setPurchaseDate(TODAY_DATE);
     setPurchaseCost("");
     setResidualValue("0");
-    setUsefulLifeMonths("48");
+    setUsefulLifeYears("4");
     setLokasiId("loc-hq");
     setAccountId(accounts[0]?.id || "");
     setRecordCashOut(true);
@@ -66,7 +66,8 @@ export function FinanceAssetsPanel({ month, locked }: { month: string; locked: b
     setPurchaseDate(a.purchaseDate);
     setPurchaseCost(String(a.purchaseCost));
     setResidualValue(String(a.residualValue));
-    setUsefulLifeMonths(String(a.usefulLifeMonths));
+    const yrs = a.usefulLifeMonths / 12;
+    setUsefulLifeYears(Number.isInteger(yrs) ? String(yrs) : String(Number(yrs.toFixed(1))));
     setLokasiId(a.lokasiId || "");
     setAccountId(a.accountId || accounts[0]?.id || "");
     setRecordCashOut(Boolean(a.recordPurchaseCashOut));
@@ -78,6 +79,7 @@ export function FinanceAssetsPanel({ month, locked }: { month: string; locked: b
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErr(null);
+    const lifeMonths = Math.max(1, Math.round((Number(usefulLifeYears) || 1) * 12));
     const res = saveFixedAsset({
       id: editing?.id,
       kode,
@@ -86,7 +88,7 @@ export function FinanceAssetsPanel({ month, locked }: { month: string; locked: b
       purchaseDate,
       purchaseCost: Number(purchaseCost || 0),
       residualValue: Number(residualValue || 0),
-      usefulLifeMonths: Number(usefulLifeMonths || 12),
+      usefulLifeMonths: lifeMonths,
       lokasiId: lokasiId || undefined,
       accountId: !editing && recordCashOut ? accountId : editing?.accountId,
       recordPurchaseCashOut: !editing ? recordCashOut : editing?.recordPurchaseCashOut,
@@ -241,12 +243,26 @@ export function FinanceAssetsPanel({ month, locked }: { month: string; locked: b
                 <NumericInput value={purchaseCost} onValueChange={setPurchaseCost} formatThousands prefix="Rp" placeholder="12.000.000" className="w-full px-3 py-2 rounded-md border border-slate-300 text-xs" required />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Nilai Sisa</label>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Nilai Sisa (Opsional)</label>
                 <NumericInput value={residualValue} onValueChange={setResidualValue} formatThousands prefix="Rp" placeholder="0" className="w-full px-3 py-2 rounded-md border border-slate-300 text-xs" />
+                <div className="text-[10px] text-slate-400 mt-0.5">Kosongkan / Rp 0 jika habis disusutkan</div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Umur (Bulan)</label>
-                <NumericInput value={usefulLifeMonths} onValueChange={setUsefulLifeMonths} maxLength={3} placeholder="48" className="w-full px-3 py-2 rounded-md border border-slate-300 text-xs" required />
+                <label className="block text-xs font-medium text-slate-600 mb-1">Umur Ekonomis (Tahun)</label>
+                <input
+                  type="number"
+                  min={0.5}
+                  max={50}
+                  step={0.5}
+                  value={usefulLifeYears}
+                  onChange={(e) => setUsefulLifeYears(e.target.value)}
+                  placeholder="4"
+                  className="w-full px-3 py-2 rounded-md border border-slate-300 text-xs tabular"
+                  required
+                />
+                <div className="text-[10px] text-slate-500 mt-0.5 tabular">
+                  = {Math.max(1, Math.round((Number(usefulLifeYears) || 1) * 12))} bulan (garis lurus)
+                </div>
               </div>
             </div>
             <div>

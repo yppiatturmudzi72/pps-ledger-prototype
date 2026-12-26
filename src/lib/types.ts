@@ -403,6 +403,8 @@ export interface LeaveRequest {
 
 export type LoanStatus = "Menunggu" | "Diproses" | "Dicairkan" | "Ditolak" | "Dibatalkan";
 
+export type LoanLimitBasis = "gross" | "net_before_kasbon";
+
 export interface LoanRequest {
   id: string;
   kode: string;
@@ -410,6 +412,9 @@ export interface LoanRequest {
   periode: string;
   nominal: number;
   biayaAdmin: number;
+  bungaPercent?: number;
+  bungaNominal?: number;
+  totalPotong?: number; // Pokok + Bunga yang dipotong di Payroll (Admin dipotong di awal transfer)
   diterima: number;
   limitSaatAjuan: number;
   bank: string;
@@ -459,6 +464,9 @@ export interface AppSettings {
   weekdaysOnly: boolean;
   overrideMode: "auto" | "force_open" | "force_closed";
   limitPercent: number;
+  limitBasis?: LoanLimitBasis;
+  maxLoanNominal?: number; // Opsional batas plafon nominal maksimal (Rp); 0 = tanpa batas nominal
+  loanInterestPercent?: number; // Tarif bunga / jasa koperasi flat (%) per pengajuan
   minLoan: number;
   loanStep: number;
   flatAdminFee: number;
@@ -646,6 +654,10 @@ export interface PayrollSummary {
   periodLabel?: string;
   periodRange?: string;
   totalKasbonAktif: number;
+  gajiBersihSebelumKasbon: number;
+  limitBasis: LoanLimitBasis;
+  basisGajiLimit: number;
+  maxLoanNominal: number;
   maxCap: number;
   sisaLimit: number;
 }

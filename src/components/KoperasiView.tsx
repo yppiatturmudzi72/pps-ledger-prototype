@@ -158,6 +158,11 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                   </div>
                   <div className="text-right shrink-0">
                     <div className="text-[15px] font-bold tabular text-slate-900">{fmtRp(l.nominal)}</div>
+                    {(l.bungaNominal || 0) > 0 && (
+                      <div className="text-[11px] text-slate-500 tabular">
+                        Bunga {l.bungaPercent || 0}% ({fmtRp(l.bungaNominal || 0)}) &bull; Potong {fmtRp(l.totalPotong ?? (l.nominal + (l.bungaNominal || 0)))}
+                      </div>
+                    )}
                     {l.buktiTransfer && (
                       <button onClick={() => setViewProof(l)} className="underline text-xs text-slate-500 hover:text-brand cursor-pointer">Bukti TF</button>
                     )}
@@ -236,7 +241,14 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                     <div className="font-medium text-slate-900">{l.bank}</div>
                     <div className="text-xs text-slate-500 tabular">{l.noRek}</div>
                   </td>
-                  <td className="py-3 px-2.5 2xl:px-3.5 text-right font-bold tabular whitespace-nowrap text-slate-900">{fmtRp(l.nominal)}</td>
+                  <td className="py-3 px-2.5 2xl:px-3.5 text-right tabular whitespace-nowrap">
+                    <div className="font-bold text-slate-900">{fmtRp(l.nominal)}</div>
+                    {(l.bungaNominal || 0) > 0 && (
+                      <div className="text-[11px] text-slate-500">
+                        + Bunga {fmtRp(l.bungaNominal || 0)} &rarr; Potong {fmtRp(l.totalPotong ?? (l.nominal + (l.bungaNominal || 0)))}
+                      </div>
+                    )}
+                  </td>
                   <td className="py-3 px-2.5 2xl:px-3.5 whitespace-nowrap">
                     <StatusBadge status={l.status} />
                     {l.buktiTransfer && (
@@ -309,13 +321,21 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
             <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 space-y-1.5 text-[13px]">
               <div className="flex justify-between gap-2"><span className="text-slate-500">Penerima</span><strong className="text-slate-900 text-right">{data.employees.find((e) => e.id === disburseLoanObj.karyawanId)?.nama}</strong></div>
               <div className="flex justify-between gap-2"><span className="text-slate-500">Rekening</span><span className="tabular text-slate-800">{disburseLoanObj.bank} &bull; {disburseLoanObj.noRek}</span></div>
-              <div className="flex justify-between gap-2 pt-1 border-t border-slate-200/70"><span className="text-slate-500">Transfer</span><strong className="tabular text-base text-slate-900">{fmtRp(disburseLoanObj.diterima)}</strong></div>
+              <div className="flex justify-between gap-2"><span className="text-slate-500">Pokok Pinjaman</span><span className="tabular text-slate-800">{fmtRp(disburseLoanObj.nominal)}</span></div>
+              {disburseLoanObj.biayaAdmin > 0 && (
+                <div className="flex justify-between gap-2"><span className="text-slate-500">Admin (Potong di Awal)</span><span className="tabular text-slate-800">- {fmtRp(disburseLoanObj.biayaAdmin)}</span></div>
+              )}
+              <div className="flex justify-between gap-2 pt-1 border-t border-slate-200/70"><span className="text-slate-500">Uang Ditransfer</span><strong className="tabular text-base text-emerald-700">{fmtRp(disburseLoanObj.diterima)}</strong></div>
+              {(disburseLoanObj.bungaNominal || 0) > 0 && (
+                <div className="flex justify-between gap-2 text-xs text-slate-600"><span>Bunga Koperasi ({disburseLoanObj.bungaPercent || 0}%)</span><span className="tabular">+ {fmtRp(disburseLoanObj.bungaNominal || 0)}</span></div>
+              )}
+              <div className="flex justify-between gap-2 text-xs font-semibold text-slate-800"><span>Total Potong Payroll</span><span className="tabular">{fmtRp(disburseLoanObj.totalPotong ?? (disburseLoanObj.nominal + (disburseLoanObj.bungaNominal || 0)))}</span></div>
             </div>
             <div>
               <label className="block text-[13px] font-medium text-slate-700 mb-1.5">Unggah Bukti Transfer (Opsional di Demo)</label>
               <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={(e) => setProofFileName(e.target.files?.[0]?.name || "")} className="w-full px-2.5 py-2 rounded-md border border-slate-300 text-[13px]" />
             </div>
-            <div className="text-xs text-slate-500 leading-relaxed">Auto-sync: otomatis menambahkan potongan <strong className="text-slate-700">Kasbon Koperasi</strong> di payroll {fmtMonthId(disburseLoanObj.periode || CURRENT_PERIOD)}.</div>
+            <div className="text-xs text-slate-500 leading-relaxed">Auto-sync: otomatis menambahkan potongan <strong className="text-slate-700">Kasbon Koperasi ({fmtRp(disburseLoanObj.totalPotong ?? (disburseLoanObj.nominal + (disburseLoanObj.bungaNominal || 0)))})</strong> di payroll {fmtMonthId(disburseLoanObj.periode || CURRENT_PERIOD)}.</div>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button
                 type="button"
@@ -378,7 +398,10 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
               <Select value={manualEmpId} onChange={(e) => setManualEmpId(e.target.value)} className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
                 {data.employees.filter((e) => e.status === "Aktif").map((e) => <option key={e.id} value={e.id}>{e.nama}</option>)}
               </Select>
-              <div className="text-xs text-slate-500 tabular mt-1.5">Gaji berjalan: {fmtRp(manualSum.gajiKotor)} &bull; Sisa limit: <strong className="text-slate-900">{fmtRp(manualSum.sisaLimit)}</strong></div>
+              <div className="text-xs text-slate-500 tabular mt-1.5">
+                Basis ({manualSum.limitBasis === "net_before_kasbon" ? "Gaji Bersih" : "Gaji Kotor"}): {fmtRp(manualSum.basisGajiLimit)} &bull; Sisa limit:{" "}
+                <strong className="text-slate-900">{fmtRp(manualSum.sisaLimit)}</strong>
+              </div>
             </div>
             <div>
               <label className="block text-[13px] font-medium text-slate-700 mb-1">Nominal Pinjaman*</label>
@@ -392,6 +415,17 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                 placeholder="200.000"
                 className="w-full px-3 py-2 rounded-md border border-slate-300"
               />
+              {manualNom > 0 && (() => {
+                const bp = Math.max(0, Number(data.settings.loanInterestPercent) || 0);
+                const bn = Math.round((manualNom * bp) / 100);
+                return (
+                  <div className="text-[11px] text-slate-500 tabular mt-1">
+                    Transfer: <strong className="text-slate-800">{fmtRp(Math.max(0, manualNom - data.settings.flatAdminFee))}</strong>
+                    {bp > 0 ? <> &bull; Bunga {bp}%: <strong className="text-slate-800">{fmtRp(bn)}</strong></> : null}
+                    {" "}&bull; Potong payroll: <strong className="text-brand">{fmtRp(manualNom + bn)}</strong>
+                  </div>
+                );
+              })()}
             </div>
             <div>
               <label className="block text-[13px] font-medium text-slate-700 mb-1">Catatan</label>

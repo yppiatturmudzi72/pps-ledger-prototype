@@ -156,6 +156,7 @@ export async function downloadFinanceExcel(
     { label: "  Pendapatan Jasa / Invoice Mitra (DPP)", cur: st.revenueUccDpp, prv: prev.revenueUccDpp },
     { label: "  Pendapatan Usaha / Non-UCC", cur: st.revenueDirect, prv: prev.revenueDirect },
     { label: "  Pendapatan Admin Koperasi", cur: st.revenueLoanAdmin, prv: prev.revenueLoanAdmin },
+    { label: "  Pendapatan Bunga / Jasa Koperasi", cur: st.revenueLoanInterest, prv: prev.revenueLoanInterest },
     { label: "  Pemulihan Biaya (Seragam / Admin Bank)", cur: st.revenueRecovery, prv: prev.revenueRecovery },
     { label: "  Pendapatan Lain-lain", cur: st.revenueOther, prv: prev.revenueOther },
     { label: "TOTAL PENDAPATAN", cur: st.totalRevenue, prv: prev.totalRevenue, subtotal: true },
@@ -277,11 +278,15 @@ export async function downloadFinanceExcel(
     ["Aset", "Aset Tetap (Nilai Buku)", st.balanceFixedAssetBookValue, false],
     ["Aset", "TOTAL ASET", st.totalAssets, true],
     ["Kewajiban", "Hutang Gaji (Payroll Terkunci)", st.balancePayrollPayable, false],
+    ["Kewajiban", "Hutang Usaha (Biaya Disetujui)", st.balanceAccountsPayable, false],
     ["Kewajiban", "Titipan / Hutang BPJS", st.balanceBpjsPayable, false],
-    ["Kewajiban", "Hutang PPN Neto", st.balancePpnPayable, false],
+    ["Kewajiban", "Hutang PPN Neto (Kumulatif)", st.balancePpnPayable, false],
     ["Kewajiban", "Hutang Usaha / Leasing / Pinjaman", st.balanceOtherLiabilities, false],
     ["Kewajiban", "TOTAL KEWAJIBAN", st.totalLiabilities, true],
-    ["Ekuitas", "Modal & Laba Ditahan (Bersih)", st.balanceEquityNet, true],
+    ["Ekuitas", "Modal & Saldo Awal", st.balanceEquityPaidIn, false],
+    ["Ekuitas", "Prive / Penarikan Pemilik", -st.balanceEquityDrawings, false],
+    ["Ekuitas", "Laba Ditahan & Periode Berjalan", st.balanceRetainedEarnings, false],
+    ["Ekuitas", "TOTAL EKUITAS", st.balanceEquityNet, true],
   ];
   bsRows.forEach(([grp, label, val, bold], idx) => {
     const r = shBs.getRow(bsHr + 1 + idx);
@@ -291,7 +296,7 @@ export async function downloadFinanceExcel(
     r.getCell(3).numFmt = FMT_CURRENCY;
     r.getCell(3).alignment = { vertical: "middle", horizontal: "right" };
     if (bold) {
-      styleSummaryRow(r, 3, label.startsWith("TOTAL ASET") || grp === "Ekuitas");
+      styleSummaryRow(r, 3, label.startsWith("TOTAL ASET") || label.startsWith("TOTAL EKUITAS"));
     } else {
       r.height = 19;
       for (let c = 1; c <= 3; c++) {
@@ -433,7 +438,8 @@ export async function downloadFinanceExcel(
   const taxRows: [string, number, string, boolean][] = [
     ["PPN Keluaran (Invoice / Pendapatan)", st.ppnOutput, "Diterbitkan ke pelanggan/mitra", false],
     ["PPN Masukan (Pembelian / Aset)", st.ppnInput, "PPN dari transaksi pengeluaran", false],
-    ["PPN Kurang Bayar Neto", st.ppnNetPayable, "PPN Keluaran dikurangi Masukan", true],
+    ["PPN Sudah Disetor", st.ppnPaid, "Setoran PPN periode berjalan tercatat", false],
+    ["PPN Kurang Bayar Neto", st.ppnNetPayable, "PPN Keluaran dikurangi Masukan dan Setoran", true],
     ["PPh 23 Dibayar di Muka", st.pph23Prepaid, "Bukti potong dari pelunasan invoice mitra", false],
     ["BPJS Terpotong dari Payroll", st.bpjsWithheld, "Akumulasi JHT/JP/Kes/BPU periode ini", false],
     ["BPJS Sudah Disetor", st.bpjsPaid, "Pembayaran titipan BPJS tercatat", false],

@@ -29,6 +29,7 @@ export const DEFAULT_FINANCE_CATEGORIES: FinanceCategory[] = [
   { id: "cat-inc-direct", kode: "4-102", nama: "Penjualan / Pendapatan Usaha", group: "income", isSystem: true, active: true, description: "Pendapatan langsung non-UCC (mode Direct / Hybrid)." },
   { id: "cat-inc-admin-koperasi", kode: "4-201", nama: "Pendapatan Admin Koperasi", group: "income", isSystem: true, active: true, description: "Biaya admin otomatis dari pencairan kasbon." },
   { id: "cat-inc-recovery", kode: "4-202", nama: "Pemulihan Biaya (Seragam / Admin Bank)", group: "income", isSystem: true, active: true, description: "Penggantian biaya seragam, APD, atau transfer bank dari potongan gaji." },
+  { id: "cat-inc-bunga-koperasi", kode: "4-203", nama: "Pendapatan Bunga / Jasa Koperasi", group: "income", isSystem: true, active: true, description: "Pendapatan jasa/bunga otomatis dari pencairan kasbon karyawan." },
   { id: "cat-inc-other", kode: "4-209", nama: "Pendapatan Lain-lain / Bunga Bank", group: "income", active: true },
 
   // HPP / Biaya Langsung Proyek
@@ -385,6 +386,14 @@ export function monthDiffInclusive(fromYm: string, toYm: string): number {
   return (ty - fy) * 12 + (tm - fm) + 1;
 }
 
+export function endOfMonthIso(ym: string): string {
+  const [yStr, mStr] = ym.split("-");
+  const y = Number(yStr) || 2026;
+  const m = Number(mStr) || 1;
+  const lastDay = new Date(y, m, 0).getDate();
+  return `${y}-${String(m).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+}
+
 /** Hitung penyusutan garis lurus aset untuk satu bulan tertentu & akumulasi hingga bulan tersebut. */
 export function computeAssetDepreciation(
   asset: FixedAsset,
@@ -474,21 +483,27 @@ export interface ArInvoiceItem {
   payments: InvoicePayment[];
 }
 
-export function computeArItems(data: AppDataState, asOfDate = TODAY_DATE): ArInvoiceItem[] {
+export function computeArItems(
+  data: AppDataState,
+  asOfDate = TODAY_DATE,
+  upToPeriod?: string
+): ArInvoiceItem[] {
   const businessMode = data.settings.businessMode || "hybrid";
   if (businessMode === "direct") return [];
   const allPayments = data.invoicePayments || [];
   const locMap = new Map(data.locations.map((l) => [l.id, l]));
 
   return (data.uccRecords || [])
-    .filter((rec) => Boolean(rec.invoiceNumber && rec.snapshot))
+    .filter((rec) => Boolean(rec.invoiceNumber && rec.snapshot) && (!upToPeriod || rec.periode <= upToPeriod))
     .map((rec) => {
       const snap = rec.snapshot!;
       const loc = locMap.get(rec.lokasiId);
       const topDays = Math.max(0, Number(loc?.uccConfig?.topDays) || 30);
       const issuedDate = (rec.invoiceIssuedAt || `${rec.periode}-28`).slice(0, 10);
       const dueDate = addDaysIso(issuedDate, topDays);
-      const payments = allPayments.filter((p) => p.uccRecordId === rec.id);
+      const payments = allPayments.filter(
+        (p) => p.uccRecordId === rec.id && (!upToPeriod || p.periodeBayar <= upToPeriod)
+      );
       const paidKasTotal = payments.reduce((s, p) => s + (p.nominalKas || 0), 0);
       const paidPph23Total = payments.reduce((s, p) => s + (p.pph23Nominal || 0), 0);
       const paidFeeAdjTotal = payments.reduce((s, p) => s + (p.bankFeeOrAdjustment || 0), 0);
@@ -611,29 +626,35 @@ export function computePayrollFinanceBreakdown(
     });
   });
 
-  // Cek apakah sudah ada transaksi settlement payroll/BPJS untuk bulan ini
+  // Cek masing-masing periode/batch terkunci secara terpisah agar multi-batch (misal susulan per lokasi) akurat
   const txs = data.financeTransactions || [];
-  const hasPaidPayrollTx = txs.some(
-    (t) =>
-      t.sourceType === "payroll_settlement" &&
-      t.status === "Dibayar" &&
-      (t.periode === periode || relevantPeriods.some((p) => t.sourceId === p.id))
-  );
+  const isPeriodSettledByTx = (periodId: string) =>
+    txs.some(
+      (t) =>
+        t.sourceType === "payroll_settlement" &&
+        t.status === "Dibayar" &&
+        (t.sourceId === periodId || (!t.sourceId && t.periode === periode))
+    );
+
+  const unpaidLockedPeriods = lockedPeriods.filter((p) => !isPeriodSettledByTx(p.id));
+  let unpaidLockedAmount = 0;
+  if (unpaidLockedPeriods.length > 0) {
+    if (unpaidLockedPeriods.some((p) => !p.lokasiId)) {
+      unpaidLockedAmount = netPayableTotal;
+    } else {
+      const lockedLocIds = new Set(unpaidLockedPeriods.map((p) => p.lokasiId).filter(Boolean));
+      lockedLocIds.forEach((lid) => {
+        unpaidLockedAmount += byLocation.get(lid!)?.netPayable || 0;
+      });
+    }
+  }
+
   const bpjsSettled = txs.some(
     (t) =>
       t.sourceType === "bpjs_settlement" &&
       t.status === "Dibayar" &&
       t.periode === periode
   );
-
-  // Jika ada periode Dibayar tapi belum punya ftx payroll_settlement (mis. status diubah langsung), anggap lunas.
-  const isAllPaid = paidPeriods.length > 0 || hasPaidPayrollTx;
-  const unpaidLockedAmount =
-    !isAllPaid && lockedPeriods.length > 0
-      ? netPayableTotal
-      : !isAllPaid && regularPeriod?.status === "Terkunci"
-        ? netPayableTotal
-        : 0;
 
   return {
     periode,
@@ -643,10 +664,10 @@ export function computePayrollFinanceBreakdown(
     recoveryIncomeTotal: Math.round(recoveryIncomeTotal),
     kasbonOffsetTotal: Math.round(kasbonOffsetTotal),
     netPayableTotal: Math.round(netPayableTotal),
-    lockedPeriodCount: lockedPeriods.length,
+    lockedPeriodCount: unpaidLockedPeriods.length,
     paidPeriodCount: paidPeriods.length,
     unpaidLockedAmount: Math.round(unpaidLockedAmount),
-    unpaidLockedPeriodIds: lockedPeriods.map((p) => p.id),
+    unpaidLockedPeriodIds: unpaidLockedPeriods.map((p) => p.id),
     bpjsSettled,
     byLocation,
   };
@@ -822,9 +843,14 @@ export interface AccountBalanceSummary {
   currentBalance: number;
 }
 
-export function computeAccountBalances(data: AppDataState): AccountBalanceSummary[] {
+export function computeAccountBalances(
+  data: AppDataState,
+  asOfDate?: string
+): AccountBalanceSummary[] {
   const accounts = resolveFinanceAccounts(data);
-  const ledger = buildUnifiedLedger(data).filter((r) => r.status === "Dibayar");
+  const ledger = buildUnifiedLedger(data).filter(
+    (r) => r.status === "Dibayar" && (!asOfDate || r.tanggal <= asOfDate)
+  );
 
   return accounts.map((acc) => {
     let inflow = 0;
@@ -855,6 +881,7 @@ export interface FinancialStatements {
   revenueUccDpp: number;
   revenueDirect: number;
   revenueLoanAdmin: number;
+  revenueLoanInterest: number;
   revenueRecovery: number;
   revenueOther: number;
   totalRevenue: number;
@@ -878,16 +905,17 @@ export interface FinancialStatements {
   cashFlowInvesting: number; // Pembelian aset
   cashFlowFinancing: number; // Modal masuk - prive - bayar pokok hutang
   netCashFlow: number;
-  // Pajak & BPJS
+  // Pajak & BPJS (Periode berjalan & posisi akumulasi)
   ppnOutput: number;
   ppnInput: number;
+  ppnPaid: number;
   ppnNetPayable: number;
   pph23Prepaid: number;
   bpjsWithheld: number;
   bpjsPaid: number;
   bpjsOutstanding: number;
   otherTaxPaid: number;
-  // Neraca Sederhana (As of end of month / current)
+  // Neraca Sederhana (Cut-off konsisten akhir bulan `periode`)
   balanceCashTotal: number;
   balanceArOutstanding: number;
   balanceKasbonReceivable: number;
@@ -897,9 +925,13 @@ export interface FinancialStatements {
   balancePayrollPayable: number;
   balanceBpjsPayable: number;
   balancePpnPayable: number;
+  balanceAccountsPayable: number; // Pengeluaran Disetujui yang belum dibayar
   balanceOtherLiabilities: number;
   totalLiabilities: number;
-  balanceEquityNet: number; // Implied/Total Ekuitas (Modal + Laba Ditahan - Prive)
+  balanceEquityPaidIn: number; // Saldo Awal + Setoran Modal s.d. akhir periode
+  balanceEquityDrawings: number; // Prive / Penarikan s.d. akhir periode
+  balanceRetainedEarnings: number; // Laba Ditahan & Berjalan s.d. akhir periode
+  balanceEquityNet: number; // Total Ekuitas (PaidIn - Drawings + RetainedEarnings = Total Assets - Total Liabilities)
   // Breakdown Margin per Lokasi / Mitra
   siteMargins: {
     lokasiId: string;
@@ -923,15 +955,16 @@ export function computeFinancialStatements(
   const cats = resolveFinanceCategories(data);
   const catMap = new Map(cats.map((c) => [c.id, c]));
   const payroll = computePayrollFinanceBreakdown(data, periode);
+  const cutoffDate = endOfMonthIso(periode);
 
   // 1. Pendapatan Invoice UCC (Akrual dari DPP invoice terbit pada bulan periode)
   let revenueUccDpp = 0;
   let ppnOutput = 0;
-  const arItems = computeArItems(data);
+  const arItemsAsOf = computeArItems(data, cutoffDate, periode);
   const siteRevenueMap = new Map<string, number>();
 
   if (businessMode !== "direct") {
-    arItems.forEach((ar) => {
+    arItemsAsOf.forEach((ar) => {
       if (ar.periode === periode) {
         revenueUccDpp += ar.dppTotal;
         ppnOutput += ar.ppnNominal;
@@ -940,15 +973,17 @@ export function computeFinancialStatements(
     });
   }
 
-  // 2. Pendapatan Admin Koperasi (dari kasbon dicairkan bulan periode)
-  const revenueLoanAdmin = (data.loans || [])
-    .filter((l) => l.status === "Dicairkan" && l.periode === periode)
-    .reduce((s, l) => s + (l.biayaAdmin || 0), 0);
+  // 2. Pendapatan Admin & Bunga Koperasi (dari kasbon dicairkan bulan periode)
+  const disbursedMonthLoans = (data.loans || []).filter(
+    (l) => l.status === "Dicairkan" && l.periode === periode
+  );
+  const revenueLoanAdmin = disbursedMonthLoans.reduce((s, l) => s + (l.biayaAdmin || 0), 0);
+  const revenueLoanInterest = disbursedMonthLoans.reduce((s, l) => s + (l.bungaNominal || 0), 0);
 
   // 3. Pemulihan Biaya dari potongan gaji (Seragam/APD/Admin Bank)
   const revenueRecovery = payroll.recoveryIncomeTotal;
 
-  // 4. Transaksi manual / paid dalam periode
+  // 4. Transaksi manual / approved / paid dalam periode
   let revenueDirect = 0;
   let revenueOther = 0;
   let cogsSiteExpenses = 0;
@@ -956,6 +991,7 @@ export function computeFinancialStatements(
   let opexBankFee = 0;
   let opexInterest = 0;
   let ppnInput = 0;
+  let ppnPaid = 0;
   let bpjsPaid = 0;
   let otherTaxPaid = 0;
   let cashInOperating = 0;
@@ -965,22 +1001,27 @@ export function computeFinancialStatements(
   const siteExpenseMap = new Map<string, number>();
 
   (data.financeTransactions || []).forEach((tx) => {
-    if (tx.periode !== periode || tx.status !== "Dibayar") return;
+    if (tx.periode !== periode) return;
+    const isPaid = tx.status === "Dibayar";
+    const isApprovedUnpaid = tx.status === "Disetujui";
+    if (!isPaid && !isApprovedUnpaid) return;
+
     const cat = catMap.get(tx.categoryId);
     const nom = Math.round(tx.nominal || 0);
     const ppn = Math.round(tx.ppnNominal || 0);
 
     if (tx.kind === "equity_in") {
-      cashFlowFinancing += nom;
+      if (isPaid) cashFlowFinancing += nom;
       return;
     }
     if (tx.kind === "equity_out") {
-      cashFlowFinancing -= nom;
+      if (isPaid) cashFlowFinancing -= nom;
       return;
     }
     if (tx.kind === "transfer") return;
 
     if (tx.kind === "in") {
+      if (!isPaid) return;
       if (tx.categoryId === "cat-inc-direct" || tx.categoryId === "cat-inc-jasa") {
         revenueDirect += nom;
       } else {
@@ -996,26 +1037,42 @@ export function computeFinancialStatements(
 
     // kind === "out"
     if (tx.sourceType === "asset_purchase" || tx.categoryId === "cat-ast-fixed") {
-      cashFlowInvesting -= nom + ppn;
-      ppnInput += ppn;
+      if (isPaid) {
+        cashFlowInvesting -= nom + ppn;
+        ppnInput += ppn;
+      }
       return;
     }
     if (tx.sourceType === "bpjs_settlement" || tx.categoryId === "cat-tax-bpjs") {
-      bpjsPaid += nom;
-      cashOutOperating += nom;
+      if (isPaid) {
+        bpjsPaid += nom;
+        cashOutOperating += nom;
+      }
+      return;
+    }
+    if (tx.categoryId === "cat-tax-ppn") {
+      if (isPaid) {
+        ppnPaid += nom;
+        cashOutOperating += nom;
+      }
       return;
     }
     if (tx.sourceType === "tax_settlement" || cat?.group === "tax") {
-      otherTaxPaid += nom;
-      cashOutOperating += nom;
+      if (isPaid) {
+        otherTaxPaid += nom;
+        cashOutOperating += nom;
+      }
       return;
     }
     if (tx.sourceType === "payroll_settlement" || tx.categoryId === "cat-lib-gaji") {
-      cashOutOperating += nom;
+      if (isPaid) cashOutOperating += nom;
       return;
     }
 
-    cashOutOperating += nom + ppn;
+    // Pengeluaran operasional / HPP: masuk akrual Laba Rugi saat Disetujui/Dibayar, masuk Arus Kas hanya saat Dibayar
+    if (isPaid) {
+      cashOutOperating += nom + ppn;
+    }
     ppnInput += ppn;
     if (cat?.group === "cogs") {
       cogsSiteExpenses += nom;
@@ -1040,11 +1097,11 @@ export function computeFinancialStatements(
     opexBankFee += Math.round(p.bankFeeOrAdjustment || 0);
   });
 
-  // 6. Pencairan kasbon bulan ini (Arus Kas Operasional keluar)
+  // 6. Pencairan kasbon bulan ini (Arus Kas Operasional keluar sebesar uang riil ditransfer)
   (data.loans || []).forEach((l) => {
     if (l.status !== "Dicairkan") return;
-    const tgl = (l.dicairkanAt || l.tanggal || "").slice(0, 7);
-    if (tgl === periode) {
+    const tglYm = (l.dicairkanAt || l.tanggal || "").slice(0, 7);
+    if (tglYm === periode) {
       cashOutOperating += Math.round(l.diterima || l.nominal || 0);
     }
   });
@@ -1074,7 +1131,12 @@ export function computeFinancialStatements(
 
   // Hitung Laba Rugi
   const totalRevenue =
-    revenueUccDpp + revenueDirect + revenueLoanAdmin + revenueRecovery + revenueOther;
+    revenueUccDpp +
+    revenueDirect +
+    revenueLoanAdmin +
+    revenueLoanInterest +
+    revenueRecovery +
+    revenueOther;
   const cogsMitraSalary = payroll.mitraSalaryExpense;
   const totalCogs = cogsMitraSalary + cogsSiteExpenses;
   const grossProfit = totalRevenue - totalCogs;
@@ -1086,29 +1148,43 @@ export function computeFinancialStatements(
   const netProfit = grossProfit - totalOpex;
   const netMarginPct = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
 
-  // PPN & BPJS
-  const ppnNetPayable = Math.max(0, ppnOutput - ppnInput);
+  // PPN & BPJS bulan berjalan
+  const ppnNetPayable = Math.max(0, ppnOutput - ppnInput - ppnPaid);
   const bpjsWithheld = payroll.bpjsLiabilityTotal;
   const bpjsOutstanding = Math.max(0, bpjsWithheld - bpjsPaid);
 
-  // Neraca Sederhana (Posisi kumulatif saat ini)
-  const balanceCashTotal = computeAccountBalances(data).reduce((s, a) => s + a.currentBalance, 0);
-  const balanceArOutstanding = arItems.reduce((s, a) => s + a.remaining, 0);
-  const totalLoansDisbursed = (data.loans || [])
-    .filter((l) => l.status === "Dicairkan")
-    .reduce((s, l) => s + (l.nominal + l.biayaAdmin), 0);
-  const totalKasbonRepaidInPaidPayroll = (data.payrollPeriods || [])
-    .filter((p) => p.status === "Dibayar" && !p.lokasiId)
-    .reduce((s, p) => {
-      const sum = computePayrollFinanceBreakdown(data, p.periodeBulan);
-      return s + sum.kasbonOffsetTotal;
+  // =========================================================================
+  // NERACA SEDERHANA (Cut-Off konsisten akhir bulan `periode`)
+  // =========================================================================
+  const balanceCashTotal = computeAccountBalances(data, cutoffDate).reduce(
+    (s, a) => s + a.currentBalance,
+    0
+  );
+  const balanceArOutstanding = arItemsAsOf.reduce((s, a) => s + a.remaining, 0);
+
+  // Piutang Kasbon: HANYA POKOK (`l.nominal`) yang dicairkan s.d. akhir `periode`,
+  // dikurangi pokok kasbon dari bulan yang payroll-nya sudah berstatus `Dibayar` s.d. `periode`.
+  const paidRegularMonths = new Set(
+    (data.payrollPeriods || [])
+      .filter((p) => p.status === "Dibayar" && !p.lokasiId && p.periodeBulan <= periode)
+      .map((p) => p.periodeBulan)
+  );
+  const balanceKasbonReceivable = (data.loans || [])
+    .filter((l) => l.status === "Dicairkan" && l.periode <= periode)
+    .reduce((s, l) => {
+      if (paidRegularMonths.has(l.periode)) return s;
+      return s + Math.round(l.nominal || 0);
     }, 0);
-  const balanceKasbonReceivable = Math.max(0, totalLoansDisbursed - totalKasbonRepaidInPaidPayroll);
-  const balancePph23Asset = (data.invoicePayments || []).reduce((s, p) => s + (p.pph23Nominal || 0), 0);
+
+  const balancePph23Asset = (data.invoicePayments || [])
+    .filter((p) => p.periodeBayar <= periode)
+    .reduce((s, p) => s + Math.round(p.pph23Nominal || 0), 0);
+
   const balanceFixedAssetBookValue = (data.fixedAssets || []).reduce(
     (s, a) => s + computeAssetDepreciation(a, periode).bookValue,
     0
   );
+
   const totalAssets =
     balanceCashTotal +
     balanceArOutstanding +
@@ -1116,18 +1192,66 @@ export function computeFinancialStatements(
     balancePph23Asset +
     balanceFixedAssetBookValue;
 
+  // Kewajiban PPN Akumulasi s.d. `periode`
+  let cumPpnOut = 0;
+  let cumPpnIn = 0;
+  let cumPpnPaid = 0;
+  if (businessMode !== "direct") {
+    arItemsAsOf.forEach((ar) => {
+      cumPpnOut += ar.ppnNominal;
+    });
+  }
+  (data.financeTransactions || []).forEach((tx) => {
+    if (tx.periode > periode) return;
+    if (tx.status !== "Dibayar" && tx.status !== "Disetujui") return;
+    const ppn = Math.round(tx.ppnNominal || 0);
+    if (tx.kind === "in" && tx.status === "Dibayar") cumPpnOut += ppn;
+    if (tx.kind === "out") {
+      if (tx.categoryId === "cat-tax-ppn" && tx.status === "Dibayar") {
+        cumPpnPaid += Math.round(tx.nominal || 0);
+      } else if (tx.status === "Dibayar" || tx.status === "Disetujui") {
+        cumPpnIn += ppn;
+      }
+    }
+  });
+  const balancePpnPayable = Math.max(0, cumPpnOut - cumPpnIn - cumPpnPaid);
+
+  // Hutang Usaha (transaksi `out` berstatus `Disetujui` yang belum dibayar s.d. `periode`)
+  const balanceAccountsPayable = (data.financeTransactions || [])
+    .filter((t) => t.kind === "out" && t.status === "Disetujui" && t.periode <= periode)
+    .reduce((s, t) => s + Math.round((t.nominal || 0) + (t.ppnNominal || 0)), 0);
+
   const balancePayrollPayable = payroll.unpaidLockedAmount;
   const balanceBpjsPayable = bpjsOutstanding;
-  const balancePpnPayable = ppnNetPayable;
   const balanceOtherLiabilities = (data.financeLiabilities || [])
-    .filter((l) => l.active)
-    .reduce((s, l) => s + getLiabilityRemaining(l).remainingPrincipal, 0);
+    .filter((l) => l.active && l.startDate.slice(0, 7) <= periode)
+    .reduce((s, l) => {
+      const paidPrincipalAsOf = (l.payments || [])
+        .filter((p) => p.periode <= periode)
+        .reduce((acc, p) => acc + (p.principalNominal || 0), 0);
+      return s + Math.max(0, Math.round((l.principalTotal || 0) - paidPrincipalAsOf));
+    }, 0);
+
   const totalLiabilities =
     balancePayrollPayable +
     balanceBpjsPayable +
     balancePpnPayable +
+    balanceAccountsPayable +
     balanceOtherLiabilities;
+
+  // Rincian Ekuitas (Modal & Saldo Awal − Prive + Laba Ditahan & Berjalan)
+  const openingEquityBase = accounts
+    .filter((a) => a.openingDate.slice(0, 7) <= periode)
+    .reduce((s, a) => s + Math.round(a.openingBalance || 0), 0);
+  const equityInCum = (data.financeTransactions || [])
+    .filter((t) => t.kind === "equity_in" && t.status === "Dibayar" && t.periode <= periode)
+    .reduce((s, t) => s + Math.round(t.nominal || 0), 0);
+  const balanceEquityDrawings = (data.financeTransactions || [])
+    .filter((t) => t.kind === "equity_out" && t.status === "Dibayar" && t.periode <= periode)
+    .reduce((s, t) => s + Math.round(t.nominal || 0), 0);
+  const balanceEquityPaidIn = openingEquityBase + equityInCum;
   const balanceEquityNet = totalAssets - totalLiabilities;
+  const balanceRetainedEarnings = balanceEquityNet - balanceEquityPaidIn + balanceEquityDrawings;
 
   // Margin per Lokasi / Mitra
   const siteMargins = data.locations
@@ -1157,6 +1281,7 @@ export function computeFinancialStatements(
     revenueUccDpp: Math.round(revenueUccDpp),
     revenueDirect: Math.round(revenueDirect),
     revenueLoanAdmin: Math.round(revenueLoanAdmin),
+    revenueLoanInterest: Math.round(revenueLoanInterest),
     revenueRecovery: Math.round(revenueRecovery),
     revenueOther: Math.round(revenueOther),
     totalRevenue: Math.round(totalRevenue),
@@ -1181,6 +1306,7 @@ export function computeFinancialStatements(
     netCashFlow: Math.round(cashInOperating - cashOutOperating + cashFlowInvesting + cashFlowFinancing),
     ppnOutput: Math.round(ppnOutput),
     ppnInput: Math.round(ppnInput),
+    ppnPaid: Math.round(ppnPaid),
     ppnNetPayable: Math.round(ppnNetPayable),
     pph23Prepaid: Math.round(pph23Prepaid),
     bpjsWithheld: Math.round(bpjsWithheld),
@@ -1196,8 +1322,12 @@ export function computeFinancialStatements(
     balancePayrollPayable: Math.round(balancePayrollPayable),
     balanceBpjsPayable: Math.round(balanceBpjsPayable),
     balancePpnPayable: Math.round(balancePpnPayable),
+    balanceAccountsPayable: Math.round(balanceAccountsPayable),
     balanceOtherLiabilities: Math.round(balanceOtherLiabilities),
     totalLiabilities: Math.round(totalLiabilities),
+    balanceEquityPaidIn: Math.round(balanceEquityPaidIn),
+    balanceEquityDrawings: Math.round(balanceEquityDrawings),
+    balanceRetainedEarnings: Math.round(balanceRetainedEarnings),
     balanceEquityNet: Math.round(balanceEquityNet),
     siteMargins,
     payrollBreakdown: payroll,

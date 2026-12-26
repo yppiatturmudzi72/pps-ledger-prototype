@@ -1365,6 +1365,7 @@ export async function buildFullReportWorkbookBuffer(
     ["Pendapatan", "Invoice Mitra / Jasa (DPP)", finSt.revenueUccDpp, false],
     ["Pendapatan", "Pendapatan Usaha / Non-UCC", finSt.revenueDirect, false],
     ["Pendapatan", "Pendapatan Admin Koperasi", finSt.revenueLoanAdmin, false],
+    ["Pendapatan", "Pendapatan Bunga / Jasa Koperasi", finSt.revenueLoanInterest, false],
     ["Pendapatan", "Pemulihan Biaya (Seragam / Admin Bank)", finSt.revenueRecovery, false],
     ["Pendapatan", "Pendapatan Lain-lain", finSt.revenueOther, false],
     ["Pendapatan", "TOTAL PENDAPATAN", finSt.totalRevenue, true],

@@ -37,6 +37,7 @@ export function FinanceReportsTab({
   const {
     data,
     settleBpjsObligation,
+    settlePpnObligation,
     toggleFinancePeriodLock,
     updateFinanceSettings,
     recordBackupDownloaded,
@@ -68,9 +69,11 @@ export function FinanceReportsTab({
   const [lockNotes, setLockNotes] = useState("");
   const currentLock = (data.financePeriodLocks || []).find((l) => l.periode === month && l.locked);
 
-  // Quick BPJS settlement state
+  // Quick BPJS & PPN settlement state
   const [bpjsAccId, setBpjsAccId] = useState(finSettings.defaultPayrollAccountId || accounts[0]?.id || "");
   const [bpjsDate, setBpjsDate] = useState(TODAY_DATE);
+  const [ppnAccId, setPpnAccId] = useState(finSettings.defaultOperatingAccountId || accounts[0]?.id || "");
+  const [ppnDate, setPpnDate] = useState(TODAY_DATE);
 
   const flash = (kind: "ok" | "err", text: string) => {
     setNotice({ kind, text });
@@ -136,6 +139,22 @@ export function FinanceReportsTab({
       return;
     }
     flash("ok", `Setoran BPJS sebesar ${fmtRp(st.bpjsOutstanding)} tercatat dibayar.`);
+  };
+
+  const handleSettlePpn = () => {
+    if (st.ppnNetPayable <= 0) return;
+    const res = settlePpnObligation(
+      month,
+      ppnAccId,
+      ppnDate,
+      st.ppnNetPayable,
+      `Setoran PPN Neto periode ${fmtMonthId(month)}`
+    );
+    if (!res.ok) {
+      flash("err", res.error || "Gagal mencatat setoran PPN.");
+      return;
+    }
+    flash("ok", `Setoran PPN sebesar ${fmtRp(st.ppnNetPayable)} tercatat dibayar.`);
   };
 
   const handleSaveSettings = () => {
@@ -397,6 +416,7 @@ export function FinanceReportsTab({
               {plRow("Pendapatan Jasa / Invoice Mitra (DPP)", st.revenueUccDpp, prev.revenueUccDpp, { indent: true })}
               {plRow("Pendapatan Usaha / Non-UCC", st.revenueDirect, prev.revenueDirect, { indent: true })}
               {plRow("Pendapatan Admin Koperasi", st.revenueLoanAdmin, prev.revenueLoanAdmin, { indent: true })}
+              {plRow("Pendapatan Bunga / Jasa Koperasi", st.revenueLoanInterest, prev.revenueLoanInterest, { indent: true })}
               {plRow("Pemulihan Biaya (Seragam / Admin Bank)", st.revenueRecovery, prev.revenueRecovery, { indent: true })}
               {plRow("Pendapatan Lain-lain", st.revenueOther, prev.revenueOther, { indent: true })}
               {plRow("Total Pendapatan", st.totalRevenue, prev.totalRevenue, { bold: true, topBorder: true })}
@@ -486,7 +506,9 @@ export function FinanceReportsTab({
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-200">
             <h3 className="text-sm font-semibold text-slate-900">Neraca Sederhana</h3>
-            <p className="text-xs text-slate-500">Posisi Aset, Kewajiban &amp; Ekuitas per akhir {fmtMonthId(month)}.</p>
+            <p className="text-xs text-slate-500">
+              Posisi cut-off per akhir {fmtMonthId(month)} (Total Aset = Total Kewajiban + Ekuitas).
+            </p>
           </div>
           <div className="p-4 space-y-2 text-xs sm:text-[13px]">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Aset</div>
@@ -499,7 +521,7 @@ export function FinanceReportsTab({
               <span className="tabular">{fmtRp(st.balanceArOutstanding)}</span>
             </div>
             <div className="flex justify-between text-slate-700">
-              <span>Piutang Kasbon Karyawan</span>
+              <span>Piutang Kasbon Karyawan (Pokok)</span>
               <span className="tabular">{fmtRp(st.balanceKasbonReceivable)}</span>
             </div>
             <div className="flex justify-between text-slate-700">
@@ -516,18 +538,22 @@ export function FinanceReportsTab({
             </div>
 
             <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 pt-2">
-              Kewajiban &amp; Ekuitas
+              Kewajiban
             </div>
             <div className="flex justify-between text-slate-700">
               <span>Hutang Gaji (Payroll Terkunci)</span>
               <span className="tabular">{fmtRp(st.balancePayrollPayable)}</span>
             </div>
             <div className="flex justify-between text-slate-700">
+              <span>Hutang Usaha (Biaya Disetujui Belum Bayar)</span>
+              <span className="tabular">{fmtRp(st.balanceAccountsPayable)}</span>
+            </div>
+            <div className="flex justify-between text-slate-700">
               <span>Hutang / Titipan BPJS</span>
               <span className="tabular">{fmtRp(st.balanceBpjsPayable)}</span>
             </div>
             <div className="flex justify-between text-slate-700">
-              <span>Hutang PPN Neto</span>
+              <span>Hutang PPN Neto (Kumulatif)</span>
               <span className="tabular">{fmtRp(st.balancePpnPayable)}</span>
             </div>
             <div className="flex justify-between text-slate-700">
@@ -538,8 +564,26 @@ export function FinanceReportsTab({
               <span>Total Kewajiban</span>
               <span className="tabular">{fmtRp(st.totalLiabilities)}</span>
             </div>
+
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 pt-2">
+              Ekuitas
+            </div>
+            <div className="flex justify-between text-slate-700">
+              <span>Modal &amp; Saldo Awal</span>
+              <span className="tabular">{fmtRp(st.balanceEquityPaidIn)}</span>
+            </div>
+            {st.balanceEquityDrawings > 0 && (
+              <div className="flex justify-between text-slate-700">
+                <span>Prive / Penarikan Pemilik</span>
+                <span className="tabular text-red-700">({fmtRp(st.balanceEquityDrawings)})</span>
+              </div>
+            )}
+            <div className="flex justify-between text-slate-700">
+              <span>Laba Ditahan &amp; Periode Berjalan</span>
+              <span className="tabular">{fmtRp(st.balanceRetainedEarnings)}</span>
+            </div>
             <div className="flex justify-between pt-1.5 border-t-2 border-brand font-bold text-sm text-brand">
-              <span>Ekuitas Bersih (Modal + Laba Ditahan)</span>
+              <span>Total Ekuitas</span>
               <span className="tabular">{fmtRp(st.balanceEquityNet)}</span>
             </div>
           </div>
@@ -557,9 +601,12 @@ export function FinanceReportsTab({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="border border-slate-200 rounded-lg p-3">
             <div className="text-[11px] font-medium text-slate-500">PPN Kurang Bayar Neto</div>
-            <div className="text-base font-bold tabular text-slate-900 mt-1">{fmtRp(st.ppnNetPayable)}</div>
+            <div className={`text-base font-bold tabular mt-1 ${st.ppnNetPayable > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+              {fmtRp(st.ppnNetPayable)}
+            </div>
             <div className="text-[11px] text-slate-500 mt-1 tabular">
               Keluaran {fmtRp(st.ppnOutput)} − Masukan {fmtRp(st.ppnInput)}
+              {st.ppnPaid > 0 ? ` − Setor ${fmtRp(st.ppnPaid)}` : ""}
             </div>
           </div>
           <div className="border border-slate-200 rounded-lg p-3">
@@ -586,10 +633,44 @@ export function FinanceReportsTab({
             </div>
           </div>
         </div>
+        {st.ppnNetPayable > 0 && !locked && (
+          <div className="flex flex-wrap items-end gap-2 pt-2 border-t border-slate-100">
+            <div className="min-w-[180px]">
+              <label className="block text-[11px] font-medium text-slate-500 mb-1">Bayar PPN dari Rekening</label>
+              <Select
+                value={ppnAccId}
+                onChange={(e) => setPpnAccId(e.target.value)}
+                className="w-full h-9 rounded-md border border-slate-300 text-xs"
+              >
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.nama}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-500 mb-1">Tanggal Setor PPN</label>
+              <input
+                type="date"
+                value={ppnDate}
+                onChange={(e) => setPpnDate(e.target.value)}
+                className="h-9 px-2.5 rounded-md border border-slate-300 text-xs"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleSettlePpn}
+              className="h-9 px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+            >
+              Catat Setor PPN ({fmtRp(st.ppnNetPayable)})
+            </button>
+          </div>
+        )}
         {st.bpjsOutstanding > 0 && !locked && (
           <div className="flex flex-wrap items-end gap-2 pt-2 border-t border-slate-100">
             <div className="min-w-[180px]">
-              <label className="block text-[11px] font-medium text-slate-500 mb-1">Bayar dari Rekening</label>
+              <label className="block text-[11px] font-medium text-slate-500 mb-1">Bayar BPJS dari Rekening</label>
               <Select
                 value={bpjsAccId}
                 onChange={(e) => setBpjsAccId(e.target.value)}
@@ -603,7 +684,7 @@ export function FinanceReportsTab({
               </Select>
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-slate-500 mb-1">Tanggal Setor</label>
+              <label className="block text-[11px] font-medium text-slate-500 mb-1">Tanggal Setor BPJS</label>
               <input
                 type="date"
                 value={bpjsDate}

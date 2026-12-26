@@ -2,25 +2,24 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import {
-  AlertCircle,
   ArrowDownLeft,
   ArrowLeftRight,
-  ArrowUpRight,
   BarChart3,
   Building2,
   Check,
   CheckCircle2,
   ChevronRight,
+  Circle,
   Eye,
   FileSpreadsheet,
-  Landmark,
   Lock,
+  Pencil,
   Plus,
   Receipt,
   Scale,
   Search,
+  Tags,
   Trash2,
-  Upload,
   Wallet,
   X,
 } from "lucide-react";
@@ -40,7 +39,16 @@ import {
   type ArInvoiceItem,
   type UnifiedLedgerRow,
 } from "@/lib/finance";
-import type { FinanceAccount, FinanceAccountType, FinanceTxKind, FinanceTxSourceType } from "@/lib/types";
+import type {
+  FinanceAccount,
+  FinanceAccountType,
+  FinanceCategory,
+  FinanceCategoryGroup,
+  FinanceTransaction,
+  FinanceTxKind,
+  FinanceTxSourceType,
+  FinanceTxStatus,
+} from "@/lib/types";
 import Select from "./Select";
 import { NumericInput } from "./NumericInput";
 import Pager, { usePaged } from "./Pager";
@@ -365,6 +373,8 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
     data,
     saveFinanceAccount,
     deleteFinanceAccount,
+    saveFinanceCategory,
+    deleteFinanceCategory,
     saveFinanceTransaction,
     approveFinanceTransaction,
     rejectFinanceTransaction,
@@ -375,6 +385,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
     reconcileFinanceAccount,
     settlePayrollObligation,
     settleBpjsObligation,
+    settlePpnObligation,
   } = useApp();
 
   const businessMode = data.settings.businessMode || "hybrid";
@@ -454,6 +465,8 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
 
   // Modals state
   const [txModalMode, setTxModalMode] = useState<FinanceTxKind | "reimbursement" | null>(null);
+  const [editingTx, setEditingTx] = useState<FinanceTransaction | null>(null);
+  const [coaModalOpen, setCoaModalOpen] = useState(false);
   const [accModal, setAccModal] = useState<FinanceAccount | "new" | null>(null);
   const [reconcileAcc, setReconcileAcc] = useState<{ acc: FinanceAccount; current: number } | null>(null);
   const [payArModal, setPayArModal] = useState<ArInvoiceItem | null>(null);
@@ -462,11 +475,28 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
   const [deleteConfirm, setDeleteConfirm] = useState<{ kind: "tx" | "acc" | "invpay"; id: string; label: string } | null>(null);
   const [previewReceipt, setPreviewReceipt] = useState<{ url: string; name?: string } | null>(null);
 
+  const openNewTx = (mode: FinanceTxKind | "reimbursement" = "out") => {
+    setEditingTx(null);
+    setTxModalMode(mode);
+  };
+
+  const openEditTx = (tx: FinanceTransaction) => {
+    setEditingTx(tx);
+    setTxModalMode(tx.sourceType === "reimbursement" ? "reimbursement" : tx.kind);
+  };
+
   // Quick obligations state
   const [paySettleAccId, setPaySettleAccId] = useState(finSettings.defaultPayrollAccountId || accounts[0]?.id || "");
   const [paySettleDate, setPaySettleDate] = useState(TODAY_DATE);
   const [bpjsSettleAccId, setBpjsSettleAccId] = useState(finSettings.defaultPayrollAccountId || accounts[0]?.id || "");
   const [bpjsSettleDate, setBpjsSettleDate] = useState(TODAY_DATE);
+  const [ppnSettleAccId, setPpnSettleAccId] = useState(finSettings.defaultOperatingAccountId || accounts[0]?.id || "");
+  const [ppnSettleDate, setPpnSettleDate] = useState(TODAY_DATE);
+
+  const hasReconciledThisMonth = useMemo(
+    () => (data.financeTransactions || []).some((t) => t.sourceType === "reconciliation" && t.periode === month),
+    [data.financeTransactions, month]
+  );
 
   const agingTotals = useMemo(() => {
     const out = { belum: 0, d30: 0, d60: 0, gt60: 0 };
@@ -546,7 +576,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
           <button
             type="button"
             disabled={locked}
-            onClick={() => setTxModalMode("out")}
+            onClick={() => openNewTx("out")}
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" /> Catat Transaksi
@@ -602,7 +632,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
             <KpiCard
               label="Saldo Kas & Bank"
               value={fmtRp(st.balanceCashTotal)}
-              sub={`${accounts.length} rekening & kas aktif`}
+              sub={`Posisi akhir ${fmtMonthId(month)} • ${accounts.length} rekening`}
               tone="default"
             />
             <KpiCard
@@ -610,35 +640,35 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
               value={fmtRp(st.totalRevenue)}
               sub={
                 outsourcingEnabled
-                  ? `Invoice DPP ${fmtShortRp(st.revenueUccDpp)} • Lain ${fmtShortRp(st.totalRevenue - st.revenueUccDpp)}`
-                  : "Akrual usaha, admin koperasi & recovery"
+                  ? `Invoice DPP (sebelum PPN) ${fmtShortRp(st.revenueUccDpp)} • Lainnya ${fmtShortRp(st.totalRevenue - st.revenueUccDpp)}`
+                  : "Akrual usaha, admin & bunga koperasi"
               }
               tone="default"
             />
             <KpiCard
               label={`Beban & Gaji (${fmtMonthId(month)})`}
               value={fmtRp(st.totalCogs + st.totalOpex)}
-              sub={`HPP ${fmtShortRp(st.totalCogs)} • OPEX ${fmtShortRp(st.totalOpex)}`}
+              sub={`HPP (langsung proyek) ${fmtShortRp(st.totalCogs)} • OPEX (kantor) ${fmtShortRp(st.totalOpex)}`}
               tone="default"
             />
             <KpiCard
               label="Laba / Rugi Bersih"
               value={fmtRp(st.netProfit)}
-              sub={`Margin bersih ${st.netMarginPct.toFixed(1)}%`}
+              sub={`Margin bersih ${st.netMarginPct.toFixed(1)}% (basis akrual)`}
               tone={st.netProfit >= 0 ? "positive" : "negative"}
             />
             {outsourcingEnabled ? (
               <KpiCard
                 label="Piutang Invoice Mitra (AR)"
                 value={fmtRp(st.balanceArOutstanding)}
-                sub={`${arItems.filter((a) => a.status !== "Lunas").length} invoice belum lunas (${overdueAr.length} jatuh tempo)`}
+                sub={`Belum lunas per akhir ${fmtMonthId(month)} (${overdueAr.length} jatuh tempo)`}
                 tone={overdueAr.length > 0 ? "warning" : "default"}
               />
             ) : (
               <KpiCard
                 label="Piutang Kasbon Karyawan"
                 value={fmtRp(st.balanceKasbonReceivable)}
-                sub="Sisa pokok kasbon dicairkan"
+                sub="Sisa pokok kasbon dicairkan (tanpa bunga/admin)"
                 tone="default"
               />
             )}
@@ -718,66 +748,94 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
               </div>
             </div>
 
-            {/* Action Queue */}
+            {/* Actionable 5-Step Monthly Closing Checklist */}
             <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900">Perlu Tindakan</h3>
-                <p className="text-xs text-slate-500">Antrean approval, piutang jatuh tempo &amp; kewajiban.</p>
-              </div>
-              <div className="divide-y divide-slate-100">
-                <ActionQueueItem
-                  title="Approval Pengeluaran & Klaim"
-                  detail={
-                    pendingApprovals.length > 0
-                      ? `${pendingApprovals.length} transaksi menunggu persetujuan`
-                      : "Semua pengajuan sudah diproses"
-                  }
-                  highlight={pendingApprovals.length > 0}
-                  onClick={() => {
-                    setOpsSubTab("pengeluaran");
-                    setExpStatusFilter("Menunggu Approval");
-                    setTab("operasional");
-                  }}
-                />
-                {outsourcingEnabled && (
-                  <ActionQueueItem
-                    title="Invoice Mitra Jatuh Tempo"
-                    detail={
-                      overdueAr.length > 0
-                        ? `${overdueAr.length} invoice melewati tanggal jatuh tempo`
-                        : "Tidak ada piutang jatuh tempo"
-                    }
-                    highlight={overdueAr.length > 0}
-                    onClick={() => setTab("pemasukan")}
-                  />
-                )}
-                <ActionQueueItem
-                  title="Hutang Gaji (Payroll Terkunci)"
-                  detail={
-                    st.payrollBreakdown.unpaidLockedAmount > 0
-                      ? `${fmtRp(st.payrollBreakdown.unpaidLockedAmount)} siap dibayar`
-                      : "Belum ada payroll terkunci yang tertunda"
-                  }
-                  highlight={st.payrollBreakdown.unpaidLockedAmount > 0}
-                  onClick={() => {
-                    setOpsSubTab("kewajiban");
-                    setTab("operasional");
-                  }}
-                />
-                <ActionQueueItem
-                  title="Setoran Iuran BPJS"
-                  detail={
-                    st.bpjsOutstanding > 0
-                      ? `${fmtRp(st.bpjsOutstanding)} belum disetor`
-                      : "Kewajiban BPJS bulan ini bersih"
-                  }
-                  highlight={st.bpjsOutstanding > 0}
-                  onClick={() => {
-                    setOpsSubTab("kewajiban");
-                    setTab("operasional");
-                  }}
-                />
-              </div>
+              {(() => {
+                const steps = [
+                  {
+                    step: 1,
+                    title: outsourcingEnabled ? "Cek Piutang Usaha (AR)" : "Cek Pemasukan Bulan Ini",
+                    detail: outsourcingEnabled
+                      ? overdueAr.length > 0
+                        ? `${overdueAr.length} invoice melewati jatuh tempo`
+                        : "Semua piutang mitra lancar"
+                      : `${nonInvoiceIncomes.length} pemasukan tercatat`,
+                    done: outsourcingEnabled ? overdueAr.length === 0 : nonInvoiceIncomes.length > 0,
+                    onClick: () => setTab("pemasukan"),
+                  },
+                  {
+                    step: 2,
+                    title: "Approval Pengeluaran & Klaim",
+                    detail:
+                      pendingApprovals.length > 0
+                        ? `${pendingApprovals.length} pengajuan menunggu persetujuan`
+                        : "Semua pengeluaran sudah diproses",
+                    done: pendingApprovals.length === 0,
+                    onClick: () => {
+                      setOpsSubTab("pengeluaran");
+                      setExpStatusFilter(pendingApprovals.length > 0 ? "Menunggu Approval" : "all");
+                      setTab("operasional");
+                    },
+                  },
+                  {
+                    step: 3,
+                    title: "Lunasi Gaji, BPJS & PPN",
+                    detail:
+                      totalPendingObligations > 0
+                        ? `${fmtRp(totalPendingObligations)} kewajiban belum dibayar`
+                        : "Gaji, BPJS & PPN periode ini bersih",
+                    done: totalPendingObligations === 0,
+                    onClick: () => {
+                      setOpsSubTab("kewajiban");
+                      setTab("operasional");
+                    },
+                  },
+                  {
+                    step: 4,
+                    title: "Rekonsiliasi Rekening Bank",
+                    detail: hasReconciledThisMonth
+                      ? "Penyesuaian saldo bulan ini tercatat"
+                      : "Cocokkan saldo sistem vs rekening koran",
+                    done: hasReconciledThisMonth,
+                    onClick: () => setTab("kas"),
+                  },
+                  {
+                    step: 5,
+                    title: "Review Laporan & Tutup Buku",
+                    detail: locked
+                      ? `Periode ${fmtMonthId(month)} sudah dikunci`
+                      : "Cek Laba Rugi, Neraca & kunci periode",
+                    done: locked,
+                    onClick: () => setTab("laporan"),
+                  },
+                ];
+                const doneCount = steps.filter((s) => s.done).length;
+                return (
+                  <>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-900">Checklist Tutup Buku</h3>
+                        <p className="text-xs text-slate-500">5 langkah rutin bulanan sebelum kunci laporan.</p>
+                      </div>
+                      <span className="text-[11px] font-semibold tabular px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">
+                        {doneCount}/5 selesai
+                      </span>
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      {steps.map((s) => (
+                        <ClosingChecklistItem
+                          key={s.step}
+                          step={s.step}
+                          title={s.title}
+                          detail={s.detail}
+                          done={s.done}
+                          onClick={s.onClick}
+                        />
+                      ))}
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
 
@@ -842,49 +900,38 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
       {/* ==================== TAB 2: KAS & REKENING ==================== */}
       {tab === "kas" && (
         <div className="space-y-4">
-          {/* Quick Actions Bar */}
+          {/* Utility Actions Bar (Consolidated — create uses single header CTA) */}
           <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">Rekening Bank &amp; Kas Perusahaan</h3>
+              <p className="text-xs text-slate-500">
+                Gunakan <strong>Rekonsiliasi</strong> untuk mencocokkan saldo sistem dengan rekening koran atau hitung fisik kas.
+              </p>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 disabled={locked}
-                onClick={() => setTxModalMode("in")}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap disabled:opacity-50"
+                onClick={() => openNewTx("transfer")}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap disabled:opacity-50"
               >
-                <ArrowDownLeft className="w-3.5 h-3.5" /> Pemasukan
+                <ArrowLeftRight className="w-3.5 h-3.5" /> Transfer / Modal
               </button>
               <button
                 type="button"
-                disabled={locked}
-                onClick={() => setTxModalMode("out")}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                onClick={() => setCoaModalOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
               >
-                <ArrowUpRight className="w-3.5 h-3.5" /> Pengeluaran
+                <Tags className="w-3.5 h-3.5" /> Kelola Kategori (COA)
               </button>
               <button
                 type="button"
-                disabled={locked}
-                onClick={() => setTxModalMode("transfer")}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                onClick={() => setAccModal("new")}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
               >
-                <ArrowLeftRight className="w-3.5 h-3.5" /> Transfer Rekening
-              </button>
-              <button
-                type="button"
-                disabled={locked}
-                onClick={() => setTxModalMode("equity_in")}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap disabled:opacity-50"
-              >
-                <Landmark className="w-3.5 h-3.5" /> Modal / Prive
+                <Plus className="w-3.5 h-3.5" /> Tambah Rekening
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setAccModal("new")}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" /> Tambah Rekening / Kas
-            </button>
           </div>
 
           {/* Account Balance Cards */}
@@ -997,45 +1044,23 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
             {pagedLedger.rows.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500">Tidak ada mutasi kas yang cocok dengan filter.</div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-200">
-                      <th className="py-2 px-3">Tanggal</th>
-                      <th className="py-2 px-3">Rekening</th>
-                      <th className="py-2 px-3">Kategori &amp; Keterangan</th>
-                      <th className="py-2 px-3">Sumber</th>
-                      <th className="py-2 px-3 text-right">Nominal</th>
-                      <th className="py-2 px-3 text-center">Status</th>
-                      <th className="py-2 px-3 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
-                    {pagedLedger.rows.map((row: UnifiedLedgerRow) => {
-                      const accName = accMap.get(row.accountId)?.nama || row.accountId;
-                      const toName = row.toAccountId ? accMap.get(row.toAccountId)?.nama || row.toAccountId : null;
-                      return (
-                        <tr key={row.id} className="hover:bg-slate-50/70">
-                          <td className="py-2.5 px-3 whitespace-nowrap tabular">
-                            <div className="text-slate-800">{fmtDateId(row.tanggal)}</div>
-                            <div className="text-[10px] text-slate-400">{row.kode}</div>
-                          </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
-                            <div className="font-medium text-slate-800">{accName}</div>
-                            {toName && <div className="text-[11px] text-slate-500">→ {toName}</div>}
-                          </td>
-                          <td className="py-2.5 px-3 max-w-xs">
-                            <div className="font-medium text-slate-800 truncate">{row.categoryLabel}</div>
-                            <div className="text-[11px] text-slate-500 truncate">
-                              {row.counterparty !== "-" ? `${row.counterparty} • ` : ""}
-                              {row.description}
+              <>
+                {/* Mobile Cards */}
+                <div className="md:hidden divide-y divide-slate-100">
+                  {pagedLedger.rows.map((row: UnifiedLedgerRow) => {
+                    const accName = accMap.get(row.accountId)?.nama || row.accountId;
+                    const toName = row.toAccountId ? accMap.get(row.toAccountId)?.nama || row.toAccountId : null;
+                    return (
+                      <div key={row.id} className="p-3.5 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-900 truncate">{row.categoryLabel}</div>
+                            <div className="text-[11px] text-slate-500 tabular">
+                              {fmtDateId(row.tanggal)} • {row.kode}
                             </div>
-                          </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap text-[11px] text-slate-500">
-                            {row.sourceLabel}
-                          </td>
-                          <td
-                            className={`py-2.5 px-3 text-right tabular font-semibold whitespace-nowrap ${
+                          </div>
+                          <div
+                            className={`font-bold tabular whitespace-nowrap ${
                               row.direction === "in"
                                 ? "text-emerald-700"
                                 : row.direction === "out"
@@ -1045,59 +1070,182 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                           >
                             {row.direction === "in" ? "+" : row.direction === "out" ? "-" : ""}
                             {fmtRp(row.nominal)}
-                          </td>
-                          <td className={`py-2.5 px-3 text-center whitespace-nowrap font-medium ${txStatusTextClass(row.status)}`}>
-                            {row.status}
-                          </td>
-                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                            {row.rawTx && !row.isAutoSynced && !locked ? (
-                              <div className="inline-flex items-center gap-1">
-                                {row.rawTx.attachmentDataUrl && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setPreviewReceipt({ url: row.rawTx!.attachmentDataUrl!, name: row.rawTx!.attachmentName })
-                                    }
-                                    className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
-                                    title="Lihat Nota"
-                                  >
-                                    <Eye className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                {row.rawTx.status === "Disetujui" && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const res = markFinanceTransactionPaid(row.rawTx!.id);
-                                      if (!res.ok) flash("err", res.error || "Gagal menandai lunas.");
-                                      else flash("ok", "Transaksi ditandai sudah dibayar.");
-                                    }}
-                                    className="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-semibold hover:bg-emerald-100 cursor-pointer"
-                                  >
-                                    Bayar
-                                  </button>
-                                )}
+                          </div>
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          {row.counterparty !== "-" ? `${row.counterparty} • ` : ""}
+                          {row.description}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {accName}
+                            {toName ? ` → ${toName}` : ""} •{" "}
+                            <span className={`font-medium ${txStatusTextClass(row.status)}`}>{row.status}</span>
+                          </div>
+                          {row.rawTx && !row.isAutoSynced && !locked ? (
+                            <div className="inline-flex items-center gap-1 shrink-0">
+                              {row.rawTx.attachmentDataUrl && (
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setDeleteConfirm({ kind: "tx", id: row.rawTx!.id, label: row.description })
+                                    setPreviewReceipt({ url: row.rawTx!.attachmentDataUrl!, name: row.rawTx!.attachmentName })
                                   }
-                                  className="p-1.5 rounded border border-slate-200 text-red-600 hover:bg-red-50 cursor-pointer"
-                                  title="Hapus"
+                                  className="p-1.5 rounded border border-slate-200 text-slate-600 cursor-pointer"
+                                  title="Lihat Nota"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Eye className="w-3.5 h-3.5" />
                                 </button>
+                              )}
+                              {row.rawTx.status === "Disetujui" && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const res = markFinanceTransactionPaid(row.rawTx!.id);
+                                    if (!res.ok) flash("err", res.error || "Gagal menandai lunas.");
+                                    else flash("ok", "Transaksi ditandai sudah dibayar.");
+                                  }}
+                                  className="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Bayar
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openEditTx(row.rawTx!)}
+                                className="p-1.5 rounded border border-slate-200 text-slate-600 cursor-pointer"
+                                title="Edit"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteConfirm({ kind: "tx", id: row.rawTx!.id, label: row.description })}
+                                className="p-1.5 rounded border border-slate-200 text-red-600 cursor-pointer"
+                                title="Hapus"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-slate-400">{row.sourceLabel}</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-200">
+                        <th className="py-2 px-3">Tanggal</th>
+                        <th className="py-2 px-3">Rekening</th>
+                        <th className="py-2 px-3">Kategori &amp; Keterangan</th>
+                        <th className="py-2 px-3">Sumber</th>
+                        <th className="py-2 px-3 text-right">Nominal</th>
+                        <th className="py-2 px-3 text-center">Status</th>
+                        <th className="py-2 px-3 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {pagedLedger.rows.map((row: UnifiedLedgerRow) => {
+                        const accName = accMap.get(row.accountId)?.nama || row.accountId;
+                        const toName = row.toAccountId ? accMap.get(row.toAccountId)?.nama || row.toAccountId : null;
+                        return (
+                          <tr key={row.id} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 px-3 whitespace-nowrap tabular">
+                              <div className="text-slate-800">{fmtDateId(row.tanggal)}</div>
+                              <div className="text-[10px] text-slate-400">{row.kode}</div>
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              <div className="font-medium text-slate-800">{accName}</div>
+                              {toName && <div className="text-[11px] text-slate-500">→ {toName}</div>}
+                            </td>
+                            <td className="py-2.5 px-3 max-w-xs">
+                              <div className="font-medium text-slate-800 truncate">{row.categoryLabel}</div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {row.counterparty !== "-" ? `${row.counterparty} • ` : ""}
+                                {row.description}
                               </div>
-                            ) : (
-                              <span className="text-[11px] text-slate-400">Sync</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap text-[11px] text-slate-500">
+                              {row.sourceLabel}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 text-right tabular font-semibold whitespace-nowrap ${
+                                row.direction === "in"
+                                  ? "text-emerald-700"
+                                  : row.direction === "out"
+                                    ? "text-red-700"
+                                    : "text-slate-700"
+                              }`}
+                            >
+                              {row.direction === "in" ? "+" : row.direction === "out" ? "-" : ""}
+                              {fmtRp(row.nominal)}
+                            </td>
+                            <td className={`py-2.5 px-3 text-center whitespace-nowrap font-medium ${txStatusTextClass(row.status)}`}>
+                              {row.status}
+                            </td>
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              {row.rawTx && !row.isAutoSynced && !locked ? (
+                                <div className="inline-flex items-center gap-1">
+                                  {row.rawTx.attachmentDataUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPreviewReceipt({ url: row.rawTx!.attachmentDataUrl!, name: row.rawTx!.attachmentName })
+                                      }
+                                      className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                      title="Lihat Nota"
+                                    >
+                                      <Eye className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                  {row.rawTx.status === "Disetujui" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const res = markFinanceTransactionPaid(row.rawTx!.id);
+                                        if (!res.ok) flash("err", res.error || "Gagal menandai lunas.");
+                                        else flash("ok", "Transaksi ditandai sudah dibayar.");
+                                      }}
+                                      className="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-semibold hover:bg-emerald-100 cursor-pointer"
+                                    >
+                                      Bayar
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditTx(row.rawTx!)}
+                                    className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                    title="Edit Transaksi"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDeleteConfirm({ kind: "tx", id: row.rawTx!.id, label: row.description })
+                                    }
+                                    className="p-1.5 rounded border border-slate-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                                    title="Hapus"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-[11px] text-slate-400">Sync</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
             <div className="px-3.5 py-2.5 border-t border-slate-200">
               <Pager p={pagedLedger.pager} compact />
@@ -1134,120 +1282,181 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                     Belum ada invoice mitra yang diterbitkan dari menu UCC.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-200">
-                          <th className="py-2 px-3">Invoice &amp; Mitra</th>
-                          <th className="py-2 px-3">Jatuh Tempo</th>
-                          <th className="py-2 px-3 text-right">Total Tagihan</th>
-                          <th className="py-2 px-3 text-right">Diterima (Kas/PPh23)</th>
-                          <th className="py-2 px-3 text-right">Sisa Piutang</th>
-                          <th className="py-2 px-3 text-center">Status / Aging</th>
-                          <th className="py-2 px-3 text-right">Aksi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 text-xs">
-                        {arItems.map((ar) => (
-                          <React.Fragment key={ar.uccRecordId}>
-                            <tr className="hover:bg-slate-50/70">
-                              <td className="py-2.5 px-3">
-                                <div className="font-semibold text-slate-900">{ar.invoiceNumber}</div>
-                                <div className="text-[11px] text-slate-500">
-                                  {ar.lokasiNama} • {fmtMonthId(ar.periode)}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3 whitespace-nowrap tabular">
-                                <div>{fmtDateId(ar.dueDate)}</div>
-                                <div className="text-[11px] text-slate-400">TOP {ar.topDays} hari</div>
-                              </td>
-                              <td className="py-2.5 px-3 text-right tabular whitespace-nowrap">
-                                <div className="font-medium text-slate-900">{fmtRp(ar.grandTotal)}</div>
-                                {ar.expectedPph23 > 0 && (
-                                  <div className="text-[10px] text-slate-500">Est. PPh23 {fmtRp(ar.expectedPph23)}</div>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-right tabular whitespace-nowrap">
-                                <div className="text-emerald-700 font-medium">{fmtRp(ar.paidKasTotal)}</div>
-                                {ar.paidPph23Total > 0 && (
-                                  <div className="text-[10px] text-slate-500">PPh23 {fmtRp(ar.paidPph23Total)}</div>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-right tabular font-semibold text-slate-900 whitespace-nowrap">
-                                {fmtRp(ar.remaining)}
-                              </td>
-                              <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                <span
-                                  className={`font-semibold ${
-                                    ar.status === "Lunas"
-                                      ? "text-emerald-700"
-                                      : ar.overdueDays > 30
-                                        ? "text-red-700"
-                                        : ar.overdueDays > 0
-                                          ? "text-amber-700"
-                                          : "text-slate-600"
-                                  }`}
-                                >
-                                  {ar.status === "Lunas" ? "Lunas" : ar.agingBucket}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                {ar.status !== "Lunas" && (
-                                  <button
-                                    type="button"
-                                    disabled={locked}
-                                    onClick={() => setPayArModal(ar)}
-                                    className="px-2.5 py-1.5 rounded-md bg-brand text-white text-[11px] font-semibold hover:bg-brand-hover cursor-pointer disabled:opacity-40"
-                                  >
-                                    Catat Bayar
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                            {ar.payments.length > 0 && (
-                              <tr className="bg-slate-50/50">
-                                <td colSpan={7} className="px-4 py-2">
-                                  <div className="space-y-1 text-[11px] text-slate-600">
-                                    {ar.payments.map((p) => (
-                                      <div key={p.id} className="flex flex-wrap items-center justify-between gap-2">
-                                        <span>
-                                          • {fmtDateId(p.tanggalBayar)} — Kas{" "}
-                                          <strong className="tabular text-slate-800">{fmtRp(p.nominalKas)}</strong>
-                                          {p.pph23Nominal > 0 && (
-                                            <> + PPh 23 <strong className="tabular">{fmtRp(p.pph23Nominal)}</strong></>
-                                          )}
-                                          {p.buktiPotongNo && <> (Bupot: {p.buktiPotongNo})</>}
-                                          {p.bankFeeOrAdjustment > 0 && (
-                                            <> + Fee Bank <strong className="tabular">{fmtRp(p.bankFeeOrAdjustment)}</strong></>
-                                          )}
-                                          {" "}ke {accMap.get(p.accountId)?.nama || p.accountId}
-                                        </span>
-                                        {!locked && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setDeleteConfirm({
-                                                kind: "invpay",
-                                                id: p.id,
-                                                label: `pembayaran ${ar.invoiceNumber} (${fmtRp(p.nominalKas)})`,
-                                              })
-                                            }
-                                            className="text-red-600 hover:underline cursor-pointer"
-                                          >
-                                            Batalkan
-                                          </button>
-                                        )}
-                                      </div>
-                                    ))}
+                  <>
+                    {/* Mobile AR Cards */}
+                    <div className="md:hidden divide-y divide-slate-100">
+                      {arItems.map((ar) => (
+                        <div key={ar.uccRecordId} className="p-3.5 space-y-2 text-xs">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-900 truncate">{ar.invoiceNumber}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {ar.lokasiNama} • {fmtMonthId(ar.periode)}
+                              </div>
+                            </div>
+                            <span
+                              className={`text-[11px] font-semibold whitespace-nowrap ${
+                                ar.status === "Lunas"
+                                  ? "text-emerald-700"
+                                  : ar.overdueDays > 30
+                                    ? "text-red-700"
+                                    : ar.overdueDays > 0
+                                      ? "text-amber-700"
+                                      : "text-slate-600"
+                              }`}
+                            >
+                              {ar.status === "Lunas" ? "Lunas" : ar.agingBucket}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 text-[11px] bg-slate-50 rounded p-2 tabular">
+                            <div>
+                              <div className="text-slate-400">Tagihan</div>
+                              <div className="font-semibold text-slate-800">{fmtShortRp(ar.grandTotal)}</div>
+                            </div>
+                            <div>
+                              <div className="text-slate-400">Diterima</div>
+                              <div className="font-semibold text-emerald-700">{fmtShortRp(ar.paidKasTotal)}</div>
+                            </div>
+                            <div className="text-right">
+                              <div className="text-slate-400">Sisa</div>
+                              <div className="font-bold text-slate-900">{fmtShortRp(ar.remaining)}</div>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="text-[11px] text-slate-500 tabular">
+                              Jatuh tempo {fmtDateId(ar.dueDate)} (TOP {ar.topDays}h)
+                            </div>
+                            {ar.status !== "Lunas" && (
+                              <button
+                                type="button"
+                                disabled={locked}
+                                onClick={() => setPayArModal(ar)}
+                                className="px-2.5 py-1.5 rounded-md bg-brand text-white text-[11px] font-semibold hover:bg-brand-hover cursor-pointer disabled:opacity-40"
+                              >
+                                Catat Bayar
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Desktop AR Table */}
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-200">
+                            <th className="py-2 px-3">Invoice &amp; Mitra</th>
+                            <th className="py-2 px-3">Jatuh Tempo</th>
+                            <th className="py-2 px-3 text-right">Total Tagihan</th>
+                            <th className="py-2 px-3 text-right">Diterima (Kas/PPh23)</th>
+                            <th className="py-2 px-3 text-right">Sisa Piutang</th>
+                            <th className="py-2 px-3 text-center">Status / Aging</th>
+                            <th className="py-2 px-3 text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-xs">
+                          {arItems.map((ar) => (
+                            <React.Fragment key={ar.uccRecordId}>
+                              <tr className="hover:bg-slate-50/70">
+                                <td className="py-2.5 px-3">
+                                  <div className="font-semibold text-slate-900">{ar.invoiceNumber}</div>
+                                  <div className="text-[11px] text-slate-500">
+                                    {ar.lokasiNama} • {fmtMonthId(ar.periode)}
                                   </div>
                                 </td>
+                                <td className="py-2.5 px-3 whitespace-nowrap tabular">
+                                  <div>{fmtDateId(ar.dueDate)}</div>
+                                  <div className="text-[11px] text-slate-400">TOP {ar.topDays} hari</div>
+                                </td>
+                                <td className="py-2.5 px-3 text-right tabular whitespace-nowrap">
+                                  <div className="font-medium text-slate-900">{fmtRp(ar.grandTotal)}</div>
+                                  {ar.expectedPph23 > 0 && (
+                                    <div className="text-[10px] text-slate-500">Est. PPh23 {fmtRp(ar.expectedPph23)}</div>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 text-right tabular whitespace-nowrap">
+                                  <div className="text-emerald-700 font-medium">{fmtRp(ar.paidKasTotal)}</div>
+                                  {ar.paidPph23Total > 0 && (
+                                    <div className="text-[10px] text-slate-500">PPh23 {fmtRp(ar.paidPph23Total)}</div>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 text-right tabular font-semibold text-slate-900 whitespace-nowrap">
+                                  {fmtRp(ar.remaining)}
+                                </td>
+                                <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                  <span
+                                    className={`font-semibold ${
+                                      ar.status === "Lunas"
+                                        ? "text-emerald-700"
+                                        : ar.overdueDays > 30
+                                          ? "text-red-700"
+                                          : ar.overdueDays > 0
+                                            ? "text-amber-700"
+                                            : "text-slate-600"
+                                    }`}
+                                  >
+                                    {ar.status === "Lunas" ? "Lunas" : ar.agingBucket}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                  {ar.status !== "Lunas" && (
+                                    <button
+                                      type="button"
+                                      disabled={locked}
+                                      onClick={() => setPayArModal(ar)}
+                                      className="px-2.5 py-1.5 rounded-md bg-brand text-white text-[11px] font-semibold hover:bg-brand-hover cursor-pointer disabled:opacity-40"
+                                    >
+                                      Catat Bayar
+                                    </button>
+                                  )}
+                                </td>
                               </tr>
-                            )}
-                          </React.Fragment>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                              {ar.payments.length > 0 && (
+                                <tr className="bg-slate-50/50">
+                                  <td colSpan={7} className="px-4 py-2">
+                                    <div className="space-y-1 text-[11px] text-slate-600">
+                                      {ar.payments.map((p) => (
+                                        <div key={p.id} className="flex flex-wrap items-center justify-between gap-2">
+                                          <span>
+                                            • {fmtDateId(p.tanggalBayar)} — Kas{" "}
+                                            <strong className="tabular text-slate-800">{fmtRp(p.nominalKas)}</strong>
+                                            {p.pph23Nominal > 0 && (
+                                              <> + PPh 23 <strong className="tabular">{fmtRp(p.pph23Nominal)}</strong></>
+                                            )}
+                                            {p.buktiPotongNo && <> (Bupot: {p.buktiPotongNo})</>}
+                                            {p.bankFeeOrAdjustment > 0 && (
+                                              <> + Fee Bank <strong className="tabular">{fmtRp(p.bankFeeOrAdjustment)}</strong></>
+                                            )}
+                                            {" "}ke {accMap.get(p.accountId)?.nama || p.accountId}
+                                          </span>
+                                          {!locked && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setDeleteConfirm({
+                                                  kind: "invpay",
+                                                  id: p.id,
+                                                  label: `pembayaran ${ar.invoiceNumber} (${fmtRp(p.nominalKas)})`,
+                                                })
+                                              }
+                                              className="text-red-600 hover:underline cursor-pointer"
+                                            >
+                                              Batalkan
+                                            </button>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
               </div>
             </>
@@ -1261,17 +1470,9 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                   Pemasukan Non-Invoice ({fmtMonthId(month)})
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Penjualan langsung, bunga bank, atau pendapatan lain di luar Invoice UCC.
+                  Penjualan langsung, bunga bank, atau pendapatan lain di luar Invoice UCC. Catat baru melalui tombol <strong>+ Catat Transaksi</strong> di atas.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={locked}
-                onClick={() => setTxModalMode("in")}
-                className="inline-flex items-center gap-1 h-8 px-3 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer disabled:opacity-50"
-              >
-                <Plus className="w-3.5 h-3.5" /> Tambah Pemasukan
-              </button>
             </div>
             {nonInvoiceIncomes.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500">
@@ -1298,16 +1499,26 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                         <td className="py-2.5 px-3 text-right tabular font-semibold text-emerald-700 whitespace-nowrap">
                           {fmtRp(tx.nominal + (tx.ppnNominal || 0))}
                         </td>
-                        <td className="py-2.5 px-3 text-right">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           {!locked && (
-                            <button
-                              type="button"
-                              onClick={() => setDeleteConfirm({ kind: "tx", id: tx.id, label: tx.description })}
-                              className="p-1.5 rounded border border-slate-200 text-red-600 hover:bg-red-50 cursor-pointer"
-                              title="Hapus"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openEditTx(tx)}
+                                className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                title="Edit Transaksi"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteConfirm({ kind: "tx", id: tx.id, label: tx.description })}
+                                className="p-1.5 rounded border border-slate-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                                title="Hapus"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -1353,7 +1564,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">Pengeluaran &amp; Reimbursement</h3>
                   <p className="text-xs text-slate-500">
-                    Auto-approve untuk nominal ≤ {fmtRp(finSettings.autoApproveLimit)}. Di atas batas perlu persetujuan Admin/Finance.
+                    Auto-approve ≤ {fmtRp(finSettings.autoApproveLimit)}. Pengeluaran berstatus <strong>Disetujui</strong> sudah masuk Laba Rugi (Akrual) &amp; Hutang Usaha.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1368,145 +1579,244 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                     <option value="Dibayar">Dibayar</option>
                     <option value="Ditolak">Ditolak</option>
                   </Select>
-                  <button
-                    type="button"
-                    disabled={locked}
-                    onClick={() => setTxModalMode("reimbursement")}
-                    className="inline-flex items-center gap-1 h-8 px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer disabled:opacity-50"
-                  >
-                    <Upload className="w-3.5 h-3.5" /> Klaim Nota
-                  </button>
-                  <button
-                    type="button"
-                    disabled={locked}
-                    onClick={() => setTxModalMode("out")}
-                    className="inline-flex items-center gap-1 h-8 px-3 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer disabled:opacity-50"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Catat Biaya
-                  </button>
                 </div>
               </div>
               {pagedExp.rows.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-500">Tidak ada pengeluaran untuk filter ini.</div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-200">
-                        <th className="py-2 px-3">Tanggal</th>
-                        <th className="py-2 px-3">Kategori &amp; Site</th>
-                        <th className="py-2 px-3">Uraian &amp; Pemohon</th>
-                        <th className="py-2 px-3 text-right">Nominal</th>
-                        <th className="py-2 px-3 text-center">Status</th>
-                        <th className="py-2 px-3 text-right">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 text-xs">
-                      {pagedExp.rows.map((tx) => {
-                        const isSystem =
-                          tx.sourceType === "payroll_settlement" ||
-                          tx.sourceType === "bpjs_settlement" ||
-                          tx.sourceType === "tax_settlement" ||
-                          tx.sourceType === "asset_purchase" ||
-                          tx.sourceType === "reconciliation";
-                        return (
-                          <tr key={tx.id} className="hover:bg-slate-50/70">
-                            <td className="py-2.5 px-3 whitespace-nowrap tabular">
-                              <div>{fmtDateId(tx.tanggal)}</div>
-                              <div className="text-[10px] text-slate-400">{tx.kode}</div>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div className="font-medium text-slate-800">{catMap.get(tx.categoryId)?.nama || "-"}</div>
-                              <div className="text-[11px] text-slate-500">
-                                {(tx.lokasiId && locMap.get(tx.lokasiId)) || "Kantor Pusat / Umum"}
+                <>
+                  {/* Mobile Expense Cards */}
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {pagedExp.rows.map((tx) => {
+                      const isSystem =
+                        tx.sourceType === "payroll_settlement" ||
+                        tx.sourceType === "bpjs_settlement" ||
+                        tx.sourceType === "tax_settlement" ||
+                        tx.sourceType === "asset_purchase" ||
+                        tx.sourceType === "reconciliation";
+                      return (
+                        <div key={tx.id} className="p-3.5 space-y-2 text-xs">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-900 truncate">{catMap.get(tx.categoryId)?.nama || "-"}</div>
+                              <div className="text-[11px] text-slate-500 tabular">
+                                {fmtDateId(tx.tanggal)} • {(tx.lokasiId && locMap.get(tx.lokasiId)) || "Kantor Pusat"}
                               </div>
-                            </td>
-                            <td className="py-2.5 px-3 max-w-xs">
-                              <div className="text-slate-800 truncate">{tx.description}</div>
-                              <div className="text-[11px] text-slate-500 truncate">
-                                {tx.counterparty || tx.createdBy}
-                                {tx.rejectReason ? ` • Ditolak: ${tx.rejectReason}` : ""}
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 text-right tabular font-semibold text-slate-900 whitespace-nowrap">
-                              {fmtRp(tx.nominal + (tx.ppnNominal || 0))}
-                              {tx.ppnNominal ? (
-                                <div className="text-[10px] font-normal text-slate-500">PPN {fmtRp(tx.ppnNominal)}</div>
-                              ) : null}
-                            </td>
-                            <td className={`py-2.5 px-3 text-center whitespace-nowrap font-semibold ${txStatusTextClass(tx.status)}`}>
-                              {tx.status}
-                            </td>
-                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1">
-                                {tx.attachmentDataUrl && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setPreviewReceipt({ url: tx.attachmentDataUrl!, name: tx.attachmentName })}
-                                    className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
-                                    title="Lihat Nota"
-                                  >
-                                    <Eye className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                {!locked && tx.status === "Menunggu Approval" && (
-                                  <>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div className="font-bold tabular text-slate-900">{fmtRp(tx.nominal + (tx.ppnNominal || 0))}</div>
+                              <div className={`text-[11px] font-semibold ${txStatusTextClass(tx.status)}`}>{tx.status}</div>
+                            </div>
+                          </div>
+                          <div className="text-[11px] text-slate-600">
+                            {tx.description}
+                            {tx.counterparty ? ` • ${tx.counterparty}` : ""}
+                          </div>
+                          <div className="flex items-center justify-end gap-1 pt-1">
+                            {tx.attachmentDataUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewReceipt({ url: tx.attachmentDataUrl!, name: tx.attachmentName })}
+                                className="p-1.5 rounded border border-slate-200 text-slate-600 cursor-pointer"
+                                title="Lihat Nota"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {!locked && tx.status === "Menunggu Approval" && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const res = approveFinanceTransaction(tx.id);
+                                    if (!res.ok) flash("err", res.error || "Gagal menyetujui.");
+                                    else flash("ok", "Pengeluaran disetujui.");
+                                  }}
+                                  className="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Setujui
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRejectTxId(tx.id);
+                                    setRejectReason("");
+                                  }}
+                                  className="px-2 py-1 rounded border border-red-200 bg-red-50 text-red-700 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Tolak
+                                </button>
+                              </>
+                            )}
+                            {!locked && tx.status === "Disetujui" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = markFinanceTransactionPaid(tx.id);
+                                  if (!res.ok) flash("err", res.error || "Gagal menandai lunas.");
+                                  else flash("ok", "Transaksi tercatat dibayar.");
+                                }}
+                                className="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-semibold cursor-pointer"
+                              >
+                                Bayar
+                              </button>
+                            )}
+                            {!locked && !isSystem && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditTx(tx)}
+                                  className="p-1.5 rounded border border-slate-200 text-slate-600 cursor-pointer"
+                                  title="Edit"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteConfirm({ kind: "tx", id: tx.id, label: tx.description })}
+                                  className="p-1.5 rounded border border-slate-200 text-red-600 cursor-pointer"
+                                  title="Hapus"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop Expense Table */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-200">
+                          <th className="py-2 px-3">Tanggal</th>
+                          <th className="py-2 px-3">Kategori &amp; Site</th>
+                          <th className="py-2 px-3">Uraian &amp; Pemohon</th>
+                          <th className="py-2 px-3 text-right">Nominal</th>
+                          <th className="py-2 px-3 text-center">Status</th>
+                          <th className="py-2 px-3 text-right">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-xs">
+                        {pagedExp.rows.map((tx) => {
+                          const isSystem =
+                            tx.sourceType === "payroll_settlement" ||
+                            tx.sourceType === "bpjs_settlement" ||
+                            tx.sourceType === "tax_settlement" ||
+                            tx.sourceType === "asset_purchase" ||
+                            tx.sourceType === "reconciliation";
+                          return (
+                            <tr key={tx.id} className="hover:bg-slate-50/70">
+                              <td className="py-2.5 px-3 whitespace-nowrap tabular">
+                                <div>{fmtDateId(tx.tanggal)}</div>
+                                <div className="text-[10px] text-slate-400">{tx.kode}</div>
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <div className="font-medium text-slate-800">{catMap.get(tx.categoryId)?.nama || "-"}</div>
+                                <div className="text-[11px] text-slate-500">
+                                  {(tx.lokasiId && locMap.get(tx.lokasiId)) || "Kantor Pusat / Umum"}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 max-w-xs">
+                                <div className="text-slate-800 truncate">{tx.description}</div>
+                                <div className="text-[11px] text-slate-500 truncate">
+                                  {tx.counterparty || tx.createdBy}
+                                  {tx.rejectReason ? ` • Ditolak: ${tx.rejectReason}` : ""}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 text-right tabular font-semibold text-slate-900 whitespace-nowrap">
+                                {fmtRp(tx.nominal + (tx.ppnNominal || 0))}
+                                {tx.ppnNominal ? (
+                                  <div className="text-[10px] font-normal text-slate-500">PPN {fmtRp(tx.ppnNominal)}</div>
+                                ) : null}
+                              </td>
+                              <td className={`py-2.5 px-3 text-center whitespace-nowrap font-semibold ${txStatusTextClass(tx.status)}`}>
+                                {tx.status}
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  {tx.attachmentDataUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPreviewReceipt({ url: tx.attachmentDataUrl!, name: tx.attachmentName })}
+                                      className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                      title="Lihat Nota"
+                                    >
+                                      <Eye className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                  {!locked && tx.status === "Menunggu Approval" && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const res = approveFinanceTransaction(tx.id);
+                                          if (!res.ok) flash("err", res.error || "Gagal menyetujui.");
+                                          else flash("ok", "Pengeluaran disetujui.");
+                                        }}
+                                        className="p-1.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                        title="Setujui"
+                                      >
+                                        <Check className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setRejectTxId(tx.id);
+                                          setRejectReason("");
+                                        }}
+                                        className="p-1.5 rounded border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 cursor-pointer"
+                                        title="Tolak"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                  {!locked && tx.status === "Disetujui" && (
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        const res = approveFinanceTransaction(tx.id);
-                                        if (!res.ok) flash("err", res.error || "Gagal menyetujui.");
-                                        else flash("ok", "Pengeluaran disetujui.");
+                                        const res = markFinanceTransactionPaid(tx.id);
+                                        if (!res.ok) flash("err", res.error || "Gagal menandai lunas.");
+                                        else flash("ok", "Transaksi tercatat dibayar.");
                                       }}
-                                      className="p-1.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
-                                      title="Setujui"
+                                      className="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-semibold hover:bg-emerald-100 cursor-pointer"
                                     >
-                                      <Check className="w-3.5 h-3.5" />
+                                      Bayar
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setRejectTxId(tx.id);
-                                        setRejectReason("");
-                                      }}
-                                      className="p-1.5 rounded border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 cursor-pointer"
-                                      title="Tolak"
-                                    >
-                                      <X className="w-3.5 h-3.5" />
-                                    </button>
-                                  </>
-                                )}
-                                {!locked && tx.status === "Disetujui" && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const res = markFinanceTransactionPaid(tx.id);
-                                      if (!res.ok) flash("err", res.error || "Gagal menandai lunas.");
-                                      else flash("ok", "Transaksi tercatat dibayar.");
-                                    }}
-                                    className="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-semibold hover:bg-emerald-100 cursor-pointer"
-                                  >
-                                    Bayar
-                                  </button>
-                                )}
-                                {!locked && !isSystem && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setDeleteConfirm({ kind: "tx", id: tx.id, label: tx.description })}
-                                    className="p-1.5 rounded border border-slate-200 text-red-600 hover:bg-red-50 cursor-pointer"
-                                    title="Hapus"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                                  )}
+                                  {!locked && !isSystem && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditTx(tx)}
+                                        className="p-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                        title="Edit Transaksi"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDeleteConfirm({ kind: "tx", id: tx.id, label: tx.description })}
+                                        className="p-1.5 rounded border border-slate-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                                        title="Hapus"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
               <div className="px-3.5 py-2.5 border-t border-slate-200">
                 <Pager p={pagedExp.pager} compact />
@@ -1631,22 +1941,61 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                 )}
               </div>
 
-              {/* Estimasi PPN Neto */}
-              <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+              {/* Estimasi PPN Neto + 1-Click Setor PPN */}
+              <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 flex flex-col justify-between">
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                    Estimasi PPN Kurang Bayar
+                    PPN Kurang Bayar Neto
                   </div>
                   <div className="text-xl font-bold tabular text-slate-900">{fmtRp(st.ppnNetPayable)}</div>
                   <p className="text-xs text-slate-500">
-                    Dihitung otomatis dari PPN Keluaran invoice/pendapatan dikurangi PPN Masukan belanja.
+                    PPN Keluaran dikurangi PPN Masukan dan setoran PPN periode berjalan.
                   </p>
                   <div className="text-[11px] text-slate-500 pt-1 tabular space-y-0.5">
                     <div>PPN Keluaran: {fmtRp(st.ppnOutput)}</div>
                     <div>PPN Masukan: {fmtRp(st.ppnInput)}</div>
+                    <div>PPN Sudah Disetor: {fmtRp(st.ppnPaid)}</div>
                     <div>Kredit PPh 23: {fmtRp(st.pph23Prepaid)}</div>
                   </div>
                 </div>
+                {st.ppnNetPayable > 0 && !locked && (
+                  <div className="space-y-2 pt-3 border-t border-slate-100">
+                    <Select
+                      value={ppnSettleAccId}
+                      onChange={(e) => setPpnSettleAccId(e.target.value)}
+                      className="w-full h-9 rounded-md border border-slate-300 text-xs"
+                    >
+                      {accounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.nama}
+                        </option>
+                      ))}
+                    </Select>
+                    <input
+                      type="date"
+                      value={ppnSettleDate}
+                      onChange={(e) => setPpnSettleDate(e.target.value)}
+                      className="w-full h-9 px-2.5 rounded-md border border-slate-300 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = settlePpnObligation(
+                          month,
+                          ppnSettleAccId,
+                          ppnSettleDate,
+                          st.ppnNetPayable,
+                          `Setoran PPN Neto ${fmtMonthId(month)}`
+                        );
+                        if (!res.ok) flash("err", res.error || "Gagal mencatat setor PPN.");
+                        else flash("ok", "Setoran PPN Neto berhasil dicatat.");
+                      }}
+                      className="w-full h-9 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                    >
+                      Catat Setor PPN
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1666,13 +2015,36 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
       {txModalMode && (
         <TransactionFormModal
           initialMode={txModalMode}
+          editingTx={editingTx}
           month={month}
-          onClose={() => setTxModalMode(null)}
+          onClose={() => {
+            setTxModalMode(null);
+            setEditingTx(null);
+          }}
           onSave={(payload) => {
             const res = saveFinanceTransaction(payload);
             if (!res.ok) return res;
+            const wasEdit = Boolean(editingTx);
             setTxModalMode(null);
-            flash("ok", `Transaksi berhasil disimpan (${res.status || "Tersimpan"}).`);
+            setEditingTx(null);
+            flash("ok", wasEdit ? "Perubahan transaksi berhasil disimpan." : `Transaksi berhasil disimpan (${res.status || "Tersimpan"}).`);
+            return res;
+          }}
+        />
+      )}
+
+      {coaModalOpen && (
+        <CategoryManagerModal
+          categories={categories}
+          onClose={() => setCoaModalOpen(false)}
+          onSave={(payload) => {
+            const res = saveFinanceCategory(payload);
+            if (res.ok) flash("ok", "Kategori (COA) berhasil disimpan.");
+            return res;
+          }}
+          onDelete={(id) => {
+            const res = deleteFinanceCategory(id);
+            if (res.ok) flash("ok", "Kategori (COA) berhasil dihapus.");
             return res;
           }}
         />
@@ -1838,15 +2210,17 @@ function KpiCard({
   );
 }
 
-function ActionQueueItem({
+function ClosingChecklistItem({
+  step,
   title,
   detail,
-  highlight,
+  done,
   onClick,
 }: {
+  step: number;
   title: string;
   detail: string;
-  highlight: boolean;
+  done: boolean;
   onClick: () => void;
 }) {
   return (
@@ -1855,12 +2229,16 @@ function ActionQueueItem({
       onClick={onClick}
       className="w-full py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 -mx-1 px-1 rounded cursor-pointer transition-colors"
     >
-      <div className="flex items-start gap-2 min-w-0">
-        <AlertCircle
-          className={`w-4 h-4 shrink-0 mt-0.5 ${highlight ? "text-amber-600" : "text-slate-300"}`}
-        />
+      <div className="flex items-start gap-2.5 min-w-0">
+        {done ? (
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+        ) : (
+          <Circle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+        )}
         <div className="min-w-0">
-          <div className="text-xs font-semibold text-slate-800 truncate">{title}</div>
+          <div className={`text-xs font-semibold truncate ${done ? "text-slate-600" : "text-slate-900"}`}>
+            {step}. {title}
+          </div>
           <div className="text-[11px] text-slate-500 truncate">{detail}</div>
         </div>
       </div>
@@ -1871,14 +2249,18 @@ function ActionQueueItem({
 
 function TransactionFormModal({
   initialMode,
+  editingTx,
   month,
   onClose,
   onSave,
 }: {
   initialMode: FinanceTxKind | "reimbursement";
+  editingTx?: FinanceTransaction | null;
   month: string;
   onClose: () => void;
   onSave: (payload: {
+    id?: string;
+    status?: FinanceTxStatus;
     tanggal: string;
     periode: string;
     kind: FinanceTxKind;
@@ -1912,21 +2294,28 @@ function TransactionFormModal({
   }, [allCats, actualKind]);
 
   const [tanggal, setTanggal] = useState(() =>
-    TODAY_DATE.startsWith(month) ? TODAY_DATE : `${month}-01`
+    editingTx?.tanggal || (TODAY_DATE.startsWith(month) ? TODAY_DATE : `${month}-01`)
   );
-  const [accountId, setAccountId] = useState(finSettings.defaultOperatingAccountId || accounts[0]?.id || "");
-  const [toAccountId, setToAccountId] = useState(accounts[1]?.id || accounts[0]?.id || "");
-  const [categoryId, setCategoryId] = useState(filteredCats[0]?.id || "cat-opex-other");
-  const [lokasiId, setLokasiId] = useState("loc-hq");
-  const [nominal, setNominal] = useState("");
-  const [ppnNominal, setPpnNominal] = useState("0");
-  const [counterparty, setCounterparty] = useState("");
-  const [description, setDescription] = useState("");
-  const [receiptDataUrl, setReceiptDataUrl] = useState<string | undefined>();
-  const [receiptName, setReceiptName] = useState<string | undefined>();
+  const [accountId, setAccountId] = useState(
+    editingTx?.accountId || finSettings.defaultOperatingAccountId || accounts[0]?.id || ""
+  );
+  const [toAccountId, setToAccountId] = useState(
+    editingTx?.toAccountId || accounts[1]?.id || accounts[0]?.id || ""
+  );
+  const [categoryId, setCategoryId] = useState(
+    editingTx?.categoryId || filteredCats[0]?.id || "cat-opex-other"
+  );
+  const [lokasiId, setLokasiId] = useState(editingTx ? editingTx.lokasiId || "" : "loc-hq");
+  const [nominal, setNominal] = useState(editingTx ? String(editingTx.nominal) : "");
+  const [ppnNominal, setPpnNominal] = useState(editingTx ? String(editingTx.ppnNominal || 0) : "0");
+  const [counterparty, setCounterparty] = useState(editingTx?.counterparty || "");
+  const [description, setDescription] = useState(editingTx?.description || "");
+  const [receiptDataUrl, setReceiptDataUrl] = useState<string | undefined>(editingTx?.attachmentDataUrl);
+  const [receiptName, setReceiptName] = useState<string | undefined>(editingTx?.attachmentName);
   const [err, setErr] = useState<string | null>(null);
 
   const switchMode = (next: FinanceTxKind | "reimbursement") => {
+    if (editingTx) return;
     setMode(next);
     const k: FinanceTxKind = next === "reimbursement" ? "out" : next;
     const nextCats =
@@ -1974,14 +2363,17 @@ function TransactionFormModal({
       return;
     }
     const srcType: FinanceTxSourceType =
-      mode === "reimbursement"
+      editingTx?.sourceType ||
+      (mode === "reimbursement"
         ? "reimbursement"
         : actualKind === "transfer"
           ? "transfer"
           : actualKind === "equity_in" || actualKind === "equity_out"
             ? "equity"
-            : "manual";
+            : "manual");
     const res = onSave({
+      id: editingTx?.id,
+      status: editingTx?.status,
       tanggal,
       periode: tanggal.slice(0, 7),
       kind: actualKind,
@@ -2010,7 +2402,9 @@ function TransactionFormModal({
         className="bg-white border border-slate-200 rounded-lg w-full max-w-lg p-5 space-y-3.5 shadow-xl my-auto"
       >
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-900">Catat Transaksi Keuangan</h3>
+          <h3 className="text-sm font-semibold text-slate-900">
+            {editingTx ? `Edit Transaksi (${editingTx.kode})` : "Catat Transaksi Keuangan"}
+          </h3>
           <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
@@ -2030,8 +2424,9 @@ function TransactionFormModal({
             <button
               key={id}
               type="button"
+              disabled={Boolean(editingTx) && mode !== id}
               onClick={() => switchMode(id)}
-              className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
+              className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                 mode === id
                   ? "bg-brand text-white border-brand"
                   : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
@@ -2190,10 +2585,189 @@ function TransactionFormModal({
             type="submit"
             className="h-9 px-4 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
           >
-            Simpan Transaksi
+            {editingTx ? "Simpan Perubahan" : "Simpan Transaksi"}
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+function CategoryManagerModal({
+  categories,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  categories: FinanceCategory[];
+  onClose: () => void;
+  onSave: (payload: Omit<FinanceCategory, "id"> & { id?: string }) => { ok: boolean; error?: string };
+  onDelete: (id: string) => { ok: boolean; error?: string };
+}) {
+  const [kode, setKode] = useState("6-190");
+  const [nama, setNama] = useState("");
+  const [group, setGroup] = useState<FinanceCategoryGroup>("opex");
+  const [description, setDescription] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+
+  const groups: FinanceCategoryGroup[] = ["income", "cogs", "opex", "tax", "asset", "liability", "equity"];
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    if (!nama.trim()) {
+      setErr("Nama kategori wajib diisi.");
+      return;
+    }
+    const res = onSave({
+      kode: kode.trim() || "6-999",
+      nama: nama.trim(),
+      group,
+      description: description.trim() || undefined,
+      active: true,
+    });
+    if (!res.ok) {
+      setErr(res.error || "Gagal menambah kategori.");
+      return;
+    }
+    setNama("");
+    setDescription("");
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 overflow-y-auto"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden shadow-xl my-auto">
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">Kelola Kategori / Chart of Accounts (COA)</h3>
+            <p className="text-[11px] text-slate-500">
+              Tambahkan pos pendapatan, HPP, atau biaya operasional kantor sesuai kebutuhan perusahaan Anda.
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleAdd} className="p-4 border-b border-slate-200 bg-slate-50/70 space-y-2.5 shrink-0">
+          {err && <div className="text-xs text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded">{err}</div>}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Kode COA</label>
+              <input
+                type="text"
+                value={kode}
+                onChange={(e) => setKode(e.target.value)}
+                placeholder="6-190"
+                className="w-full h-9 px-2.5 rounded-md border border-slate-300 text-xs bg-white tabular"
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Nama Kategori*</label>
+              <input
+                type="text"
+                value={nama}
+                onChange={(e) => setNama(e.target.value)}
+                placeholder="Contoh: Biaya Internet & Cloud"
+                className="w-full h-9 px-2.5 rounded-md border border-slate-300 text-xs bg-white"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">Kelompok</label>
+              <Select
+                value={group}
+                onChange={(e) => setGroup(e.target.value as FinanceCategoryGroup)}
+                className="w-full h-9 rounded-md border border-slate-300 text-xs bg-white"
+              >
+                <option value="income">Pendapatan</option>
+                <option value="cogs">HPP / Biaya Langsung</option>
+                <option value="opex">OPEX / Beban Kantor</option>
+                <option value="tax">Pajak &amp; Iuran</option>
+              </Select>
+            </div>
+            <div className="sm:col-span-3 flex items-end">
+              <button
+                type="submit"
+                className="w-full h-9 px-3 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer inline-flex items-center justify-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> Tambah COA
+              </button>
+            </div>
+          </div>
+          <div>
+            <input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Deskripsi singkat kegunaan pos akun (opsional)..."
+              className="w-full h-8 px-2.5 rounded-md border border-slate-300 text-xs bg-white"
+            />
+          </div>
+        </form>
+
+        <div className="overflow-y-auto p-4 space-y-4 text-xs">
+          {groups.map((grp) => {
+            const items = categories.filter((c) => c.group === grp);
+            if (items.length === 0) return null;
+            return (
+              <div key={grp} className="space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  {FINANCE_CATEGORY_GROUP_LABELS[grp]} ({items.length})
+                </div>
+                <div className="border border-slate-200 rounded-md divide-y divide-slate-100">
+                  {items.map((cat) => (
+                    <div key={cat.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[11px] text-slate-500">{cat.kode}</span>
+                          <span className={`font-medium truncate ${cat.active ? "text-slate-900" : "text-slate-400 line-through"}`}>
+                            {cat.nama}
+                          </span>
+                          {cat.isSystem && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Sistem</span>
+                          )}
+                        </div>
+                        {cat.description && <div className="text-[11px] text-slate-500 truncate">{cat.description}</div>}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!cat.isSystem && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setErr(null);
+                                onSave({ ...cat, active: !cat.active });
+                              }}
+                              className="px-2 py-1 rounded border border-slate-200 text-[11px] text-slate-600 hover:bg-slate-50 cursor-pointer"
+                            >
+                              {cat.active ? "Nonaktifkan" : "Aktifkan"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setErr(null);
+                                const res = onDelete(cat.id);
+                                if (!res.ok) setErr(res.error || "Kategori tidak bisa dihapus.");
+                              }}
+                              className="p-1.5 rounded border border-slate-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                              title="Hapus Kategori"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

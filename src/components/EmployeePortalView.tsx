@@ -779,24 +779,80 @@ export function EmployeePortalView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start text-sm">
           {/* Kiri: Transparansi Limit Kasbon */}
           <div className="lg:col-span-5 lg:sticky lg:top-0">
-            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-semibold text-base tracking-tight text-slate-900">Transparansi Limit Kasbon</h2>
+                <h2 className="font-semibold text-base tracking-tight text-slate-900">Informasi Limit Kasbon Anda</h2>
                 <StatusBadge status={sched.open ? "Aktif" : "Nonaktif"} />
               </div>
-              <div className="space-y-1.5 pt-2 border-t border-slate-100">
+
+              {/* Pemberitahuan Pasti Nominal Kasbon */}
+              <div
+                className={`p-3.5 rounded-lg border ${
+                  canApplyLoan
+                    ? "bg-slate-50 border-slate-200"
+                    : "bg-amber-50/70 border-amber-200"
+                }`}
+              >
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Maksimal Kasbon yang Bisa Diajukan Saat Ini
+                </div>
+                <div className="text-2xl font-bold tabular text-brand mt-1">
+                  {fmtRp(sum.sisaLimit)}
+                </div>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  {sum.sisaLimit >= data.settings.minLoan ? (
+                    <>
+                      Anda dapat mengajukan kasbon mulai{" "}
+                      <strong className="text-slate-900 tabular">{fmtRp(data.settings.minLoan)}</strong> hingga{" "}
+                      <strong className="text-slate-900 tabular">{fmtRp(sum.sisaLimit)}</strong> (kelipatan{" "}
+                      {fmtRp(data.settings.loanStep || 50000)}).
+                    </>
+                  ) : sum.maxCap < data.settings.minLoan ? (
+                    <>
+                      Plafon Anda saat ini ({fmtRp(sum.maxCap)}) belum mencapai batas minimum pengajuan ({fmtRp(data.settings.minLoan)}). Tambah kehadiran agar plafon meningkat.
+                    </>
+                  ) : (
+                    <>
+                      Kuota kasbon bulan ini ({fmtRp(sum.maxCap)}) sudah terpakai oleh pengajuan aktif sebesar {fmtRp(sum.totalKasbonAktif)}.
+                    </>
+                  )}
+                </p>
+              </div>
+
+              <div className="space-y-1.5 pt-2 border-t border-slate-100 text-[13px]">
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Gaji Berjalan Bulan Ini</span>
-                  <span className="tabular text-slate-800">{fmtRp(sum.gajiKotor)}</span>
+                  <span className="text-slate-500">
+                    {sum.limitBasis === "net_before_kasbon"
+                      ? "Gaji Bersih Sementara (Basis Limit)"
+                      : "Gaji Kotor Berjalan (Basis Limit)"}
+                  </span>
+                  <span className="tabular text-slate-800">{fmtRp(sum.basisGajiLimit)}</span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Plafon ({data.settings.limitPercent}%)</span>
+                  <span className="text-slate-500">
+                    Plafon Perusahaan ({data.settings.limitPercent}%
+                    {sum.maxLoanNominal > 0 ? `, maks ${fmtRp(sum.maxLoanNominal)}` : ""})
+                  </span>
                   <span className="tabular text-slate-800">{fmtRp(sum.maxCap)}</span>
                 </div>
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-500">Kasbon Aktif Bulan Ini</span>
                   <span className="tabular text-slate-800">- {fmtRp(sum.totalKasbonAktif)}</span>
                 </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Bunga / Jasa Koperasi</span>
+                  <span className="tabular font-medium text-slate-800">
+                    {(data.settings.loanInterestPercent || 0) > 0
+                      ? `${data.settings.loanInterestPercent}% flat`
+                      : "0% (Tanpa Bunga)"}
+                  </span>
+                </div>
+                {data.settings.flatAdminFee > 0 && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Biaya Admin (Potong di Awal)</span>
+                    <span className="tabular text-slate-800">{fmtRp(data.settings.flatAdminFee)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between gap-2 font-bold text-base pt-2 border-t border-slate-100 text-slate-900">
                   <span>Sisa Limit Tersedia</span>
                   <span className="tabular text-brand">{fmtRp(sum.sisaLimit)}</span>
@@ -1146,6 +1202,28 @@ export function EmployeePortalView({
                   <label className="block text-[13px] font-medium text-slate-700 mb-1.5">Keperluan (Opsional)</label>
                   <input type="text" value={loanNote} onChange={(e) => setLoanNote(e.target.value)} placeholder="Kebutuhan mendesak..." className="w-full px-3 py-2 rounded-md border border-slate-300" />
                 </div>
+                {loanNominal > 0 && (() => {
+                  const bungaPct = Math.max(0, Number(data.settings.loanInterestPercent) || 0);
+                  const bungaNom = Math.round((loanNominal * bungaPct) / 100);
+                  const totalPotong = loanNominal + bungaNom;
+                  const terimaBersih = Math.max(0, loanNominal - data.settings.flatAdminFee);
+                  return (
+                    <div className="p-3 rounded-md bg-slate-50 border border-slate-200 space-y-1 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Uang ditransfer ke rekening Anda</span>
+                        <strong className="tabular text-slate-900">{fmtRp(terimaBersih)}</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Bunga Koperasi ({bungaPct}% flat)</span>
+                        <span className="tabular text-slate-700">+ {fmtRp(bungaNom)}</span>
+                      </div>
+                      <div className="flex justify-between pt-1 border-t border-slate-200 font-semibold text-slate-900">
+                        <span>Total Potongan Payroll Bulan Ini</span>
+                        <span className="tabular text-brand">{fmtRp(totalPotong)}</span>
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div className="flex justify-end gap-2 pt-1">
                   <button onClick={() => setLoanStep(0)} className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">Batal</button>
                   <button
@@ -1163,30 +1241,45 @@ export function EmployeePortalView({
                   </button>
                 </div>
               </div>
-            ) : (
-              <div className="space-y-3.5">
-                <div className="p-3.5 rounded-md border border-slate-200 space-y-2 text-[13px]">
-                  <div className="flex justify-between"><span className="text-slate-500">Nominal</span><span className="tabular font-medium text-slate-900">{fmtRp(loanNominal)}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">Biaya Admin</span><span className="tabular text-slate-800">{fmtRp(data.settings.flatAdminFee)}</span></div>
-                  <div className="flex justify-between font-bold text-base pt-2 border-t border-slate-100 text-slate-900"><span>Diterima Bersih</span><span className="tabular">{fmtRp(Math.max(0, loanNominal - data.settings.flatAdminFee))}</span></div>
-                  <div className="flex justify-between pt-1"><span className="text-slate-500">Tujuan</span><span className="tabular text-slate-800">{emp.bank} &bull; {emp.noRek}</span></div>
+            ) : (() => {
+              const bungaPct = Math.max(0, Number(data.settings.loanInterestPercent) || 0);
+              const bungaNom = Math.round((loanNominal * bungaPct) / 100);
+              const totalPotong = loanNominal + bungaNom;
+              const terimaBersih = Math.max(0, loanNominal - data.settings.flatAdminFee);
+              const estSisaGaji = Math.max(0, sum.gajiBersih - totalPotong);
+              return (
+                <div className="space-y-3.5">
+                  <div className="p-3.5 rounded-md border border-slate-200 space-y-2 text-[13px]">
+                    <div className="flex justify-between"><span className="text-slate-500">Pokok Pinjaman</span><span className="tabular font-medium text-slate-900">{fmtRp(loanNominal)}</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">Biaya Admin (Potong di Awal)</span><span className="tabular text-slate-800">{fmtRp(data.settings.flatAdminFee)}</span></div>
+                    <div className="flex justify-between font-bold text-base pt-2 border-t border-slate-100 text-slate-900"><span>Uang Ditransfer ke Rekening</span><span className="tabular text-emerald-700">{fmtRp(terimaBersih)}</span></div>
+                    <div className="flex justify-between pt-2 border-t border-slate-100"><span className="text-slate-500">Bunga Koperasi ({bungaPct}% flat)</span><span className="tabular text-slate-800">{fmtRp(bungaNom)}</span></div>
+                    <div className="flex justify-between font-semibold text-slate-900"><span>Total Potong Payroll ({fmtMonthId(CURRENT_PERIOD)})</span><span className="tabular text-brand">{fmtRp(totalPotong)}</span></div>
+                    <div className="flex justify-between text-xs text-slate-500"><span>Estimasi Sisa Gaji Saat Gajian</span><span className="tabular font-medium text-slate-700">{fmtRp(estSisaGaji)}</span></div>
+                    <div className="flex justify-between pt-1"><span className="text-slate-500">Tujuan</span><span className="tabular text-slate-800">{emp.bank} &bull; {emp.noRek}</span></div>
+                  </div>
+                  <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-md leading-relaxed">
+                    Dengan mengirim, Anda menyetujui pemotongan lunas 1x sebesar{" "}
+                    <strong className="text-slate-900">{fmtRp(totalPotong)}</strong>{" "}
+                    {bungaNom > 0 ? `(pokok ${fmtRp(loanNominal)} + bunga ${fmtRp(bungaNom)}) ` : ""}
+                    di slip gaji {fmtMonthId(CURRENT_PERIOD)} bila dicairkan.
+                  </p>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button onClick={() => setLoanStep(1)} className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">Kembali</button>
+                    <button
+                      onClick={() => {
+                        const res = createLoan(emp.id, loanNominal, loanNote, false);
+                        if (!res.ok) { setLoanErr(res.error || "Gagal"); setLoanStep(1); }
+                        else setLoanStep(0);
+                      }}
+                      className="px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
+                    >
+                      Kirim Pengajuan
+                    </button>
+                  </div>
                 </div>
-                <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-md leading-relaxed">Dengan mengirim, Anda menyetujui pemotongan lunas 1x sebesar <strong className="text-slate-900">{fmtRp(loanNominal)}</strong> di slip gaji {fmtMonthId(CURRENT_PERIOD)} bila dicairkan.</p>
-                <div className="flex justify-end gap-2 pt-1">
-                  <button onClick={() => setLoanStep(1)} className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">Kembali</button>
-                  <button
-                    onClick={() => {
-                      const res = createLoan(emp.id, loanNominal, loanNote, false);
-                      if (!res.ok) { setLoanErr(res.error || "Gagal"); setLoanStep(1); }
-                      else setLoanStep(0);
-                    }}
-                    className="px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
-                  >
-                    Kirim Pengajuan
-                  </button>
-                </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         </div>
       )}

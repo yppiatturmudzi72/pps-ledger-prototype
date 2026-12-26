@@ -204,6 +204,9 @@ export function SettingsView() {
   const [openDay, setOpenDay] = useState(String(s.koperasiOpenDay));
   const [closeDay, setCloseDay] = useState(String(s.koperasiCloseDay));
   const [limitPercent, setLimitPercent] = useState(String(s.limitPercent));
+  const [limitBasis, setLimitBasis] = useState<"gross" | "net_before_kasbon">(s.limitBasis || "gross");
+  const [maxLoanNominal, setMaxLoanNominal] = useState(String(s.maxLoanNominal || 0));
+  const [loanInterestPercent, setLoanInterestPercent] = useState(String(s.loanInterestPercent ?? 0));
   const [flatAdminFee, setFlatAdminFee] = useState(String(s.flatAdminFee));
 
   // UCC Builder Modal State
@@ -1115,8 +1118,11 @@ export function SettingsView() {
               updateSettings({
                 koperasiOpenDay: Math.min(28, Math.max(1, Number(openDay) || 5)),
                 koperasiCloseDay: Math.min(31, Math.max(1, Number(closeDay) || 25)),
-                limitPercent: Math.min(90, Math.max(10, Number(limitPercent) || 60)),
-                flatAdminFee: Number(flatAdminFee) || 0,
+                limitPercent: Math.min(90, Math.max(5, Number(limitPercent) || 60)),
+                limitBasis,
+                maxLoanNominal: Math.max(0, Number(maxLoanNominal) || 0),
+                loanInterestPercent: Math.min(30, Math.max(0, Number(loanInterestPercent.replace(",", ".")) || 0)),
+                flatAdminFee: Math.max(0, Number(flatAdminFee) || 0),
                 overrideMode: String(fd.get("overrideMode")) as "auto" | "force_open" | "force_closed",
                 weekdaysOnly: fd.get("weekdaysOnly") === "on",
               });
@@ -1128,7 +1134,7 @@ export function SettingsView() {
                 <Wallet className="w-4 h-4 text-brand shrink-0" />
                 Jadwal Operasional &amp; Aturan Kasbon
               </h2>
-              <p className="text-[13px] text-slate-500 mt-0.5">Berlaku langsung secara real-time di Portal Karyawan.</p>
+              <p className="text-[13px] text-slate-500 mt-0.5">Berlaku langsung secara real-time di Portal Karyawan dan Payroll.</p>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -1140,15 +1146,41 @@ export function SettingsView() {
                 <NumericInput value={closeDay} onValueChange={setCloseDay} maxLength={2} required className="w-full px-3 py-2 rounded-md border border-slate-300" />
               </div>
               <div>
-                <label className="block text-[13px] font-medium text-slate-700 mb-1">Limit (% Gaji)</label>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1">Batas Maksimum (%)</label>
                 <NumericInput value={limitPercent} onValueChange={setLimitPercent} maxLength={2} required className="w-full px-3 py-2 rounded-md border border-slate-300" />
               </div>
               <div>
-                <label className="block text-[13px] font-medium text-slate-700 mb-1">Admin Flat</label>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1">Basis Perhitungan Limit</label>
+                <Select
+                  value={limitBasis}
+                  onChange={(e) => setLimitBasis(e.target.value as "gross" | "net_before_kasbon")}
+                  className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                >
+                  <option value="gross">Gaji Kotor Berjalan</option>
+                  <option value="net_before_kasbon">Gaji Bersih Sementara</option>
+                </Select>
+              </div>
+              <div>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1">Plafon Maks Nominal (Opsional)</label>
+                <NumericInput value={maxLoanNominal} onValueChange={setMaxLoanNominal} maxLength={8} formatThousands prefix="Rp" placeholder="0 = tanpa batas" className="w-full px-3 py-2 rounded-md border border-slate-300" />
+              </div>
+              <div>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1">Bunga / Jasa Koperasi (% Flat)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  step="0.1"
+                  value={loanInterestPercent}
+                  onChange={(e) => setLoanInterestPercent(e.target.value)}
+                  placeholder="0"
+                  className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
+                />
+              </div>
+              <div>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1">Admin Flat (Potong di Awal)</label>
                 <NumericInput value={flatAdminFee} onValueChange={setFlatAdminFee} maxLength={7} formatThousands prefix="Rp" required className="w-full px-3 py-2 rounded-md border border-slate-300" />
               </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[13px] font-medium text-slate-700 mb-1">Override Darurat</label>
                 <Select name="overrideMode" defaultValue={s.overrideMode} className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
@@ -1157,11 +1189,20 @@ export function SettingsView() {
                   <option value="force_closed">Paksa Tutup Sementara</option>
                 </Select>
               </div>
-              <label className="flex items-center gap-2 pt-2 sm:pt-6 text-[13px] text-slate-700 cursor-pointer">
-                <input type="checkbox" name="weekdaysOnly" defaultChecked={s.weekdaysOnly} />
-                <span>Tutup Sabtu &amp; Minggu</span>
-              </label>
             </div>
+            <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
+              Rumus aktif: Karyawan bisa kasbon maksimal{" "}
+              <strong className="text-slate-900">{limitPercent || 0}%</strong> dari{" "}
+              <strong className="text-slate-900">
+                {limitBasis === "net_before_kasbon" ? "Gaji Bersih Sementara (setelah potongan wajib)" : "Gaji Kotor Berjalan"}
+              </strong>
+              {Number(maxLoanNominal) > 0 ? <> (plafon maks <strong className="text-slate-900">Rp {Number(maxLoanNominal).toLocaleString("id-ID")}</strong>)</> : null}.
+              Admin dipotong saat transfer, sedangkan <strong className="text-slate-900">Pokok + Bunga ({loanInterestPercent || 0}%)</strong> dipotong otomatis di Payroll.
+            </div>
+            <label className="flex items-center gap-2 text-[13px] text-slate-700 cursor-pointer">
+              <input type="checkbox" name="weekdaysOnly" defaultChecked={s.weekdaysOnly} />
+              <span>Tutup Sabtu &amp; Minggu</span>
+            </label>
             <button type="submit" className="w-full sm:w-auto px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer">
               Simpan Pengaturan
             </button>

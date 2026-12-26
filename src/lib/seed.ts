@@ -714,15 +714,16 @@ export function createSeedData(): AppDataState {
   loans
     .filter((l) => l.status === "Dicairkan")
     .forEach((l) => {
+      const bunga = l.bungaNominal || 0;
       deductions.push({
         id: `pot-ksb-${l.id}`,
         karyawanId: l.karyawanId,
         periode: l.periode,
         jenis: "Kasbon Koperasi",
-        nominal: l.nominal + l.biayaAdmin,
+        nominal: l.totalPotong ?? (l.nominal + bunga),
         isSystemKasbon: true,
         pinjamanId: l.id,
-        keterangan: `Auto-sync pencairan ${l.kode} (${l.tanggal})`,
+        keterangan: `Auto-sync pencairan ${l.kode} (${l.tanggal})${bunga > 0 ? ` — termasuk bunga Rp ${bunga.toLocaleString("id-ID")}` : ""}`,
       });
     });
 
@@ -743,6 +744,9 @@ export function createSeedData(): AppDataState {
     weekdaysOnly: true,
     overrideMode: "auto",
     limitPercent: 60,
+    limitBasis: "gross",
+    maxLoanNominal: 0,
+    loanInterestPercent: 0,
     minLoan: 50000,
     loanStep: 50000,
     flatAdminFee: 0,
@@ -1121,12 +1125,20 @@ export function getPayrollSummary(
   const totalPotongan = dendaTelat + potonganStrukturTotal + potNonKasbon + potKasbon;
   const gajiBersih = Math.max(0, gajiKotor - totalPotongan);
 
+  const gajiBersihSebelumKasbon = Math.max(0, gajiKotor - dendaTelat - potonganStrukturTotal - potNonKasbon);
   const activeLoans = data.loans.filter(
     (l) => l.karyawanId === empId && l.periode === effectiveMonth && ["Menunggu", "Diproses", "Dicairkan"].includes(l.status)
   );
   const totalKasbonAktif = activeLoans.reduce((s, l) => s + l.nominal, 0);
   const step = data.settings.loanStep || 50000;
-  const maxCap = Math.floor((gajiKotor * (data.settings.limitPercent / 100)) / step) * step;
+  const limitBasis = data.settings.limitBasis || "gross";
+  const basisGajiLimit = limitBasis === "net_before_kasbon" ? gajiBersihSebelumKasbon : gajiKotor;
+  const rawPercentCap = Math.floor((basisGajiLimit * (data.settings.limitPercent / 100)) / step) * step;
+  const maxLoanNominal = Math.max(0, Number(data.settings.maxLoanNominal) || 0);
+  const maxCap =
+    maxLoanNominal > 0
+      ? Math.min(rawPercentCap, Math.floor(maxLoanNominal / step) * step)
+      : rawPercentCap;
   const sisaLimit = Math.max(0, Math.floor((maxCap - totalKasbonAktif) / step) * step);
 
   return {
@@ -1145,6 +1157,10 @@ export function getPayrollSummary(
     tunjanganTotal,
     dendaTelat,
     gajiKotor,
+    gajiBersihSebelumKasbon,
+    limitBasis,
+    basisGajiLimit,
+    maxLoanNominal,
     potonganStrukturTotal,
     potNonKasbon,
     potKasbon,

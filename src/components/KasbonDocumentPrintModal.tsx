@@ -27,7 +27,9 @@ export function KasbonDocumentPrintModal({
 }: KasbonDocumentPrintModalProps) {
   const isAgreement = mode === "perjanjian";
   const docNumber = isAgreement ? `SPP/${loan.kode}` : `SPK/${loan.kode}`;
-  const totalKewajiban = loan.nominal + loan.biayaAdmin;
+  const bungaNominal = loan.bungaNominal || 0;
+  const bungaPercent = loan.bungaPercent || 0;
+  const totalKewajiban = loan.totalPotong ?? (loan.nominal + bungaNominal);
   const companyName = settings.companyName;
   const companyCity = settings.companyCity?.trim();
   const dateCityLine = companyCity
@@ -163,12 +165,22 @@ export function KasbonDocumentPrintModal({
                       </td>
                     </tr>
                     <tr>
-                      <td className="py-2 px-3 text-slate-600">Biaya Administrasi Koperasi</td>
+                      <td className="py-2 px-3 text-slate-600">Biaya Administrasi Koperasi (Potong di Awal)</td>
                       <td className="py-2 px-3 text-right tabular text-slate-800">{fmtRp(loan.biayaAdmin)}</td>
                     </tr>
                     <tr className="bg-slate-100/80 font-semibold text-slate-900">
                       <td className="py-2.5 px-3">Estimasi Dana Diterima</td>
                       <td className="py-2.5 px-3 text-right tabular">{fmtRp(loan.diterima)}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 px-3 text-slate-600">
+                        Bunga / Jasa Koperasi ({bungaPercent > 0 ? `${bungaPercent}% flat` : "0%"})
+                      </td>
+                      <td className="py-2 px-3 text-right tabular text-slate-800">{fmtRp(bungaNominal)}</td>
+                    </tr>
+                    <tr className="bg-slate-50 font-semibold text-slate-900">
+                      <td className="py-2.5 px-3">Total Kewajiban Potong Payroll ({fmtMonthId(loan.periode)})</td>
+                      <td className="py-2.5 px-3 text-right tabular">{fmtRp(totalKewajiban)}</td>
                     </tr>
                     <tr>
                       <td className="py-2 px-3 text-slate-600">Keperluan / Alasan Pengajuan</td>
@@ -313,8 +325,14 @@ export function KasbonDocumentPrintModal({
                       <td className="py-2 px-3 text-right font-bold tabular text-slate-900">{fmtRp(loan.nominal)}</td>
                     </tr>
                     <tr>
-                      <td className="py-2 px-3 text-slate-600">Biaya Administrasi</td>
+                      <td className="py-2 px-3 text-slate-600">Biaya Administrasi (Potong di Awal Pencairan)</td>
                       <td className="py-2 px-3 text-right tabular text-slate-800">{fmtRp(loan.biayaAdmin)}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2 px-3 text-slate-600">
+                        Bunga / Jasa Koperasi ({bungaPercent > 0 ? `${bungaPercent}% flat` : "0%"})
+                      </td>
+                      <td className="py-2 px-3 text-right tabular text-slate-800">{fmtRp(bungaNominal)}</td>
                     </tr>
                     <tr className="bg-slate-100">
                       <td className="py-2.5 px-3 font-semibold text-slate-900">

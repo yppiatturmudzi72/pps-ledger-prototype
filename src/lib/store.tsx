@@ -57,6 +57,7 @@ import {
   calcLatePenalty,
   calcManualStatusWage,
   formatLatePenaltySummary,
+  getShiftsForLocation,
   resolveEmployeeShiftForDate,
   resolveEmployeeWorkRule,
 } from "./workRules";
@@ -82,6 +83,7 @@ import {
 import {
   createDefaultStaffAccounts,
   formatStaffScopeLabel,
+  getSessionScopedLocationIds,
   getStaffRoleMeta,
 } from "./staffConfig";
 import {
@@ -95,10 +97,56 @@ import {
   createSeedFinanceTransactions,
   isFinanceMonthLocked,
   resolveFinanceAccounts,
+  resolveFinanceCategories,
   resolveFinanceSettings,
 } from "./finance";
 
 const STORAGE_KEY = "pps_ledger_app_v2";
+
+export interface EmployeeExcelImportRow {
+  nik: string;
+  noKk?: string;
+  nama: string;
+  jabatan?: string;
+  tempatLahir?: string;
+  tglLahir?: string;
+  alamat?: string;
+  pendidikan?: string;
+  ibuKandung?: string;
+  lokasi?: string;
+  salaryStructure?: string;
+  workRule?: string;
+  defaultShift?: string;
+  bank?: string;
+  noRek?: string;
+  noHp?: string;
+  tglJoin?: string;
+}
+
+export interface StaffExcelImportRow {
+  nama: string;
+  jabatan: string;
+  username: string;
+  password: string;
+  role?: string;
+  noHp?: string;
+  cakupanLokasi?: string;
+  ikutAbsensiPayroll?: string;
+  lokasiAbsen?: string;
+  modeGps?: string;
+  lokasiAbsenTambahan?: string;
+  gajiPokokBulanan?: string;
+  tunjangan?: string;
+  lemburDibayar?: string;
+  tarifLemburPerJam?: string;
+  ikutBpjs?: string;
+  nik?: string;
+  noKk?: string;
+  bank?: string;
+  noRek?: string;
+  tglJoin?: string;
+  aktif?: string;
+}
 
 interface NavIntent {
   page: string;
@@ -149,16 +197,8 @@ interface AppContextValue {
   bulkUpdateEmployeeWorkRule: (empIds: string[], workRuleId: string) => { ok: boolean; error?: string; count?: number };
   importSampleEmployees: () => number;
   importEmployeesFromExcel: (
-    rows: {
-      nik: string;
-      noKk?: string;
-      nama: string;
-      lokasi?: string;
-      bank?: string;
-      noRek?: string;
-      noHp?: string;
-      tglJoin?: string;
-    }[]
+    rows: EmployeeExcelImportRow[],
+    options?: { mode?: "cepat" | "lengkap" }
   ) => { added: number; skipped: number; errors: string[] };
   resetEmployeePassword: (empId: string) => string | null;
   changeEmployeePassword: (empId: string, oldPw: string, newPw: string) => { ok: boolean; error?: string };
@@ -297,6 +337,10 @@ interface AppContextValue {
     bank?: string;
     noRek?: string;
   }) => { ok: boolean; error?: string };
+  importStaffAccountsFromExcel: (
+    rows: StaffExcelImportRow[],
+    options?: { mode?: "cepat" | "lengkap" }
+  ) => { added: number; skipped: number; errors: string[] };
   toggleStaffAccount: (id: string) => { ok: boolean; error?: string };
   deleteStaffAccount: (id: string) => { ok: boolean; error?: string };
   resetStaffPassword: (id: string) => string | null;
@@ -304,6 +348,7 @@ interface AppContextValue {
   saveFinanceAccount: (input: Omit<FinanceAccount, "id"> & { id?: string }) => { ok: boolean; error?: string };
   deleteFinanceAccount: (id: string) => { ok: boolean; error?: string };
   saveFinanceCategory: (input: Omit<FinanceCategory, "id"> & { id?: string }) => { ok: boolean; error?: string };
+  deleteFinanceCategory: (id: string) => { ok: boolean; error?: string };
   saveFinanceTransaction: (
     input: Omit<FinanceTransaction, "id" | "kode" | "createdBy" | "createdAt" | "status"> & {
       id?: string;
@@ -334,6 +379,7 @@ interface AppContextValue {
   reconcileFinanceAccount: (accountId: string, actualBalance: number, tanggal: string, notes?: string) => { ok: boolean; error?: string; diff?: number };
   settlePayrollObligation: (periode: string, accountId: string, tanggal: string, totalNominal: number, periodIds: string[]) => { ok: boolean; error?: string };
   settleBpjsObligation: (periode: string, accountId: string, tanggal: string, nominal: number, notes?: string) => { ok: boolean; error?: string };
+  settlePpnObligation: (periode: string, accountId: string, tanggal: string, nominal: number, notes?: string) => { ok: boolean; error?: string };
   toggleFinancePeriodLock: (periode: string, lock: boolean, notes?: string) => { ok: boolean; error?: string };
   updateFinanceSettings: (patch: Partial<FinanceSettings>) => { ok: boolean; error?: string };
 }
@@ -618,6 +664,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 s.staffDeductionPolicy !== undefined
                   ? s.staffDeductionPolicy
                   : { ...DEFAULT_STAFF_DEDUCTION_POLICY, routineDeductions: [] },
+              limitBasis: s.limitBasis !== undefined ? s.limitBasis : "gross",
+              maxLoanNominal: s.maxLoanNominal !== undefined ? s.maxLoanNominal : 0,
+              loanInterestPercent: s.loanInterestPercent !== undefined ? s.loanInterestPercent : 0,
             };
           }
           // Migrasi otomatis modul Keuangan untuk data lama di localStorage
@@ -630,6 +679,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
           if (!Array.isArray(parsed.financeCategories) || parsed.financeCategories.length === 0) {
             parsed.financeCategories = DEFAULT_FINANCE_CATEGORIES.map((c) => ({ ...c }));
+          } else if (!parsed.financeCategories.some((c: FinanceCategory) => c.id === "cat-inc-bunga-koperasi")) {
+            const bungaCat = DEFAULT_FINANCE_CATEGORIES.find((c) => c.id === "cat-inc-bunga-koperasi");
+            if (bungaCat) parsed.financeCategories = [...parsed.financeCategories, { ...bungaCat }];
           }
           if (!Array.isArray(parsed.financeTransactions)) {
             parsed.financeTransactions = createSeedFinanceTransactions();
@@ -1243,36 +1295,92 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return addedCount;
   }, [persist, showToast]);
 
+  const normalizeExcelDate = (raw?: string): string | null => {
+    const s = (raw || "").trim();
+    if (!s) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const ymdSlash = s.match(/^(\d{4})[/.](\d{1,2})[/.](\d{1,2})$/);
+    if (ymdSlash) {
+      return `${ymdSlash[1]}-${ymdSlash[2].padStart(2, "0")}-${ymdSlash[3].padStart(2, "0")}`;
+    }
+    const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+    if (dmy) {
+      return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+    }
+    return null;
+  };
+
+  const normalizePendidikan = (raw?: string): string => {
+    const s = (raw || "").trim().toUpperCase().replace(/\s+/g, "");
+    if (!s) return "SMA/SMK";
+    if (s === "SD") return "SD";
+    if (s === "SMP" || s === "SLTP") return "SMP";
+    if (s === "SMA" || s === "SMK" || s === "SMA/SMK" || s === "SLTA" || s === "MA") return "SMA/SMK";
+    if (s === "D3" || s === "D1" || s === "D2" || s.includes("DIPLOMA")) return "D3";
+    if (s === "S1" || s === "D4" || s.includes("SARJANA")) return "S1";
+    if (s === "S2" || s === "S3" || s.includes("MAGISTER")) return "S2";
+    return (raw || "").trim();
+  };
+
+  const parseExcelCurrency = (raw?: string): number => {
+    const s = (raw || "").trim();
+    if (!s) return 0;
+    const withoutRp = s.replace(/rp/gi, "").trim();
+    const cleaned = /[.,]\d{2}$/.test(withoutRp)
+      ? withoutRp.slice(0, -3).replace(/\D/g, "")
+      : withoutRp.replace(/\D/g, "");
+    return Math.max(0, Math.round(Number(cleaned) || 0));
+  };
+
+  const parseExcelBoolean = (raw: string | undefined, defaultVal: boolean): boolean => {
+    const s = (raw || "").trim().toLowerCase();
+    if (!s) return defaultVal;
+    if (["ya", "y", "yes", "true", "1", "ikut", "aktif", "dibayar", "on"].includes(s)) return true;
+    if (["tidak", "tdk", "no", "n", "false", "0", "nonaktif", "off", "all-in", "allin", "tidak ikut"].includes(s)) {
+      return false;
+    }
+    return defaultVal;
+  };
+
   const importEmployeesFromExcel = useCallback(
     (
-      rows: {
-        nik: string;
-        noKk?: string;
-        nama: string;
-        lokasi?: string;
-        bank?: string;
-        noRek?: string;
-        noHp?: string;
-        tglJoin?: string;
-      }[]
+      rows: EmployeeExcelImportRow[],
+      options?: { mode?: "cepat" | "lengkap" }
     ): { added: number; skipped: number; errors: string[] } => {
+      const mode = options?.mode || "cepat";
+      const isFull = mode === "lengkap";
       const errors: string[] = [];
       const toAdd: Employee[] = [];
       const seenNiks = new Set(data.employees.map((e) => e.nik.trim()));
-      const defaultLocId = data.session?.lokasiId || data.locations[0]?.id || "loc-1";
+      const scopedLocIds = data.session ? getSessionScopedLocationIds(data.session) : null;
+      const availableLocations = scopedLocIds
+        ? data.locations.filter((l) => scopedLocIds.includes(l.id))
+        : data.locations;
+      const defaultLocId =
+        availableLocations[0]?.id || data.session?.lokasiId || data.locations[0]?.id || "loc-1";
       let skipped = 0;
 
       rows.forEach((raw, idx) => {
         const lineNo = idx + 2; // Baris Excel (header di baris 1)
         const nik = (raw.nik || "").replace(/\D/g, "");
-        const noKk = (raw.noKk || "").replace(/\D/g, "") || nik;
+        const rawNoKk = (raw.noKk || "").replace(/\D/g, "");
+        const noKk = rawNoKk || (isFull ? "" : nik);
         const nama = (raw.nama || "").trim();
-        const noRek = (raw.noRek || "").replace(/\D/g, "") || "";
-        const noHp = (raw.noHp || "").replace(/\D/g, "") || "";
-        const bank = (raw.bank || "").trim() || "BCA";
-        const tglJoin = /^\d{4}-\d{2}-\d{2}$/.test((raw.tglJoin || "").trim())
-          ? raw.tglJoin!.trim()
-          : TODAY_DATE;
+        const jabatan = (raw.jabatan || "").trim() || undefined;
+        const noRek = (raw.noRek || "").replace(/\D/g, "");
+        const noHp = (raw.noHp || "").replace(/\D/g, "");
+        const rawBank = (raw.bank || "").trim();
+        const matchedBank =
+          rawBank
+            ? data.banks.find((b) => b.toLowerCase() === rawBank.toLowerCase()) || rawBank
+            : data.banks[0] || "BCA";
+        const parsedJoin = normalizeExcelDate(raw.tglJoin);
+        const tglJoin = parsedJoin || TODAY_DATE;
+        const tempatLahir = (raw.tempatLahir || "").trim();
+        const parsedLahir = normalizeExcelDate(raw.tglLahir);
+        const alamat = (raw.alamat || "").trim();
+        const ibuKandung = (raw.ibuKandung || "").trim();
+        const pendidikan = normalizePendidikan(raw.pendidikan);
 
         if (!nama) {
           errors.push(`Baris ${lineNo}: Nama wajib diisi.`);
@@ -1289,11 +1397,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           skipped += 1;
           return;
         }
+        if (rawNoKk && rawNoKk.length !== 16) {
+          errors.push(`Baris ${lineNo} (${nama}): No KK harus tepat 16 digit.`);
+          skipped += 1;
+          return;
+        }
+
+        if (isFull) {
+          if (noKk.length !== 16) {
+            errors.push(`Baris ${lineNo} (${nama}): No KK (16 digit) wajib diisi pada import lengkap.`);
+            skipped += 1;
+            return;
+          }
+          if (noHp.length < 10 || noHp.length > 15) {
+            errors.push(`Baris ${lineNo} (${nama}): No HP harus 10–15 digit angka.`);
+            skipped += 1;
+            return;
+          }
+          if (!tempatLahir) {
+            errors.push(`Baris ${lineNo} (${nama}): Tempat lahir wajib diisi.`);
+            skipped += 1;
+            return;
+          }
+          if (!parsedLahir) {
+            errors.push(`Baris ${lineNo} (${nama}): Tanggal lahir wajib format YYYY-MM-DD atau DD/MM/YYYY.`);
+            skipped += 1;
+            return;
+          }
+          if (!alamat) {
+            errors.push(`Baris ${lineNo} (${nama}): Alamat wajib diisi.`);
+            skipped += 1;
+            return;
+          }
+          if (!ibuKandung) {
+            errors.push(`Baris ${lineNo} (${nama}): Nama ibu kandung wajib diisi.`);
+            skipped += 1;
+            return;
+          }
+          if (noRek.length < 6 || noRek.length > 20) {
+            errors.push(`Baris ${lineNo} (${nama}): No rekening harus 6–20 digit angka.`);
+            skipped += 1;
+            return;
+          }
+          if (raw.tglJoin && !parsedJoin) {
+            errors.push(`Baris ${lineNo} (${nama}): Format Tanggal Join tidak valid (gunakan YYYY-MM-DD).`);
+            skipped += 1;
+            return;
+          }
+        }
 
         let lokasiId = defaultLocId;
         if (raw.lokasi && raw.lokasi.trim()) {
           const needle = raw.lokasi.trim().toLowerCase();
-          const matched = data.locations.find(
+          const matched = availableLocations.find(
             (l) =>
               l.id.toLowerCase() === needle ||
               l.kode.toLowerCase() === needle ||
@@ -1301,11 +1457,88 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               l.nama.toLowerCase().includes(needle)
           );
           if (!matched) {
-            errors.push(`Baris ${lineNo} (${nama}): Lokasi "${raw.lokasi}" tidak ditemukan.`);
+            errors.push(`Baris ${lineNo} (${nama}): Lokasi "${raw.lokasi}" tidak ditemukan atau di luar cakupan Anda.`);
             skipped += 1;
             return;
           }
           lokasiId = matched.id;
+        }
+        const chosenLoc = data.locations.find((l) => l.id === lokasiId);
+
+        let salaryStructureId: string | undefined;
+        if (raw.salaryStructure && raw.salaryStructure.trim()) {
+          const needle = raw.salaryStructure.trim().toLowerCase();
+          if (!["default", "-", "ikutilokasi", "ikuti default"].includes(needle.replace(/\s+/g, ""))) {
+            const locStructures = (data.salaryStructures || []).filter(
+              (s) => s.active && (!s.lokasiId || s.lokasiId === lokasiId)
+            );
+            const matchedStruct =
+              locStructures.find(
+                (s) =>
+                  s.id.toLowerCase() === needle ||
+                  s.nama.toLowerCase() === needle ||
+                  s.nama.toLowerCase().includes(needle)
+              ) ||
+              (data.salaryStructures || []).find(
+                (s) =>
+                  s.active &&
+                  (s.id.toLowerCase() === needle ||
+                    s.nama.toLowerCase() === needle ||
+                    s.nama.toLowerCase().includes(needle))
+              );
+            if (!matchedStruct) {
+              errors.push(`Baris ${lineNo} (${nama}): Struktur Gaji "${raw.salaryStructure}" tidak ditemukan.`);
+              skipped += 1;
+              return;
+            }
+            salaryStructureId = matchedStruct.id;
+          }
+        }
+
+        let workRuleId: string | undefined;
+        if (raw.workRule && raw.workRule.trim()) {
+          const needle = raw.workRule.trim().toLowerCase();
+          if (!["default", "-", "ikuti default"].includes(needle)) {
+            const matchedRule = data.workRules.find(
+              (wr) =>
+                wr.id.toLowerCase() === needle ||
+                wr.nama.toLowerCase() === needle ||
+                wr.nama.toLowerCase().includes(needle)
+            );
+            if (!matchedRule) {
+              errors.push(`Baris ${lineNo} (${nama}): Skema Kerja "${raw.workRule}" tidak ditemukan.`);
+              skipped += 1;
+              return;
+            }
+            workRuleId = matchedRule.id;
+          }
+        }
+
+        const locShifts = getShiftsForLocation(data.shifts, chosenLoc);
+        let defaultShiftId: string | undefined = isFull ? locShifts[0]?.id || data.shifts[0]?.id : undefined;
+        if (raw.defaultShift && raw.defaultShift.trim()) {
+          const needle = raw.defaultShift.trim().toLowerCase();
+          if (!["default", "-"].includes(needle)) {
+            const matchedShift =
+              locShifts.find(
+                (sh) =>
+                  sh.id.toLowerCase() === needle ||
+                  sh.nama.toLowerCase() === needle ||
+                  sh.nama.toLowerCase().includes(needle)
+              ) ||
+              data.shifts.find(
+                (sh) =>
+                  sh.id.toLowerCase() === needle ||
+                  sh.nama.toLowerCase() === needle ||
+                  sh.nama.toLowerCase().includes(needle)
+              );
+            if (!matchedShift) {
+              errors.push(`Baris ${lineNo} (${nama}): Shift Default "${raw.defaultShift}" tidak ditemukan.`);
+              skipped += 1;
+              return;
+            }
+            defaultShiftId = matchedShift.id;
+          }
         }
 
         seenNiks.add(nik);
@@ -1314,15 +1547,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           nik,
           noKk,
           nama,
-          tempatLahir: "-",
-          tglLahir: "1995-01-01",
-          alamat: "-",
+          jabatan,
+          tempatLahir: tempatLahir || "-",
+          tglLahir: parsedLahir || "1995-01-01",
+          alamat: alamat || "-",
           noHp: noHp || "080000000000",
-          pendidikan: "SMA/SMK",
-          ibuKandung: "-",
+          pendidikan,
+          ibuKandung: ibuKandung || "-",
           tglJoin,
           lokasiId,
-          bank,
+          salaryStructureId,
+          workRuleId,
+          defaultShiftId,
+          bank: matchedBank,
           noRek: noRek || "-",
           status: "Aktif",
           password: "12345",
@@ -1336,7 +1573,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           auditLogs: withAudit(
             prev,
             "Karyawan",
-            "Import Massal Excel",
+            isFull ? "Import Massal Excel (Lengkap)" : "Import Massal Excel (Cepat)",
             `${toAdd.length} karyawan baru`,
             skipped > 0 ? `${skipped} baris dilewati` : "Seluruh baris valid"
           ),
@@ -1344,7 +1581,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (toAdd.length > 0 && skipped === 0) {
-        showToast(`${toAdd.length} karyawan berhasil diimpor dari Excel.`);
+        showToast(`${toAdd.length} karyawan berhasil diimpor dari Excel (${isFull ? "Lengkap" : "Cepat"}).`);
       } else if (toAdd.length > 0) {
         showToast(`${toAdd.length} karyawan diimpor, ${skipped} baris dilewati.`);
       } else {
@@ -1353,7 +1590,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       return { added: toAdd.length, skipped, errors };
     },
-    [data.employees, data.locations, data.session?.lokasiId, persist, showToast]
+    [
+      data.banks,
+      data.employees,
+      data.locations,
+      data.salaryStructures,
+      data.session,
+      data.shifts,
+      data.workRules,
+      persist,
+      showToast,
+    ]
   );
 
   const resetEmployeePassword = useCallback(
@@ -1600,7 +1847,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: `Nominal harus antara ${fmtRp(data.settings.minLoan)} dan sisa limit ${fmtRp(sum.sisaLimit)}.` };
       }
       const kode = `KSB-2612-${String(data.loans.length + 1).padStart(3, "0")}`;
-      const fee = data.settings.flatAdminFee;
+      const fee = Math.max(0, Math.round(Number(data.settings.flatAdminFee) || 0));
+      const bungaPercent = Math.max(0, Number(data.settings.loanInterestPercent) || 0);
+      const bungaNominal = Math.round((nominal * bungaPercent) / 100);
+      const totalPotong = nominal + bungaNominal;
       persist((prev) => ({
         ...prev,
         loans: [
@@ -1611,6 +1861,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             periode: CURRENT_PERIOD,
             nominal,
             biayaAdmin: fee,
+            bungaPercent,
+            bungaNominal,
+            totalPotong,
             diterima: Math.max(0, nominal - fee),
             limitSaatAjuan: sum.sisaLimit,
             bank: emp.bank,
@@ -1629,7 +1882,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           "Koperasi",
           isManualAdmin ? "Input Kasbon Manual" : "Pengajuan Mandiri Karyawan",
           `${kode} (${emp.nama})`,
-          `${fmtRp(nominal)}${catatan ? " — " + catatan : ""}`
+          `Pokok ${fmtRp(nominal)}${bungaNominal > 0 ? ` + Bunga ${bungaPercent}% (${fmtRp(bungaNominal)})` : ""}${catatan ? " — " + catatan : ""}`
         ),
       }));
       showToast(`Pengajuan ${kode} berhasil dikirim.`);
@@ -1663,6 +1916,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const emp = prev.employees.find((e) => e.id === l.karyawanId);
         const fname = proofName || `bukti_tf_${l.kode.toLowerCase()}_${l.bank.toLowerCase()}.jpg`;
         const hasPot = prev.deductions.some((d) => d.pinjamanId === l.id);
+        const bunga = l.bungaNominal || 0;
+        const totalPotongPayroll = l.totalPotong ?? (l.nominal + bunga);
         const nextDeductions = hasPot
           ? prev.deductions
           : [
@@ -1672,10 +1927,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 karyawanId: l.karyawanId,
                 periode: l.periode,
                 jenis: "Kasbon Koperasi",
-                nominal: l.nominal + l.biayaAdmin,
+                nominal: totalPotongPayroll,
                 isSystemKasbon: true,
                 pinjamanId: l.id,
-                keterangan: `Auto-sync pencairan ${l.kode} (${l.tanggal})`,
+                keterangan: `Auto-sync pencairan ${l.kode} (${l.tanggal})${bunga > 0 ? ` — pokok ${fmtRp(l.nominal)} + bunga ${fmtRp(bunga)}` : ""}`,
               },
             ];
         return {
@@ -1684,7 +1939,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             x.id === loanId ? { ...x, status: "Dicairkan", buktiTransfer: fname, dicairkanAt: makeTimestamp() } : x
           ),
           deductions: nextDeductions,
-          auditLogs: withAudit(prev, "Koperasi", "Cairkan Kasbon", `${l.kode} (${emp ? emp.nama : ""})`, `${fmtRp(l.nominal)} dicairkan + bukti ${fname} + auto-sync Potongan Gaji`),
+          auditLogs: withAudit(prev, "Koperasi", "Cairkan Kasbon", `${l.kode} (${emp ? emp.nama : ""})`, `Transfer ${fmtRp(l.diterima)} • Potong payroll ${fmtRp(totalPotongPayroll)} + bukti ${fname}`),
         };
       });
       showToast("Kasbon dicairkan & otomatis tercatat di Potongan Gaji.");
@@ -4376,6 +4631,391 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [data.mitraAccounts, data.session?.id, data.staffAccounts, persist, showToast]
   );
 
+  const importStaffAccountsFromExcel = useCallback(
+    (
+      rows: StaffExcelImportRow[],
+      options?: { mode?: "cepat" | "lengkap" }
+    ): { added: number; skipped: number; errors: string[] } => {
+      const mode = options?.mode || "cepat";
+      const isFull = mode === "lengkap";
+      const errors: string[] = [];
+      let skipped = 0;
+
+      const currentStaff =
+        data.staffAccounts && data.staffAccounts.length > 0
+          ? data.staffAccounts
+          : createDefaultStaffAccounts();
+      const seenUsernames = new Set<string>([
+        ...currentStaff.map((s) => s.username.toLowerCase()),
+        ...(data.mitraAccounts || []).map((m) => m.username.toLowerCase()),
+      ]);
+      const seenNiks = new Set<string>(data.employees.map((e) => e.nik.trim()));
+
+      const hqLoc =
+        data.locations.find((l) => l.id === "loc-hq") ||
+        data.locations.find((l) => l.unitType === "internal") ||
+        data.locations[0];
+      const defaultShiftId =
+        data.shifts.find((s) => s.id === "shf-pagi-8")?.id || data.shifts[0]?.id || "shf-pagi-8";
+
+      const matchLocationByToken = (token: string): LocationItem | undefined => {
+        const needle = token.trim().toLowerCase();
+        if (!needle) return undefined;
+        return data.locations.find(
+          (l) =>
+            l.id.toLowerCase() === needle ||
+            l.kode.toLowerCase() === needle ||
+            l.nama.toLowerCase() === needle ||
+            l.nama.toLowerCase().includes(needle)
+        );
+      };
+
+      const resolveRoleToken = (raw?: string): StaffRoleTemplate | null => {
+        const s = (raw || "").trim().toLowerCase();
+        if (!s) return "hr_admin";
+        if (["super_admin", "superadmin", "super admin", "admin", "admin perusahaan", "owner", "direktur"].includes(s)) {
+          return "super_admin";
+        }
+        if (["hr_admin", "hradmin", "hr admin", "hr", "hrd", "staff hr", "admin hr", "hr & operasional"].includes(s)) {
+          return "hr_admin";
+        }
+        if (["korlap", "koordinator", "koordinator lapangan", "supervisor", "spv", "supervisor / korlap"].includes(s)) {
+          return "korlap";
+        }
+        if (["finance", "keuangan", "finance & billing", "akunting", "accounting", "kasir"].includes(s)) {
+          return "finance";
+        }
+        return null;
+      };
+
+      const resolveGpsToken = (raw?: string): AttendanceGpsMode | null => {
+        const s = (raw || "").trim().toLowerCase();
+        if (!s) return "locked";
+        if (["locked", "kunci", "tetap", "1 lokasi", "kantor", "terkunci"].includes(s)) return "locked";
+        if (["multi", "multi lokasi", "beberapa lokasi", "multilokasi"].includes(s)) return "multi";
+        if (["mobile", "bebas", "lapangan", "keliling", "fleksibel"].includes(s)) return "mobile";
+        return null;
+      };
+
+      const newStaffList: StaffAccount[] = [];
+      const newEmployees: Employee[] = [];
+      const newPasswordMap: Record<string, string> = {};
+      const baseTs = Date.now();
+
+      rows.forEach((raw, idx) => {
+        const lineNo = idx + 2;
+        const nama = (raw.nama || "").trim();
+        const jabatan = (raw.jabatan || "").trim();
+        const username = (raw.username || "").trim().toLowerCase().replace(/\s+/g, "");
+        const password = (raw.password || "").trim();
+        const noHp = (raw.noHp || "").replace(/\D/g, "");
+
+        if (!nama) {
+          errors.push(`Baris ${lineNo}: Nama lengkap wajib diisi.`);
+          skipped += 1;
+          return;
+        }
+        if (!jabatan) {
+          errors.push(`Baris ${lineNo} (${nama}): Jabatan wajib diisi.`);
+          skipped += 1;
+          return;
+        }
+        if (!username) {
+          errors.push(`Baris ${lineNo} (${nama}): Username login wajib diisi.`);
+          skipped += 1;
+          return;
+        }
+        if (seenUsernames.has(username)) {
+          errors.push(`Baris ${lineNo} (${nama}): Username "${username}" sudah digunakan / duplikat.`);
+          skipped += 1;
+          return;
+        }
+        if (password.length < 4) {
+          errors.push(`Baris ${lineNo} (${nama}): Password login minimal 4 karakter.`);
+          skipped += 1;
+          return;
+        }
+
+        const role = resolveRoleToken(raw.role);
+        if (!role) {
+          errors.push(
+            `Baris ${lineNo} (${nama}): Role "${raw.role}" tidak dikenal (gunakan: super_admin, hr_admin, korlap, atau finance).`
+          );
+          skipped += 1;
+          return;
+        }
+
+        // Cakupan lokasi (opsional, dipisah ; atau ,)
+        let lokasiIds: string[] | undefined;
+        if (raw.cakupanLokasi && raw.cakupanLokasi.trim()) {
+          const cleanScope = raw.cakupanLokasi.trim().toLowerCase();
+          if (!["semua", "all", "semua lokasi", "-"].includes(cleanScope)) {
+            const tokens = raw.cakupanLokasi
+              .split(/[;|,]/)
+              .map((t) => t.trim())
+              .filter(Boolean);
+            const matchedIds: string[] = [];
+            for (const tk of tokens) {
+              const found = matchLocationByToken(tk);
+              if (!found) {
+                errors.push(`Baris ${lineNo} (${nama}): Cakupan lokasi "${tk}" tidak ditemukan.`);
+                skipped += 1;
+                return;
+              }
+              matchedIds.push(found.id);
+            }
+            if (matchedIds.length > 0) lokasiIds = Array.from(new Set(matchedIds));
+          }
+        }
+
+        const active = parseExcelBoolean(raw.aktif, true);
+        const gajiPokok = parseExcelCurrency(raw.gajiPokokBulanan);
+        const includeInAttendancePayroll =
+          raw.ikutAbsensiPayroll && raw.ikutAbsensiPayroll.trim()
+            ? parseExcelBoolean(raw.ikutAbsensiPayroll, true)
+            : true;
+
+        const staffId = `u-staff-xlsx-${baseTs}-${idx}`;
+        let linkedEmployeeId: string | undefined;
+
+        if (includeInAttendancePayroll) {
+          if (gajiPokok <= 0) {
+            errors.push(
+              `Baris ${lineNo} (${nama}): Gaji Pokok Bulanan wajib > Rp 0 jika ikut absensi & payroll.`
+            );
+            skipped += 1;
+            return;
+          }
+
+          let attendanceLokasiId = lokasiIds?.[0] || hqLoc?.id || "loc-hq";
+          if (raw.lokasiAbsen && raw.lokasiAbsen.trim()) {
+            const matchedAbsLoc = matchLocationByToken(raw.lokasiAbsen);
+            if (!matchedAbsLoc) {
+              errors.push(`Baris ${lineNo} (${nama}): Lokasi Absen "${raw.lokasiAbsen}" tidak ditemukan.`);
+              skipped += 1;
+              return;
+            }
+            attendanceLokasiId = matchedAbsLoc.id;
+          }
+
+          const gpsMode = resolveGpsToken(raw.modeGps);
+          if (!gpsMode) {
+            errors.push(
+              `Baris ${lineNo} (${nama}): Mode GPS "${raw.modeGps}" tidak dikenal (gunakan: locked, multi, atau mobile).`
+            );
+            skipped += 1;
+            return;
+          }
+
+          let allowedAttendanceLokasiIds: string[] | undefined;
+          if (gpsMode === "multi") {
+            const extraIds: string[] = [attendanceLokasiId];
+            if (raw.lokasiAbsenTambahan && raw.lokasiAbsenTambahan.trim()) {
+              const tokens = raw.lokasiAbsenTambahan
+                .split(/[;|,]/)
+                .map((t) => t.trim())
+                .filter(Boolean);
+              for (const tk of tokens) {
+                const found = matchLocationByToken(tk);
+                if (!found) {
+                  errors.push(
+                    `Baris ${lineNo} (${nama}): Lokasi Absen Tambahan "${tk}" tidak ditemukan.`
+                  );
+                  skipped += 1;
+                  return;
+                }
+                extraIds.push(found.id);
+              }
+            }
+            allowedAttendanceLokasiIds = Array.from(new Set(extraIds));
+          }
+
+          // Parse tunjangan tetap format "Tunjangan Jabatan:500000; Tunjangan Makan:300000"
+          const allowances: { id: string; nama: string; nominal: number }[] = [];
+          if (raw.tunjangan && raw.tunjangan.trim()) {
+            const parts = raw.tunjangan
+              .split(/[;\n|]/)
+              .map((p) => p.trim())
+              .filter(Boolean);
+            parts.forEach((part, aIdx) => {
+              const sepIdx = part.includes(":") ? part.indexOf(":") : part.indexOf("=");
+              if (sepIdx > 0) {
+                const aNama = part.slice(0, sepIdx).trim();
+                const aNom = parseExcelCurrency(part.slice(sepIdx + 1));
+                if (aNama && aNom > 0) {
+                  allowances.push({
+                    id: `alw-xlsx-${baseTs}-${idx}-${aIdx}`,
+                    nama: aNama,
+                    nominal: aNom,
+                  });
+                }
+              } else {
+                const singleNom = parseExcelCurrency(part);
+                if (singleNom > 0) {
+                  allowances.push({
+                    id: `alw-xlsx-${baseTs}-${idx}-${aIdx}`,
+                    nama: "Tunjangan Tetap",
+                    nominal: singleNom,
+                  });
+                }
+              }
+            });
+          }
+
+          const tarifLembur = parseExcelCurrency(raw.tarifLemburPerJam);
+          const allowOvertime =
+            raw.lemburDibayar && raw.lemburDibayar.trim()
+              ? parseExcelBoolean(raw.lemburDibayar, tarifLembur > 0)
+              : tarifLembur > 0;
+          if (allowOvertime && tarifLembur <= 0) {
+            errors.push(
+              `Baris ${lineNo} (${nama}): Tarif Lembur/Jam wajib > Rp 0 jika Lembur Dibayar = Ya.`
+            );
+            skipped += 1;
+            return;
+          }
+
+          const enrollBpjs = parseExcelBoolean(raw.ikutBpjs, true);
+          const rawNik = (raw.nik || "").replace(/\D/g, "");
+          if (rawNik && rawNik.length !== 16) {
+            errors.push(`Baris ${lineNo} (${nama}): NIK jika diisi harus tepat 16 digit.`);
+            skipped += 1;
+            return;
+          }
+          const finalNik =
+            rawNik || `327300${String(baseTs + idx).slice(-10)}`;
+          if (seenNiks.has(finalNik)) {
+            errors.push(`Baris ${lineNo} (${nama}): NIK ${finalNik} sudah terdaftar / duplikat.`);
+            skipped += 1;
+            return;
+          }
+
+          const rawNoKk = (raw.noKk || "").replace(/\D/g, "");
+          if (rawNoKk && rawNoKk.length !== 16) {
+            errors.push(`Baris ${lineNo} (${nama}): No KK jika diisi harus tepat 16 digit.`);
+            skipped += 1;
+            return;
+          }
+
+          const rawBank = (raw.bank || "").trim();
+          const matchedBank = rawBank
+            ? data.banks.find((b) => b.toLowerCase() === rawBank.toLowerCase()) || rawBank
+            : data.banks[0] || "BCA";
+          const noRek = (raw.noRek || "").replace(/\D/g, "");
+          const parsedJoin = normalizeExcelDate(raw.tglJoin);
+          if (raw.tglJoin && !parsedJoin) {
+            errors.push(`Baris ${lineNo} (${nama}): Format Tanggal Join tidak valid (gunakan YYYY-MM-DD).`);
+            skipped += 1;
+            return;
+          }
+
+          const salaryPkg: StaffSalaryPackage = {
+            monthlyBaseSalary: gajiPokok,
+            allowances,
+            allowOvertime,
+            overtimeHourlyRate: allowOvertime ? tarifLembur : 0,
+            enrollBpjs,
+          };
+
+          const empId = `emp-staff-xlsx-${baseTs}-${idx}`;
+          seenNiks.add(finalNik);
+          linkedEmployeeId = empId;
+
+          newEmployees.push({
+            id: empId,
+            nik: finalNik,
+            noKk: rawNoKk || finalNik,
+            nama,
+            jabatan,
+            tempatLahir: "-",
+            tglLahir: "1995-01-01",
+            alamat: "-",
+            pendidikan: "S1",
+            ibuKandung: "-",
+            lokasiId: attendanceLokasiId,
+            bank: matchedBank,
+            noRek: noRek || "-",
+            noHp: noHp || "-",
+            tglJoin: parsedJoin || TODAY_DATE,
+            status: active ? "Aktif" : "Nonaktif",
+            password,
+            workRuleId: "wr-8h-block",
+            defaultShiftId,
+            salaryStructureId: undefined,
+            staffSalaryPackage: salaryPkg,
+            isInternalStaff: true,
+            staffAccountId: staffId,
+            attendanceGpsMode: gpsMode,
+            allowedAttendanceLokasiIds,
+          });
+        }
+
+        seenUsernames.add(username);
+        newPasswordMap[staffId] = password;
+        newStaffList.push({
+          id: staffId,
+          username,
+          password,
+          nama,
+          jabatan,
+          noHp: noHp || undefined,
+          role,
+          lokasiIds,
+          active,
+          linkedEmployeeId,
+        });
+      });
+
+      if (newStaffList.length > 0) {
+        persist((prev) => {
+          const prevStaff =
+            prev.staffAccounts && prev.staffAccounts.length > 0
+              ? prev.staffAccounts
+              : createDefaultStaffAccounts();
+          return {
+            ...prev,
+            staffAccounts: [...prevStaff, ...newStaffList],
+            employees: newEmployees.length > 0 ? [...newEmployees, ...prev.employees] : prev.employees,
+            settings: {
+              ...prev.settings,
+              accountPasswords: {
+                ...(prev.settings.accountPasswords || {}),
+                ...newPasswordMap,
+              },
+            },
+            auditLogs: withAudit(
+              prev,
+              "Staff Internal",
+              isFull ? "Import Massal Staff Internal (Lengkap)" : "Import Massal Staff Internal (Cepat)",
+              `${newStaffList.length} akun staff baru (${newEmployees.length} ikut payroll)`,
+              skipped > 0 ? `${skipped} baris dilewati` : "Seluruh baris valid"
+            ),
+          };
+        });
+      }
+
+      if (newStaffList.length > 0 && skipped === 0) {
+        showToast(`${newStaffList.length} staff internal berhasil diimpor dari Excel.`);
+      } else if (newStaffList.length > 0) {
+        showToast(`${newStaffList.length} staff internal diimpor, ${skipped} baris dilewati.`);
+      } else {
+        showToast("Tidak ada baris valid yang dapat diimpor.");
+      }
+
+      return { added: newStaffList.length, skipped, errors };
+    },
+    [
+      data.banks,
+      data.employees,
+      data.locations,
+      data.mitraAccounts,
+      data.shifts,
+      data.staffAccounts,
+      persist,
+      showToast,
+    ]
+  );
+
   const toggleStaffAccount = useCallback(
     (id: string): { ok: boolean; error?: string } => {
       const list =
@@ -4622,6 +5262,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [persist, showToast]
   );
 
+  const deleteFinanceCategory = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const list = resolveFinanceCategories(data);
+      const target = list.find((c) => c.id === id);
+      if (!target) return { ok: false, error: "Kategori tidak ditemukan." };
+      if (target.isSystem) return { ok: false, error: "Kategori sistem bawaan tidak dapat dihapus." };
+      const used = (data.financeTransactions || []).some((t) => t.categoryId === id);
+      if (used) return { ok: false, error: "Kategori sudah dipakai pada transaksi; nonaktifkan saja." };
+      persist((prev) => ({
+        ...prev,
+        financeCategories: (prev.financeCategories || DEFAULT_FINANCE_CATEGORIES).filter((c) => c.id !== id),
+        auditLogs: withAudit(prev, "Keuangan", "Hapus Kategori", `${target.kode} ${target.nama}`, "Kategori kustom dihapus"),
+      }));
+      showToast(`Kategori "${target.nama}" dihapus.`);
+      return { ok: true };
+    },
+    [data, persist, showToast]
+  );
+
   const saveFinanceTransaction = useCallback(
     (
       input: Omit<FinanceTransaction, "id" | "kode" | "createdBy" | "createdAt" | "status"> & {
@@ -4643,7 +5302,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const finSet = resolveFinanceSettings(data);
       const isSuperAdmin = data.session?.role === "super_admin";
       const isKorlap = data.session?.role === "korlap";
-      let nextStatus: FinanceTransaction["status"] = input.status || "Dibayar";
+      const existingPrev = input.id ? (data.financeTransactions || []).find((t) => t.id === input.id) : undefined;
+      let nextStatus: FinanceTransaction["status"] = input.status || existingPrev?.status || "Dibayar";
       if (!input.id && !input.status) {
         if (input.kind === "out" && (input.sourceType === "manual" || input.sourceType === "reimbursement")) {
           if (isKorlap) {
@@ -5254,6 +5914,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [data, persist, showToast]
   );
 
+  const settlePpnObligation = useCallback(
+    (periode: string, accountId: string, tanggal: string, nominal: number, notes?: string): { ok: boolean; error?: string } => {
+      if (isFinanceMonthLocked(data, tanggal.slice(0, 7))) {
+        return { ok: false, error: `Buku keuangan periode ${tanggal.slice(0, 7)} sudah ditutup.` };
+      }
+      const nom = Math.round(nominal);
+      if (nom <= 0) return { ok: false, error: "Nominal setoran PPN harus lebih dari Rp 0." };
+      const actor = data.session?.name || "Admin";
+      const ts = makeTimestamp();
+      persist((prev) => ({
+        ...prev,
+        financeTransactions: [
+          {
+            id: `ftx-ppn-${periode}-${Date.now()}`,
+            kode: `PPN-${periode.replace("-", "").slice(2)}-${String((prev.financeTransactions || []).length + 1).padStart(3, "0")}`,
+            tanggal,
+            periode,
+            kind: "out",
+            status: "Dibayar",
+            accountId,
+            categoryId: "cat-tax-ppn",
+            nominal: nom,
+            description: notes?.trim() || `Setoran PPN Kurang Bayar masa pajak ${periode}`,
+            counterparty: "Kas Negara / DJP",
+            sourceType: "tax_settlement",
+            sourceId: `ppn:${periode}`,
+            createdBy: actor,
+            createdAt: ts,
+            approvedBy: actor,
+            approvedAt: ts,
+            paidAt: ts,
+          },
+          ...(prev.financeTransactions || []),
+        ],
+        auditLogs: withAudit(prev, "Keuangan", "Setor PPN", periode, `Disetor ${fmtRp(nom)}.`),
+      }));
+      showToast(`Setoran PPN ${periode} (${fmtRp(nom)}) dicatat.`);
+      return { ok: true };
+    },
+    [data, persist, showToast]
+  );
+
   const toggleFinancePeriodLock = useCallback(
     (periode: string, lock: boolean, notes?: string): { ok: boolean; error?: string } => {
       if (data.session?.role !== "super_admin") {
@@ -5379,6 +6081,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setActivePayrollPeriod,
         updatePayrollPeriodStatus,
         saveStaffAccount,
+        importStaffAccountsFromExcel,
         toggleStaffAccount,
         deleteStaffAccount,
         resetStaffPassword,
@@ -5386,6 +6089,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         saveFinanceAccount,
         deleteFinanceAccount,
         saveFinanceCategory,
+        deleteFinanceCategory,
         saveFinanceTransaction,
         approveFinanceTransaction,
         rejectFinanceTransaction,
@@ -5404,6 +6108,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         reconcileFinanceAccount,
         settlePayrollObligation,
         settleBpjsObligation,
+        settlePpnObligation,
         toggleFinancePeriodLock,
         updateFinanceSettings,
       }}
