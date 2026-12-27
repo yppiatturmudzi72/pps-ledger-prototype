@@ -123,14 +123,14 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
                 showToast("Gagal membuat file Excel. Coba ulangi.");
               }
             }}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+            className="btn-field gap-1.5 px-3.5 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap"
           >
             <Download className="w-4 h-4" /> Export Excel
           </button>
           <button
             disabled={locked}
             onClick={() => { setManualErr(null); setShowManual(true); }}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            className="btn-field gap-1.5 px-3.5 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" /> Catat Manual
           </button>

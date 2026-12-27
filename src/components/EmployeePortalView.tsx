@@ -230,21 +230,21 @@ export function EmployeePortalView({
 
       {(tab === "absen" || tab === "riwayat") && (
         <div className="space-y-4">
-          {/* Sub-tab garis bawah seragam Admin */}
-          <div className="border-b border-slate-200 flex text-sm overflow-x-auto">
+          {/* Sub-tab gaya segmented tanpa ikon seragam UCC */}
+          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto w-fit max-w-full">
             <button
               type="button"
               onClick={() => {
                 setAbsenSubTab("foto");
                 if (tab === "riwayat") onChangeTab("absen");
               }}
-              className={`px-4 py-3 font-medium border-b-2 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition ${
+              className={`px-3.5 py-2 rounded-md text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                 effectiveAbsenSubTab === "foto"
-                  ? "border-brand text-brand font-semibold"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
+                  ? "bg-white text-brand font-semibold shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <Camera className="w-4 h-4" /> Absen Selfie
+              Absen Selfie
             </button>
             <button
               type="button"
@@ -252,16 +252,15 @@ export function EmployeePortalView({
                 setAbsenSubTab("riwayat");
                 if (tab === "riwayat") return;
               }}
-              className={`px-4 py-3 font-medium border-b-2 whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer transition ${
+              className={`px-3.5 py-2 rounded-md text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                 effectiveAbsenSubTab === "riwayat"
-                  ? "border-brand text-brand font-semibold"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
+                  ? "bg-white text-brand font-semibold shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <Calendar className="w-4 h-4" /> Riwayat Absen
-              <span className="tabular text-slate-400">({myAtt.length})</span>
+              <span>Riwayat Absen ({myAtt.length})</span>
               {pendingCorCount > 0 && (
-                <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800 font-semibold tabular">
+                <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-amber-100 text-amber-800 font-bold tabular">
                   {pendingCorCount}
                 </span>
               )}

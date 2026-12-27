@@ -13,6 +13,7 @@ import {
   Image as ImageIcon,
   Layers,
   MapPin,
+  Pencil,
   Phone,
   Printer,
   RefreshCw,
@@ -27,7 +28,18 @@ import {
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
-import type { AttendanceRecord, ContractType, Employee, EmployeeStatus, PtkpStatus } from "@/lib/types";
+import type {
+  AttendanceRecord,
+  BpjsKesStatus,
+  BpjsTkSegment,
+  ContractType,
+  Employee,
+  EmployeeStatus,
+  GenderCode,
+  PtkpStatus,
+  ReligionType,
+  ShirtSize,
+} from "@/lib/types";
 import {
   CONTRACT_TYPE_LABELS,
   PTKP_OPTIONS,
@@ -36,16 +48,37 @@ import {
   getEmployeeContractStatus,
 } from "@/lib/hrPayrollExtras";
 import {
+  BPJS_KES_OPTIONS,
+  BPJS_TK_OPTIONS,
+  EDUCATION_OPTIONS,
+  GENDER_OPTIONS,
+  PTKP_OPTIONS as PTKP_CODE_OPTIONS,
+  RELIGION_OPTIONS,
+  SHIRT_SIZE_OPTIONS,
+  computeAgeYears,
+  computeTenureLabel,
+  formatBpjsKesLabel,
+  formatBpjsTkLabel,
+} from "@/lib/employeeMeta";
+import {
   formatLatePenaltySummary,
   getShiftsForLocation,
   resolveEmployeeWorkRule,
   resolveLocationDefaultWorkRule,
   resolveWorkRuleForLocation,
 } from "@/lib/workRules";
-import { formatFileSize, formatTenureId, readAndCompressAvatar, readKtpFileAsDataUrl, readPdfAsDataUrl } from "@/lib/imageUtils";
+import { formatFileSize, readAndCompressAvatar, readKtpFileAsDataUrl, readPdfAsDataUrl } from "@/lib/imageUtils";
 import { AttendanceHistoryPdfModal, AttendancePhotoModal, CvPdfPreviewModal, KtpPreviewModal, StatusBadge } from "./ui";
+import { NumericInput } from "./NumericInput";
 import Pager, { usePaged } from "./Pager";
 import Select from "./Select";
+
+const EDIT_PROFILE_STEPS = [
+  { id: 1, title: "Identitas & Kerja" },
+  { id: 2, title: "Data Pribadi" },
+  { id: 3, title: "Bank & Atribut" },
+  { id: 4, title: "BPJS" },
+] as const;
 
 const DAYS_ID = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
@@ -101,7 +134,11 @@ export function AdminEmployeeDetailView({
   const shiftChoices =
     defaultShift && !locShifts.some((s) => s.id === defaultShift.id) ? [defaultShift, ...locShifts] : locShifts;
   const paySum = getPayrollSummary(data, emp.id);
-  const tenureText = useMemo(() => formatTenureId(emp.tglJoin, TODAY_DATE), [emp.tglJoin]);
+  const tenureText = useMemo(
+    () => computeTenureLabel(emp.tglJoin, emp.tglKeluar, TODAY_DATE),
+    [emp.tglJoin, emp.tglKeluar]
+  );
+  const ageText = useMemo(() => computeAgeYears(emp.tglLahir, TODAY_DATE), [emp.tglLahir]);
 
   // 2 main tabs: Detail Karyawan (default) & Riwayat Absen
   const [activeTab, setActiveTab] = useState<"detail" | "absensi">("detail");
@@ -116,6 +153,134 @@ export function AdminEmployeeDetailView({
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [targetStatus, setTargetStatus] = useState<EmployeeStatus>("Nonaktif");
   const [statusReasonInput, setStatusReasonInput] = useState("");
+
+  // Edit full profile wizard modal (4 steps with progress bar)
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [editStep, setEditStep] = useState(1);
+  const [editErr, setEditErr] = useState<string | null>(null);
+  const [epNoId, setEpNoId] = useState(emp.noId || "");
+  const [epNama, setEpNama] = useState(emp.nama);
+  const [epBagian, setEpBagian] = useState(emp.bagian || "");
+  const [epJabatan, setEpJabatan] = useState(emp.jabatan || "");
+  const [epTglJoin, setEpTglJoin] = useState(emp.tglJoin);
+  const [epTglKeluar, setEpTglKeluar] = useState(emp.tglKeluar || "");
+  const [epStatusReason, setEpStatusReason] = useState(emp.statusReason || "");
+  const [epNoKk, setEpNoKk] = useState(emp.noKk);
+  const [epNoHp, setEpNoHp] = useState(emp.noHp);
+  const [epEmail, setEpEmail] = useState(emp.email || "");
+  const [epTempatLahir, setEpTempatLahir] = useState(emp.tempatLahir);
+  const [epTglLahir, setEpTglLahir] = useState(emp.tglLahir);
+  const [epPendidikan, setEpPendidikan] = useState(emp.pendidikan);
+  const [epAgama, setEpAgama] = useState<ReligionType | "">(emp.agama || "");
+  const [epGender, setEpGender] = useState<GenderCode | "">(emp.jenisKelamin || "");
+  const [epAlamat, setEpAlamat] = useState(emp.alamat);
+  const [epIbu, setEpIbu] = useState(emp.ibuKandung);
+  const [epPtkp, setEpPtkp] = useState<PtkpStatus>(emp.ptkpStatus || "TK/0");
+  const [epBank, setEpBank] = useState(emp.bank || "");
+  const [epNoRek, setEpNoRek] = useState(emp.noRek || "");
+  const [epNamaRek, setEpNamaRek] = useState(emp.namaRek || "");
+  const [epShirtSize, setEpShirtSize] = useState<ShirtSize | "">(emp.ukuranBaju || "");
+  const [epSeragam, setEpSeragam] = useState(Boolean(emp.seragamSudah));
+  const [epNameTag, setEpNameTag] = useState(Boolean(emp.nameTagSudah));
+  const [epBpjsTkSeg, setEpBpjsTkSeg] = useState<BpjsTkSegment>(emp.bpjsTkSegment || "none");
+  const [epBpjsTkNo, setEpBpjsTkNo] = useState(emp.bpjsTkNumber || "");
+  const [epBpjsKesStat, setEpBpjsKesStat] = useState<BpjsKesStatus>(emp.bpjsKesStatus || "none");
+  const [epBpjsKesNo, setEpBpjsKesNo] = useState(emp.bpjsKesNumber || "");
+
+  const openEditProfileModal = () => {
+    setEditStep(1);
+    setEditErr(null);
+    setEpNoId(emp.noId || "");
+    setEpNama(emp.nama);
+    setEpBagian(emp.bagian || "");
+    setEpJabatan(emp.jabatan || "");
+    setEpTglJoin(emp.tglJoin);
+    setEpTglKeluar(emp.tglKeluar || "");
+    setEpStatusReason(emp.statusReason || "");
+    setEpNoKk(emp.noKk);
+    setEpNoHp(emp.noHp);
+    setEpEmail(emp.email || "");
+    setEpTempatLahir(emp.tempatLahir);
+    setEpTglLahir(emp.tglLahir);
+    setEpPendidikan(emp.pendidikan);
+    setEpAgama(emp.agama || "");
+    setEpGender(emp.jenisKelamin || "");
+    setEpAlamat(emp.alamat);
+    setEpIbu(emp.ibuKandung);
+    setEpPtkp(emp.ptkpStatus || "TK/0");
+    setEpBank(emp.bank || "");
+    setEpNoRek(emp.noRek || "");
+    setEpNamaRek(emp.namaRek || "");
+    setEpShirtSize(emp.ukuranBaju || "");
+    setEpSeragam(Boolean(emp.seragamSudah));
+    setEpNameTag(Boolean(emp.nameTagSudah));
+    setEpBpjsTkSeg(emp.bpjsTkSegment || "none");
+    setEpBpjsTkNo(emp.bpjsTkNumber || "");
+    setEpBpjsKesStat(emp.bpjsKesStatus || "none");
+    setEpBpjsKesNo(emp.bpjsKesNumber || "");
+    setEditProfileOpen(true);
+  };
+
+  const handleSaveFullProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editStep < 4) {
+      setEditErr(null);
+      setEditStep((s) => Math.min(4, s + 1));
+      return;
+    }
+    if (!epNama.trim()) {
+      setEditStep(1);
+      setEditErr("Nama lengkap wajib diisi.");
+      return;
+    }
+    if (epNoKk.length !== 16) {
+      setEditStep(2);
+      setEditErr("No KK wajib tepat 16 digit angka.");
+      return;
+    }
+    if (epNoHp.length < 10) {
+      setEditStep(2);
+      setEditErr("No HP / WA minimal 10 digit angka.");
+      return;
+    }
+    if (epNoRek.trim() && epNoRek.trim().length < 6) {
+      setEditStep(3);
+      setEditErr("Jika diisi, No Rekening minimal 6 digit angka (atau kosongkan).");
+      return;
+    }
+    setEditErr(null);
+    updateEmployeeHrProfile(emp.id, {
+      noId: epNoId.trim() || undefined,
+      nama: epNama.trim(),
+      bagian: epBagian.trim() || undefined,
+      jabatan: epJabatan.trim() || undefined,
+      tglJoin: epTglJoin,
+      tglKeluar: epTglKeluar || undefined,
+      statusReason: epStatusReason.trim() || undefined,
+      noKk: epNoKk,
+      noHp: epNoHp,
+      email: epEmail.trim() || undefined,
+      tempatLahir: epTempatLahir.trim(),
+      tglLahir: epTglLahir,
+      pendidikan: epPendidikan,
+      agama: epAgama || "",
+      jenisKelamin: epGender || "",
+      alamat: epAlamat.trim(),
+      ibuKandung: epIbu.trim(),
+      ptkpStatus: epPtkp,
+      bank: epBank.trim(),
+      noRek: epNoRek.trim(),
+      namaRek: epNamaRek.trim() || undefined,
+      ukuranBaju: epShirtSize || "",
+      seragamSudah: epSeragam,
+      nameTagSudah: epNameTag,
+      bpjsTkSegment: epBpjsTkSeg,
+      bpjsTkNumber: epBpjsTkNo.trim() || undefined,
+      bpjsKesStatus: epBpjsKesStat,
+      bpjsKesNumber: epBpjsKesNo.trim() || undefined,
+    });
+    setEditProfileOpen(false);
+  };
 
   // Editable salary structure, work rule & default shift
   const [editStructId, setEditStructId] = useState<string>(emp.salaryStructureId || "");
@@ -287,13 +452,23 @@ export function AdminEmployeeDetailView({
             <span>Slip Gaji</span>
           </button>
           {canEdit && (
-            <button
-              type="button"
-              onClick={() => resetEmployeePassword(emp.id)}
-              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 sm:h-auto sm:py-2 rounded-md border border-slate-200 bg-white text-xs sm:text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              Reset PW
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={openEditProfileModal}
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 sm:h-auto sm:py-2 rounded-md border border-slate-300 bg-white text-xs sm:text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Pencil className="w-3.5 h-3.5 text-brand shrink-0" />
+                <span>Edit<span className="hidden sm:inline"> Profil</span></span>
+              </button>
+              <button
+                type="button"
+                onClick={() => resetEmployeePassword(emp.id)}
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 sm:h-auto sm:py-2 rounded-md border border-slate-200 bg-white text-xs sm:text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Reset PW
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -466,7 +641,11 @@ export function AdminEmployeeDetailView({
           </span>
           <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-50 border border-slate-200/80 tabular">
             <Wallet className="w-3 h-3 text-slate-400 shrink-0" />
-            <span>{emp.bank} &bull; {emp.noRek}</span>
+            <span>
+              {emp.bank?.trim() || emp.noRek?.trim()
+                ? [emp.bank?.trim(), emp.noRek?.trim()].filter(Boolean).join(" ")
+                : "Belum ada rekening"}
+            </span>
           </span>
           <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-50 border border-slate-200/80 tabular">
             <Clock className="w-3 h-3 text-slate-400 shrink-0" />
@@ -495,35 +674,31 @@ export function AdminEmployeeDetailView({
         </div>
       </section>
 
-      {/* 2 TAB UTAMA: DETAIL KARYAWAN | RIWAYAT ABSEN */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-3 flex-nowrap">
+      {/* 2 TAB UTAMA: DETAIL KARYAWAN | RIWAYAT ABSEN (gaya segmented tanpa ikon, seragam UCC) */}
+      <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto w-fit max-w-full">
         <button
           type="button"
           onClick={() => setActiveTab("detail")}
-          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg text-[13px] font-semibold cursor-pointer transition whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-md text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
             activeTab === "detail"
-              ? "bg-brand text-white shadow-xs"
-              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+              ? "bg-white text-brand font-semibold shadow-xs"
+              : "text-slate-600 hover:text-slate-900"
           }`}
         >
-          <User className="w-4 h-4 shrink-0" /> Detail Karyawan
+          Detail Karyawan
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("absensi")}
-          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg text-[13px] font-semibold cursor-pointer transition whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-md text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
             activeTab === "absensi"
-              ? "bg-brand text-white shadow-xs"
-              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+              ? "bg-white text-brand font-semibold shadow-xs"
+              : "text-slate-600 hover:text-slate-900"
           }`}
         >
-          <Calendar className="w-4 h-4 shrink-0" /> Riwayat Absen
-          <span
-            className={`px-1.5 py-0.5 rounded-full text-[11px] tabular leading-none ${
-              activeTab === "absensi" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
-            }`}
-          >
+          <span>Riwayat Absen</span>
+          <span className="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 tabular">
             {monthRecords.length}
           </span>
         </button>
@@ -546,9 +721,17 @@ export function AdminEmployeeDetailView({
                 <DetailRow label="No KK" value={emp.noKk} mono />
                 <DetailRow label="Nama Lengkap" value={emp.nama} />
                 <DetailRow label="Tempat, Tgl Lahir" value={`${emp.tempatLahir}, ${fmtDateId(emp.tglLahir)}`} />
+                <DetailRow label="Usia (Otomatis)" value={ageText} mono />
+                <DetailRow label="Agama" value={emp.agama || "-"} />
+                <DetailRow
+                  label="Jenis Kelamin"
+                  value={emp.jenisKelamin === "L" ? "Laki-laki (L)" : emp.jenisKelamin === "P" ? "Perempuan (P)" : "-"}
+                />
                 <DetailRow label="No HP / WA" value={emp.noHp} mono />
+                <DetailRow label="Email" value={emp.email || "-"} />
                 <DetailRow label="Pendidikan" value={emp.pendidikan} />
                 <DetailRow label="Ibu Kandung" value={emp.ibuKandung} />
+                <DetailRow label="Status PTKP" value={emp.ptkpStatus || "TK/0"} mono />
                 <DetailRow label="Alamat" value={emp.alamat} />
                 <div
                   className={`rounded-md border px-3.5 py-2.5 transition ${
@@ -754,28 +937,60 @@ export function AdminEmployeeDetailView({
                 </span>
               </div>
               <div className="space-y-2">
+                <DetailRow label="No. ID" value={emp.noId || "-"} mono />
                 <DetailRow label="Perusahaan" value={data.settings.companyName} />
                 <DetailRow label="Lokasi Unit" value={loc?.nama || "-"} />
+                <DetailRow label="Bagian / Divisi" value={emp.bagian || "-"} />
+                <DetailRow label="Jabatan" value={emp.jabatan || "-"} />
                 <DetailRow label="Status" value={emp.status} />
+                {emp.tglKeluar && <DetailRow label="Tgl Keluar (OFF)" value={fmtDateId(emp.tglKeluar)} mono />}
                 {emp.status !== "Aktif" && emp.statusReason && (
                   <DetailRow label="Alasan Status" value={emp.statusReason} />
                 )}
                 <DetailRow label="Tgl Bergabung" value={fmtDateId(emp.tglJoin)} mono />
-                <DetailRow label="Masa Kerja" value={tenureText} mono />
+                <DetailRow label="Lama Bekerja" value={tenureText} mono />
                 <DetailRow
                   label="Shift Default"
-                  value={defaultShift ? `${defaultShift.nama} (${defaultShift.jamMasuk}–${defaultShift.jamPulang})` : "-"}
-                  mono
+                  value={
+                    defaultShift ? (
+                      <div className="space-y-0.5">
+                        <div>{defaultShift.nama}</div>
+                        <div className="text-xs text-slate-500 tabular">
+                          {defaultShift.jamMasuk}–{defaultShift.jamPulang} WIB
+                        </div>
+                      </div>
+                    ) : (
+                      "-"
+                    )
+                  }
                 />
+                <DetailRow label="Struktur Gaji" value={currentStruct?.nama || rule.nama} />
                 <DetailRow
-                  label="Struktur & Skema"
-                  value={`${currentStruct?.nama || rule.nama} (${rule.wageMode === "block" ? "Gaji Blok" : "Per Jam"})`}
+                  label="Skema Upah"
+                  value={rule.wageMode === "block" ? "Gaji Blok" : "Per Jam"}
                 />
-                <DetailRow
-                  label="Rekening Payroll"
-                  value={`${emp.bank} • ${emp.noRek}`}
-                  mono
-                />
+                {emp.bank?.trim() || emp.noRek?.trim() ? (
+                  <>
+                    <DetailRow label="Bank" value={emp.bank || "-"} />
+                    <DetailRow label="No. Rekening" value={emp.noRek || "-"} mono />
+                    {emp.namaRek?.trim() && (
+                      <DetailRow label="Nama di Rekening" value={emp.namaRek} />
+                    )}
+                  </>
+                ) : (
+                  <DetailRow label="Rekening Payroll" value="Belum ada rekening" />
+                )}
+                <DetailRow label="Ukuran Baju" value={emp.ukuranBaju || "-"} />
+                <DetailRow label="Seragam" value={emp.seragamSudah ? "Sudah Diterima" : "Belum Diterima"} />
+                <DetailRow label="Name Tag" value={emp.nameTagSudah ? "Sudah Diterima" : "Belum Diterima"} />
+                <DetailRow label="BPJS TK" value={formatBpjsTkLabel(emp.bpjsTkSegment)} />
+                {emp.bpjsTkNumber?.trim() && (
+                  <DetailRow label="No. BPJS TK" value={emp.bpjsTkNumber} mono />
+                )}
+                <DetailRow label="BPJS Kesehatan" value={formatBpjsKesLabel(emp.bpjsKesStatus)} />
+                {emp.bpjsKesNumber?.trim() && (
+                  <DetailRow label="No. BPJS Kesehatan" value={emp.bpjsKesNumber} mono />
+                )}
               </div>
             </section>
           </div>
@@ -1644,6 +1859,448 @@ export function AdminEmployeeDetailView({
           companyName={data.settings.companyName}
           onClose={() => setPdfOpen(false)}
         />
+      )}
+      {/* Modal Edit Profil Lengkap (4 Langkah dengan Progress Bar) */}
+      {editProfileOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 overflow-hidden overscroll-none no-print"
+          onClick={(e) => e.target === e.currentTarget && setEditProfileOpen(false)}
+        >
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-5 pt-4 pb-3 border-b border-slate-200 space-y-3 shrink-0">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-base text-slate-900">Edit Profil Karyawan</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Langkah {editStep} dari {EDIT_PROFILE_STEPS.length} &bull;{" "}
+                    <span className="font-medium text-brand">{EDIT_PROFILE_STEPS[editStep - 1].title}</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Tutup"
+                  onClick={() => setEditProfileOpen(false)}
+                  className="p-2 -m-1 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-brand transition-all duration-200"
+                    style={{ width: `${Math.round((editStep / EDIT_PROFILE_STEPS.length) * 100)}%` }}
+                  />
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {EDIT_PROFILE_STEPS.map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        setEditErr(null);
+                        setEditStep(st.id);
+                      }}
+                      className={`text-left text-[10px] sm:text-[11px] truncate py-0.5 cursor-pointer ${
+                        editStep === st.id
+                          ? "font-semibold text-brand"
+                          : editStep > st.id
+                            ? "font-medium text-emerald-700"
+                            : "text-slate-400"
+                      }`}
+                    >
+                      {st.id}. {st.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveFullProfile} noValidate className="flex flex-col flex-1 min-h-0">
+              <div className="p-5 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-3.5 text-sm flex-1">
+                {editErr && (
+                  <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px]">
+                    {editErr}
+                  </div>
+                )}
+
+                {editStep === 1 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">No. ID (Opsional)</label>
+                      <input
+                        value={epNoId}
+                        onChange={(e) => setEpNoId(e.target.value)}
+                        placeholder="Contoh: 10042"
+                        className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Nama Lengkap*</label>
+                      <input
+                        value={epNama}
+                        onChange={(e) => setEpNama(e.target.value)}
+                        className="w-full px-3 py-2 rounded-md border border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Bagian / Divisi</label>
+                      <input
+                        value={epBagian}
+                        onChange={(e) => setEpBagian(e.target.value)}
+                        className="w-full px-3 py-2 rounded-md border border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Jabatan / Posisi</label>
+                      <input
+                        value={epJabatan}
+                        onChange={(e) => setEpJabatan(e.target.value)}
+                        className="w-full px-3 py-2 rounded-md border border-slate-300"
+                      />
+                    </div>
+                    <div className="min-w-0 overflow-hidden">
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Join</label>
+                      <input
+                        type="date"
+                        value={epTglJoin}
+                        onChange={(e) => setEpTglJoin(e.target.value)}
+                        className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div className="min-w-0 overflow-hidden">
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Keluar / OFF (Opsional)</label>
+                      <input
+                        type="date"
+                        value={epTglKeluar}
+                        onChange={(e) => setEpTglKeluar(e.target.value)}
+                        className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Alasan Keluar / Catatan Status (Opsional)</label>
+                      <input
+                        value={epStatusReason}
+                        onChange={(e) => setEpStatusReason(e.target.value)}
+                        placeholder="Diisi bila karyawan resign / nonaktif"
+                        className="w-full px-3 py-2 rounded-md border border-slate-300"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
+                      Lama bekerja (otomatis):{" "}
+                      <strong className="text-slate-800 tabular">
+                        {computeTenureLabel(epTglJoin, epTglKeluar || undefined, TODAY_DATE)}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+
+                {editStep === 2 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Tempat Lahir</label>
+                      <input
+                        value={epTempatLahir}
+                        onChange={(e) => setEpTempatLahir(e.target.value)}
+                        className="w-full px-3 py-2 rounded-md border border-slate-300"
+                      />
+                    </div>
+                    <div className="min-w-0 overflow-hidden">
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[13px] font-medium text-slate-700">Tanggal Lahir</label>
+                        <span className="text-[11px] font-medium text-brand tabular">
+                          {computeAgeYears(epTglLahir, TODAY_DATE)}
+                        </span>
+                      </div>
+                      <input
+                        type="date"
+                        value={epTglLahir}
+                        onChange={(e) => setEpTglLahir(e.target.value)}
+                        className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Pendidikan</label>
+                      <Select
+                        value={epPendidikan}
+                        onChange={(e) => setEpPendidikan(e.target.value)}
+                        className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                      >
+                        {EDUCATION_OPTIONS.map((p) => (
+                          <option key={p} value={p}>{p}</option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Agama</label>
+                      <Select
+                        value={epAgama}
+                        onChange={(e) => setEpAgama(e.target.value as ReligionType | "")}
+                        className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                      >
+                        <option value="">-- Pilih Agama --</option>
+                        {RELIGION_OPTIONS.map((a) => (
+                          <option key={a} value={a}>{a}</option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Jenis Kelamin (L/P)</label>
+                      <Select
+                        value={epGender}
+                        onChange={(e) => setEpGender(e.target.value as GenderCode | "")}
+                        className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                      >
+                        <option value="">-- Pilih --</option>
+                        {GENDER_OPTIONS.map((g) => (
+                          <option key={g.value} value={g.value}>{g.label}</option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">No HP / WA*</label>
+                      <NumericInput
+                        value={epNoHp}
+                        onValueChange={setEpNoHp}
+                        minLength={10}
+                        maxLength={15}
+                        showCounter
+                        className="w-full px-3 py-2 rounded-md border border-slate-300"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Alamat Lengkap</label>
+                      <textarea
+                        rows={2}
+                        value={epAlamat}
+                        onChange={(e) => setEpAlamat(e.target.value)}
+                        className="w-full px-3 py-2 rounded-md border border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Email (Opsional)</label>
+                      <input
+                        type="email"
+                        value={epEmail}
+                        onChange={(e) => setEpEmail(e.target.value)}
+                        className="w-full px-3 py-2 rounded-md border border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">No KK (16 Digit)*</label>
+                      <NumericInput
+                        value={epNoKk}
+                        onValueChange={setEpNoKk}
+                        exactLength={16}
+                        showCounter
+                        className="w-full px-3 py-2 rounded-md border border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Nama Ibu Kandung</label>
+                      <input
+                        value={epIbu}
+                        onChange={(e) => setEpIbu(e.target.value)}
+                        className="w-full px-3 py-2 rounded-md border border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">Status PTKP</label>
+                      <Select
+                        value={epPtkp}
+                        onChange={(e) => setEpPtkp(e.target.value as PtkpStatus)}
+                        className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                      >
+                        {PTKP_CODE_OPTIONS.map((p) => (
+                          <option key={p} value={p}>{p}</option>
+                        ))}
+                      </Select>
+                    </div>
+                  </div>
+                )}
+
+                {editStep === 3 && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Bank (Opsional)</label>
+                        <Select
+                          value={epBank}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setEpBank(v);
+                            if (!v) {
+                              setEpNoRek("");
+                              setEpNamaRek("");
+                            }
+                          }}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                        >
+                          <option value="">Belum Punya / Kosongkan</option>
+                          {data.banks.map((b) => (
+                            <option key={b} value={b}>{b}</option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">No Rekening (Opsional)</label>
+                        <NumericInput
+                          value={epNoRek}
+                          onValueChange={setEpNoRek}
+                          maxLength={20}
+                          showCounter
+                          placeholder="Kosongkan jika belum punya"
+                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Nama di Rekening (Opsional)</label>
+                        <input
+                          value={epNamaRek}
+                          onChange={(e) => setEpNamaRek(e.target.value)}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Ukuran Baju</label>
+                        <Select
+                          value={epShirtSize}
+                          onChange={(e) => setEpShirtSize(e.target.value as ShirtSize | "")}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                        >
+                          <option value="">-- Belum Diisi --</option>
+                          {SHIRT_SIZE_OPTIONS.map((sz) => (
+                            <option key={sz} value={sz}>{sz}</option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Seragam</label>
+                        <Select
+                          value={epSeragam ? "sudah" : "belum"}
+                          onChange={(e) => setEpSeragam(e.target.value === "sudah")}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                        >
+                          <option value="belum">Belum Diterima</option>
+                          <option value="sudah">Sudah Diterima</option>
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Name Tag</label>
+                        <Select
+                          value={epNameTag ? "sudah" : "belum"}
+                          onChange={(e) => setEpNameTag(e.target.value === "sudah")}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                        >
+                          <option value="belum">Belum Diterima</option>
+                          <option value="sudah">Sudah Diterima</option>
+                        </Select>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {editStep === 4 && (
+                  <div className="space-y-4">
+                    <div className="rounded-lg border border-slate-200 p-3.5 space-y-3">
+                      <h4 className="font-semibold text-[13px] text-slate-900">BPJS Ketenagakerjaan (TK)</h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[13px] font-medium text-slate-700 mb-1">Segmen</label>
+                          <Select
+                            value={epBpjsTkSeg}
+                            onChange={(e) => setEpBpjsTkSeg(e.target.value as BpjsTkSegment)}
+                            className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          >
+                            {BPJS_TK_OPTIONS.map((o) => (
+                              <option key={o.value} value={o.value}>{o.label}</option>
+                            ))}
+                          </Select>
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            {BPJS_TK_OPTIONS.find((o) => o.value === epBpjsTkSeg)?.desc}
+                          </p>
+                        </div>
+                        <div>
+                          <label className="block text-[13px] font-medium text-slate-700 mb-1">No. KPJ / BPJS TK</label>
+                          <input
+                            value={epBpjsTkNo}
+                            onChange={(e) => setEpBpjsTkNo(e.target.value)}
+                            className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-slate-200 p-3.5 space-y-3">
+                      <h4 className="font-semibold text-[13px] text-slate-900">BPJS Kesehatan</h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[13px] font-medium text-slate-700 mb-1">Status</label>
+                          <Select
+                            value={epBpjsKesStat}
+                            onChange={(e) => setEpBpjsKesStat(e.target.value as BpjsKesStatus)}
+                            className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          >
+                            {BPJS_KES_OPTIONS.map((o) => (
+                              <option key={o.value} value={o.value}>{o.label}</option>
+                            ))}
+                          </Select>
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            {BPJS_KES_OPTIONS.find((o) => o.value === epBpjsKesStat)?.desc}
+                          </p>
+                        </div>
+                        <div>
+                          <label className="block text-[13px] font-medium text-slate-700 mb-1">No. Kartu BPJS Kes</label>
+                          <input
+                            value={epBpjsKesNo}
+                            onChange={(e) => setEpBpjsKesNo(e.target.value)}
+                            className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-5 py-3 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditErr(null);
+                    if (editStep === 1) setEditProfileOpen(false);
+                    else setEditStep((s) => Math.max(1, s - 1));
+                  }}
+                  className="btn-field px-3.5 rounded-md border border-slate-300 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  {editStep === 1 ? "Batal" : "Sebelumnya"}
+                </button>
+                {editStep < 4 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditErr(null);
+                      setEditStep((s) => Math.min(4, s + 1));
+                    }}
+                    className="btn-field px-4 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
+                  >
+                    Lanjut &rarr;
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="btn-field px-4 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
+                  >
+                    Simpan Perubahan
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

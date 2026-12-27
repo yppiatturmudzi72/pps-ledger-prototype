@@ -7,6 +7,8 @@ import {
   Wallet,
   Calendar,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Clock,
   FileCheck2,
   AlertCircle,
@@ -15,6 +17,7 @@ import {
   Unlock,
   Building2,
   FileSpreadsheet,
+  Landmark,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import CountUp from "./CountUp";
@@ -30,8 +33,9 @@ import {
 import { downloadFullExcelReport } from "@/lib/fullReportExcel";
 import { calculateLocationUcc } from "@/lib/ucc";
 import { resolveEmployeeShiftForDate } from "@/lib/workRules";
-import { canViewInternalStaff, getSessionScopedLocationIds } from "@/lib/staffConfig";
+import { canViewInternalStaff, getSessionScopedLocationIds, hasModuleAccess } from "@/lib/staffConfig";
 import { getEmployeeContractStatus } from "@/lib/hrPayrollExtras";
+import { computeFinancialStatements } from "@/lib/finance";
 import { StatusBadge } from "./ui";
 import { AttendanceReminderCard } from "./AttendanceReminderCard";
 
@@ -70,6 +74,15 @@ export function DashboardView() {
   const [dashRange, setDashRange] = useState<"7d" | "16d">("16d");
   const [dashMetric, setDashMetric] = useState<"hadir" | "upah">("hadir");
   const [selectedDay, setSelectedDay] = useState<string>(TODAY_DATE);
+  const [showAllMitra, setShowAllMitra] = useState(false);
+  const [showAllPayrollLocs, setShowAllPayrollLocs] = useState(false);
+  const [showContracts, setShowContracts] = useState(false);
+
+  const canSeeFinance = hasModuleAccess(session, "finance", businessMode);
+  const finStats = useMemo(
+    () => (canSeeFinance ? computeFinancialStatements(data, CURRENT_PERIOD) : null),
+    [canSeeFinance, data]
+  );
 
   // Quick reject modal state
   const [rejectTarget, setRejectTarget] = useState<{ type: "loan" | "cor"; id: string; title: string } | null>(null);
@@ -366,19 +379,23 @@ export function DashboardView() {
         </div>
       </div>
 
-      {/* Bar Progres Keseluruhan Mitra */}
-      <div className="px-4 sm:px-5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <span className="text-slate-600 font-medium shrink-0">Tahapan periode Des 2026</span>
-          <div className="h-1.5 flex-1 max-w-[220px] rounded-full bg-slate-200 overflow-hidden">
-            <div
-              className="h-full bg-brand rounded-full transition-all"
-              style={{ width: `${mitraStats.completedRatio}%` }}
-            />
-          </div>
-          <span className="font-semibold tabular text-slate-800 shrink-0">
-            {mitraStats.invoiced}/{mitraStats.total} selesai
+      {/* Bar Progres Keseluruhan Mitra — responsif anti tumpang tindih */}
+      <div className="px-4 sm:px-5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="text-slate-600 font-medium whitespace-nowrap">
+            Tahapan periode {fmtMonthId(CURRENT_PERIOD)}
           </span>
+          <div className="flex items-center gap-2 min-w-[140px] flex-1 sm:flex-none sm:w-44">
+            <div className="h-1.5 flex-1 rounded-full bg-slate-200 overflow-hidden">
+              <div
+                className="h-full bg-brand rounded-full transition-all"
+                style={{ width: `${mitraStats.completedRatio}%` }}
+              />
+            </div>
+            <span className="font-semibold tabular text-slate-800 whitespace-nowrap shrink-0">
+              {mitraStats.invoiced}/{mitraStats.total} selesai
+            </span>
+          </div>
         </div>
         {mitraStats.openDisputes > 0 ? (
           <span className="text-red-700 font-medium tabular">
@@ -390,7 +407,7 @@ export function DashboardView() {
       </div>
 
       <div className="divide-y divide-slate-100">
-        {mitraProgressRows.map((row) => {
+        {(showAllMitra ? mitraProgressRows : mitraProgressRows.slice(0, 3)).map((row) => {
           const stepBarColor =
             row.tone === "emerald"
               ? "bg-emerald-600"
@@ -464,8 +481,135 @@ export function DashboardView() {
           );
         })}
       </div>
+
+      {mitraProgressRows.length > 3 && (
+        <div className="px-4 sm:px-5 py-2.5 border-t border-slate-100 bg-slate-50/50 flex justify-center">
+          <button
+            type="button"
+            onClick={() => setShowAllMitra((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold text-brand hover:bg-brand/5 cursor-pointer transition"
+          >
+            <span>
+              {showAllMitra
+                ? "Tampilkan Lebih Sedikit"
+                : `Lihat Selengkapnya (${mitraProgressRows.length - 3} mitra lainnya)`}
+            </span>
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAllMitra ? "rotate-180" : ""}`} />
+          </button>
+        </div>
+      )}
     </section>
   ) : null;
+
+  // Ringkasan Keuangan & Laba Rugi (tampil di Dashboard Admin & Finance)
+  const financeOverviewSection =
+    canSeeFinance && finStats ? (() => {
+      const totalExpense = finStats.totalCogs + finStats.totalOpex;
+      const totalObligations =
+        finStats.balancePayrollPayable +
+        finStats.balanceBpjsPayable +
+        finStats.balancePpnPayable +
+        finStats.balanceAccountsPayable;
+      const isProfit = finStats.netProfit >= 0;
+      return (
+        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="font-semibold text-[15px] text-slate-900 tracking-tight flex items-center gap-2">
+                <Landmark className="w-4 h-4 text-brand shrink-0" />
+                <span>Ringkasan Keuangan &amp; Laba Rugi</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 tabular">
+                Periode {fmtMonthId(CURRENT_PERIOD)} &middot; Basis akrual otomatis dari Invoice Mitra, Payroll, BPJS &amp; Pengeluaran
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigateTo({ page: "finance" })}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 text-xs font-semibold text-brand hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Buka Menu Keuangan <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="p-4 sm:p-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-lg border border-slate-200 p-3.5 bg-slate-50/50">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                Saldo Kas &amp; Bank
+              </div>
+              <div className="mt-1.5 text-base sm:text-lg font-bold tabular text-slate-900 truncate">
+                {fmtRp(finStats.balanceCashTotal)}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500 tabular truncate">
+                Arus kas bersih: {finStats.netCashFlow >= 0 ? "+" : ""}
+                {fmtRp(finStats.netCashFlow)}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 p-3.5 bg-slate-50/50">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                Pendapatan Bulan Ini
+              </div>
+              <div className="mt-1.5 text-base sm:text-lg font-bold tabular text-emerald-700 truncate">
+                {fmtRp(finStats.totalRevenue)}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500 tabular truncate">
+                Piutang Mitra (AR): {fmtRp(finStats.balanceArOutstanding)}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 p-3.5 bg-slate-50/50">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                Total Beban (HPP &amp; OPEX)
+              </div>
+              <div className="mt-1.5 text-base sm:text-lg font-bold tabular text-slate-900 truncate">
+                {fmtRp(totalExpense)}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500 tabular truncate">
+                HPP {fmtRp(finStats.totalCogs)} &middot; OPEX {fmtRp(finStats.totalOpex)}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 p-3.5 bg-slate-50/50">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                Laba / Rugi Bersih
+              </div>
+              <div
+                className={`mt-1.5 text-base sm:text-lg font-bold tabular truncate ${
+                  isProfit ? "text-emerald-700" : "text-red-700"
+                }`}
+              >
+                {fmtRp(finStats.netProfit)}
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500 tabular truncate">
+                Margin bersih {finStats.netMarginPct.toFixed(1)}%
+              </div>
+            </div>
+          </div>
+
+          <div className="px-4 sm:px-5 py-2.5 bg-slate-50/70 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 tabular">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span>
+                Kewajiban Menunggu Bayar: <strong className="text-slate-900">{fmtRp(totalObligations)}</strong>
+              </span>
+              <span>
+                Titipan BPJS: <strong className="text-slate-900">{fmtRp(finStats.bpjsOutstanding)}</strong>
+              </span>
+              <span>
+                PPN Neto: <strong className="text-slate-900">{fmtRp(finStats.ppnNetPayable)}</strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigateTo({ page: "finance", subTab: "laporan" })}
+              className="text-brand font-semibold hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Lihat Laporan Laba Rugi &amp; Neraca &rarr;
+            </button>
+          </div>
+        </section>
+      );
+    })() : null;
 
   // Shared Modals (Disburse & Reject)
   const actionModals = (
@@ -1006,6 +1150,9 @@ export function DashboardView() {
           )}
         </div>
 
+        {/* Ringkasan Keuangan & Laba Rugi */}
+        {financeOverviewSection}
+
         {/* Progress dengan Mitra (hanya tampil jika ada mitra aktif) */}
         {mitraProgressSection}
 
@@ -1131,7 +1278,7 @@ export function DashboardView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {locRows.map((r) => {
+                  {(showAllPayrollLocs ? locRows : locRows.slice(0, 3)).map((r) => {
                     const rowIsMitra = mitraLocIdSet.has(r.loc.id);
                     return (
                       <tr
@@ -1172,6 +1319,24 @@ export function DashboardView() {
                 </tbody>
               </table>
             </div>
+            {locRows.length > 3 && (
+              <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50/50 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setShowAllPayrollLocs((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold text-brand hover:bg-brand/5 cursor-pointer transition"
+                >
+                  <span>
+                    {showAllPayrollLocs
+                      ? "Tampilkan Lebih Sedikit"
+                      : `Lihat Selengkapnya (${locRows.length - 3} lokasi lainnya)`}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${showAllPayrollLocs ? "rotate-180" : ""}`}
+                  />
+                </button>
+              </div>
+            )}
           </section>
         </div>
 
@@ -1320,14 +1485,21 @@ export function DashboardView() {
 
       {/* Pengingat Kontrak PKWT Habis / Segera Berakhir */}
       {expiringContracts.length > 0 && (
-        <section className="bg-amber-50/60 border border-amber-200 rounded-lg p-4 space-y-3 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+        <section className="bg-white border border-amber-200 rounded-lg overflow-hidden text-sm">
+          <div className="px-4 sm:px-5 py-3 bg-amber-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-md bg-amber-100 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+                <AlertCircle className="w-4 h-4" />
+              </div>
               <div className="min-w-0">
-                <h2 className="font-semibold text-[14px] text-slate-900">
-                  Pengingat Kontrak Kerja ({expiringContracts.length} Karyawan)
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-semibold text-[14px] text-slate-900 tracking-tight">
+                    Pengingat Kontrak Kerja
+                  </h2>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-600 text-white text-xs font-bold tabular">
+                    {expiringContracts.length} orang
+                  </span>
+                </div>
                 <p className="text-xs text-slate-600 mt-0.5 tabular">
                   {expiringContracts.filter((x) => x.status.level === "expired").length} habis masa berlaku &middot;{" "}
                   {expiringContracts.filter((x) => x.status.level === "critical").length} kritis (&le;7 hari) &middot;{" "}
@@ -1335,43 +1507,68 @@ export function DashboardView() {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => navigateTo({ page: "employees", lokasiId: activeLocId })}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-amber-300 bg-white text-xs font-semibold text-amber-900 hover:bg-amber-50 cursor-pointer whitespace-nowrap"
-            >
-              Kelola Kontrak <ChevronRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => navigateTo({ page: "employees", lokasiId: activeLocId })}
+                className="inline-flex items-center justify-center gap-1 h-9 px-3 rounded-md border border-amber-300 bg-white text-xs font-semibold text-amber-900 hover:bg-amber-50 cursor-pointer whitespace-nowrap"
+              >
+                Kelola Kontrak <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowContracts((v) => !v)}
+                className={`inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap transition ${
+                  showContracts
+                    ? "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                    : "border-brand bg-brand text-white hover:bg-brand-hover"
+                }`}
+              >
+                {showContracts ? (
+                  <>
+                    Sembunyikan <ChevronUp className="w-3.5 h-3.5" />
+                  </>
+                ) : (
+                  <>
+                    Tampilkan <ChevronDown className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </button>
+            </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-            {expiringContracts.slice(0, 4).map(({ emp, status }) => {
-              const empLoc = data.locations.find((l) => l.id === emp.lokasiId);
-              const isDanger = status.level === "expired" || status.level === "critical";
-              return (
-                <button
-                  key={emp.id}
-                  type="button"
-                  onClick={() => navigateTo({ page: "employees", lokasiId: emp.lokasiId })}
-                  className="bg-white border border-slate-200 hover:border-brand rounded-md p-2.5 text-left transition cursor-pointer"
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="font-semibold text-xs text-slate-900 truncate">{emp.nama}</span>
-                    <span
-                      className={`text-[11px] font-semibold tabular shrink-0 ${
-                        isDanger ? "text-red-700" : "text-amber-700"
-                      }`}
+          {showContracts && (
+            <div className="p-4 bg-white border-t border-amber-200/80">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {expiringContracts.map(({ emp, status }) => {
+                  const empLoc = data.locations.find((l) => l.id === emp.lokasiId);
+                  const isDanger = status.level === "expired" || status.level === "critical";
+                  return (
+                    <button
+                      key={emp.id}
+                      type="button"
+                      onClick={() => navigateTo({ page: "employees", lokasiId: emp.lokasiId })}
+                      className="bg-slate-50/60 hover:bg-white border border-slate-200 hover:border-brand rounded-md p-2.5 text-left transition cursor-pointer"
                     >
-                      {status.label}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 truncate mt-0.5">{empLoc?.nama || "-"}</div>
-                  <div className="text-[11px] text-slate-600 tabular mt-1">
-                    {status.contractType} &middot; Habis {emp.contractEndDate ? fmtDateId(emp.contractEndDate) : "-"}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-semibold text-xs text-slate-900 truncate">{emp.nama}</span>
+                        <span
+                          className={`text-[11px] font-semibold tabular shrink-0 ${
+                            isDanger ? "text-red-700" : "text-amber-700"
+                          }`}
+                        >
+                          {status.label}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5">{empLoc?.nama || "-"}</div>
+                      <div className="text-[11px] text-slate-600 tabular mt-1">
+                        {status.contractType} &middot; Habis {emp.contractEndDate ? fmtDateId(emp.contractEndDate) : "-"}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -1536,6 +1733,9 @@ export function DashboardView() {
         </div>
       </div>
 
+      {/* Ringkasan Keuangan & Laba Rugi (Admin / Finance) */}
+      {financeOverviewSection}
+
       {/* Progress dengan Mitra (otomatis tersembunyi jika mode langsung atau lokasi internal) */}
       {mitraProgressSection}
 
@@ -1554,7 +1754,7 @@ export function DashboardView() {
             )}
           </div>
           <div className="space-y-2.5">
-            {locRows.map((r) => {
+            {(showAllPayrollLocs ? locRows : locRows.slice(0, 3)).map((r) => {
               const isSel = activeLocId === r.loc.id;
               return (
                 <div
@@ -1580,6 +1780,24 @@ export function DashboardView() {
               );
             })}
           </div>
+          {locRows.length > 3 && (
+            <div className="pt-1 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAllPayrollLocs((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold text-brand hover:bg-brand/5 cursor-pointer transition"
+              >
+                <span>
+                  {showAllPayrollLocs
+                    ? "Tampilkan Lebih Sedikit"
+                    : `Lihat Selengkapnya (${locRows.length - 3} lokasi lainnya)`}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${showAllPayrollLocs ? "rotate-180" : ""}`}
+                />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Live Action Queue */}

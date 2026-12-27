@@ -51,6 +51,7 @@ import {
   resolveStaffDeductionPolicy,
 } from "@/lib/payrollConfig";
 import Select from "./Select";
+import { NumericInput } from "./NumericInput";
 
 interface AllowanceDraft {
   id: string;
@@ -910,7 +911,8 @@ export function StaffManagementPanel() {
       {resetNotice && (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-md px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            Password sementara untuk <strong>{resetNotice.nama}</strong> (@{resetNotice.username}):{" "}
+            Password sementara untuk <strong>{resetNotice.nama}</strong> (NIK{" "}
+            <span className="tabular font-medium">{resetNotice.username}</span>):{" "}
             <code className="px-1.5 py-0.5 rounded bg-white border border-amber-300 font-bold text-slate-900">
               {resetNotice.pw}
             </code>
@@ -950,7 +952,7 @@ export function StaffManagementPanel() {
                       )}
                     </div>
                     <div className="text-xs text-slate-600">
-                      {acc.jabatan} &middot; <span className="font-mono text-slate-500">@{acc.username}</span>
+                      {acc.jabatan} &middot; <span className="font-mono tabular text-slate-500">NIK {acc.username}</span>
                     </div>
                   </div>
                   <span
@@ -1070,8 +1072,8 @@ export function StaffManagementPanel() {
                         )}
                       </div>
                       <div className="text-slate-600 mt-0.5">{acc.jabatan}</div>
-                      <div className="font-mono text-[11px] text-slate-400 mt-0.5">
-                        @{acc.username}
+                      <div className="font-mono tabular text-[11px] text-slate-500 mt-0.5">
+                        NIK {acc.username}
                         {acc.noHp ? ` • ${acc.noHp}` : ""}
                       </div>
                     </td>
@@ -1278,14 +1280,16 @@ export function StaffManagementPanel() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Username Login <span className="text-red-500">*</span>
+                      NIK (16 Digit — ID Login) <span className="text-red-500">*</span>
                     </label>
-                    <input
-                      type="text"
+                    <NumericInput
                       value={form.username}
-                      onChange={(e) => setForm({ ...form, username: e.target.value })}
-                      placeholder="contoh: rina.hrd"
-                      className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+                      onValueChange={(v) => setForm({ ...form, username: v, nik: v })}
+                      exactLength={16}
+                      showCounter
+                      required
+                      placeholder="3204990105940001"
+                      className="w-full px-3 rounded-md border border-slate-300 text-sm font-mono tabular focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
                     />
                   </div>
                   <div>
@@ -1297,7 +1301,7 @@ export function StaffManagementPanel() {
                       value={form.password}
                       onChange={(e) => setForm({ ...form, password: e.target.value })}
                       placeholder="Minimal 4 karakter"
-                      className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
+                      className="w-full px-3 rounded-md border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
                     />
                   </div>
                 </div>
@@ -1797,20 +1801,8 @@ export function StaffManagementPanel() {
                         </div>
                       </div>
 
-                      {/* Opsional NIK & Rekening */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2.5 border-t border-slate-200">
-                        <div>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                            NIK (Opsional)
-                          </label>
-                          <input
-                            type="text"
-                            value={form.nik}
-                            onChange={(e) => setForm({ ...form, nik: e.target.value })}
-                            placeholder="Otomatis jika kosong"
-                            className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs font-mono"
-                          />
-                        </div>
+                      {/* Rekening Transfer Gaji (NIK otomatis mengikuti NIK Login di atas) */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-200">
                         <div>
                           <label className="block text-[11px] font-medium text-slate-600 mb-1">
                             Bank Transfer Gaji
@@ -1836,7 +1828,7 @@ export function StaffManagementPanel() {
                             value={form.noRek}
                             onChange={(e) => setForm({ ...form, noRek: e.target.value })}
                             placeholder="Nomor rekening"
-                            className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs font-mono"
+                            className="w-full px-2.5 rounded border border-slate-300 bg-white text-xs font-mono"
                           />
                         </div>
                       </div>
@@ -1884,8 +1876,8 @@ export function StaffManagementPanel() {
                   {staffImportMode === null
                     ? "Pilih jenis template import sesuai kelengkapan akun & paket gaji yang ingin dimasukkan."
                     : staffImportMode === "cepat"
-                      ? "Mode Cepat • 10 kolom inti akun login & paket gaji bulanan."
-                      : "Mode Lengkap • 20 kolom (seluruh isian form Tambah Staff Internal termasuk GPS, cakupan lokasi, lembur, BPJS, & NIK)."}
+                      ? "Mode Cepat • 10 kolom inti akun login (NIK 16 digit) & paket gaji bulanan."
+                      : "Mode Lengkap • 19 kolom (seluruh isian form Tambah Staff Internal termasuk NIK login, GPS, cakupan lokasi, lembur, & BPJS)."}
                 </p>
               </div>
               <button
@@ -1927,7 +1919,7 @@ export function StaffManagementPanel() {
                           Import Cepat
                         </div>
                         <p className="text-xs text-slate-500 leading-relaxed">
-                          Template ringkas untuk input cepat karyawan tetap: <strong>Nama, Jabatan, Username, Password, Role, No HP, Gaji Pokok Bulanan, Tunjangan, Bank, No Rekening</strong>. Otomatis ditautkan ke absensi HQ &amp; BPJS kantor.
+                          Template ringkas untuk input cepat karyawan tetap: <strong>Nama, Jabatan, NIK (16 Digit — ID Login), Password, Role, No HP, Gaji Pokok Bulanan, Tunjangan, Bank, No Rekening</strong>. Otomatis ditautkan ke absensi HQ &amp; BPJS kantor.
                         </p>
                       </div>
                       <div className="text-xs font-semibold text-brand">
@@ -1953,14 +1945,14 @@ export function StaffManagementPanel() {
                             <ClipboardList className="w-4 h-4" />
                           </span>
                           <span className="text-[11px] font-semibold text-emerald-700 tabular">
-                            20 Kolom Form
+                            19 Kolom Form
                           </span>
                         </div>
                         <div className="font-semibold text-slate-900 text-[15px]">
                           Import Lengkap
                         </div>
                         <p className="text-xs text-slate-500 leading-relaxed">
-                          Seluruh isian form <strong>Tambah Staff Internal</strong>: Cakupan Lokasi, Ikut Absen/Payroll, Lokasi Absen, Mode GPS (locked/multi/mobile), Lokasi Tambahan, Gaji Pokok, Tunjangan, Lembur &amp; Tarif/Jam, BPJS, NIK, Bank, Rekening, dan Tanggal Join.
+                          Seluruh isian form <strong>Tambah Staff Internal</strong>: NIK Login 16 digit, Cakupan Lokasi, Ikut Absen/Payroll, Lokasi Absen, Mode GPS (locked/multi/mobile), Lokasi Tambahan, Gaji Pokok, Tunjangan, Lembur &amp; Tarif/Jam, BPJS, Bank, Rekening, dan Tanggal Join.
                         </p>
                       </div>
                       <div className="text-xs font-semibold text-brand">
@@ -2015,7 +2007,7 @@ export function StaffManagementPanel() {
                       }`}
                     >
                       <ClipboardList className="w-3.5 h-3.5" />
-                      Import Lengkap (20 Kolom)
+                      Import Lengkap (19 Kolom)
                     </button>
                   </div>
 
@@ -2024,7 +2016,7 @@ export function StaffManagementPanel() {
                       <>
                         <div className="font-semibold text-slate-800">Kolom Template Cepat Karyawan Tetap:</div>
                         <div>
-                          <code>nama</code>, <code>jabatan</code>, <code>username</code>, <code>password</code>,{" "}
+                          <code>nama</code>, <code>jabatan</code>, <code>nik</code> (16 digit — ID Login), <code>password</code>,{" "}
                           <code>role</code> (super_admin/hr_admin/korlap/finance), <code>no_hp</code>,{" "}
                           <code>gaji_pokok_bulanan</code>, <code>tunjangan</code> (opsional), <code>bank</code>,{" "}
                           <code>no_rek</code>.
@@ -2034,13 +2026,13 @@ export function StaffManagementPanel() {
                       <>
                         <div className="font-semibold text-slate-800">Kolom Template Lengkap Karyawan Tetap:</div>
                         <div>
-                          <code>nama</code>, <code>jabatan</code>, <code>no_hp</code>, <code>username</code>,{" "}
+                          <code>nama</code>, <code>jabatan</code>, <code>no_hp</code>, <code>nik</code> (16 digit — ID Login),{" "}
                           <code>password</code>, <code>role</code>, <code>cakupan_lokasi</code>,{" "}
                           <code>ikut_absensi_payroll</code> (Ya/Tidak), <code>lokasi_absen</code>,{" "}
                           <code>mode_gps</code> (locked/multi/mobile), <code>lokasi_absen_tambahan</code>,{" "}
                           <code>gaji_pokok_bulanan</code>, <code>tunjangan</code>, <code>lembur_dibayar</code> (Ya/Tidak),{" "}
                           <code>tarif_lembur_per_jam</code>, <code>ikut_bpjs</code> (Ya/Tidak),{" "}
-                          <code>nik</code> (opsional), <code>bank</code>, <code>no_rek</code>, <code>tgl_join</code>.
+                          <code>bank</code>, <code>no_rek</code>, <code>tgl_join</code>.
                         </div>
                       </>
                     )}
@@ -2079,7 +2071,7 @@ export function StaffManagementPanel() {
                             return {
                               nama: r.nama || r.nama_lengkap || "",
                               jabatan: r.jabatan || r.posisi || r.jabatan_posisi || "",
-                              username: r.username || r.username_login || r.user || "",
+                              username: r.nik || r.nik_login || r.nik_16_digit || r.username || r.username_login || r.user || "",
                               password: r.password || r.password_login || r.sandi || "",
                               role: r.role || r.template_role || r.hak_akses || "",
                               noHp: r.no_hp || r.nohp || r.hp || r.telepon || r.no_hp_wa || "",
@@ -2097,7 +2089,7 @@ export function StaffManagementPanel() {
                               tarifLemburPerJam:
                                 r.tarif_lembur_per_jam || r.tarif_lembur || r.lembur_per_jam || "",
                               ikutBpjs: r.ikut_bpjs || r.bpjs || r.bpjs_kantor || "",
-                              nik: r.nik || r.nik_16_digit || "",
+                              nik: r.nik || r.nik_login || r.nik_16_digit || "",
                               noKk: r.no_kk || r.nokk || "",
                               bank: r.bank || r.nama_bank || r.bank_transfer || "",
                               noRek: r.no_rek || r.norek || r.no_rekening || r.rekening || "",
@@ -2141,7 +2133,7 @@ export function StaffManagementPanel() {
                             <tr>
                               <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Nama</th>
                               <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Jabatan</th>
-                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Username</th>
+                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">NIK Login</th>
                               <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Role</th>
                               <th className="text-right px-2.5 py-1.5 font-semibold whitespace-nowrap">Gaji Pokok</th>
                               {staffImportMode === "lengkap" && (
@@ -2161,8 +2153,8 @@ export function StaffManagementPanel() {
                                   <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
                                     {r.jabatan || "-"}
                                   </td>
-                                  <td className="px-2.5 py-1.5 font-mono text-slate-600 whitespace-nowrap">
-                                    @{r.username || "-"}
+                                  <td className="px-2.5 py-1.5 font-mono tabular text-slate-600 whitespace-nowrap">
+                                    {r.username || "-"}
                                   </td>
                                   <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
                                     {r.role || "hr_admin"}
@@ -2218,7 +2210,7 @@ export function StaffManagementPanel() {
                               columns: [
                                 { header: "nama", kind: "text", minWidth: 24 },
                                 { header: "jabatan", kind: "text", minWidth: 22 },
-                                { header: "username", kind: "text", minWidth: 16 },
+                                { header: "nik", kind: "text", minWidth: 20 },
                                 { header: "password", kind: "text", minWidth: 14 },
                                 { header: "role", kind: "text", minWidth: 14 },
                                 { header: "no_hp", kind: "text", minWidth: 16 },
@@ -2231,7 +2223,7 @@ export function StaffManagementPanel() {
                                 [
                                   "Rina Kartika",
                                   "Staff HRD & Rekrutmen",
-                                  "rina.hrd",
+                                  "3273010101960011",
                                   "staff123",
                                   "hr_admin",
                                   "081220110088",
@@ -2253,7 +2245,7 @@ export function StaffManagementPanel() {
                                 { header: "nama", kind: "text", minWidth: 24 },
                                 { header: "jabatan", kind: "text", minWidth: 22 },
                                 { header: "no_hp", kind: "text", minWidth: 16 },
-                                { header: "username", kind: "text", minWidth: 16 },
+                                { header: "nik", kind: "text", minWidth: 20 },
                                 { header: "password", kind: "text", minWidth: 14 },
                                 { header: "role", kind: "text", minWidth: 14 },
                                 { header: "cakupan_lokasi", kind: "text", minWidth: 24 },
@@ -2266,7 +2258,6 @@ export function StaffManagementPanel() {
                                 { header: "lembur_dibayar", kind: "text", minWidth: 14 },
                                 { header: "tarif_lembur_per_jam", kind: "currency", minWidth: 18 },
                                 { header: "ikut_bpjs", kind: "text", minWidth: 12 },
-                                { header: "nik", kind: "text", minWidth: 20 },
                                 { header: "bank", kind: "text", minWidth: 12 },
                                 { header: "no_rek", kind: "text", minWidth: 20 },
                                 { header: "tgl_join", kind: "date", minWidth: 14 },
@@ -2276,7 +2267,7 @@ export function StaffManagementPanel() {
                                   "Rina Kartika",
                                   "Staff HRD & Rekrutmen",
                                   "081220110088",
-                                  "rina.hrd",
+                                  "3273010101960011",
                                   "staff123",
                                   "hr_admin",
                                   "",
@@ -2289,7 +2280,6 @@ export function StaffManagementPanel() {
                                   "Tidak",
                                   0,
                                   "Ya",
-                                  "3273010101960011",
                                   defaultBank,
                                   "2820410088",
                                   TODAY_DATE,
@@ -2344,7 +2334,8 @@ export function StaffManagementPanel() {
             <div className="space-y-1">
               <h3 className="font-semibold text-base text-slate-900">Hapus Akun Staff?</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Akun login <strong>{confirmDeleteTarget.nama}</strong> (@{confirmDeleteTarget.username}) akan dihapus.
+                Akun login <strong>{confirmDeleteTarget.nama}</strong> (NIK{" "}
+                <span className="tabular font-medium">{confirmDeleteTarget.username}</span>) akan dihapus.
                 {confirmDeleteTarget.linkedEmployeeId &&
                   " Riwayat absensi dan slip gaji historis tetap disimpan aman dengan status Nonaktif."}
               </p>

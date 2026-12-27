@@ -283,9 +283,15 @@ export type EmployeeStatus = "Aktif" | "Cuti" | "Nonaktif" | "Resign" | "Menungg
 export type ContractType = "PKWT" | "PKWTT" | "Harian";
 export type PtkpStatus = "TK/0" | "TK/1" | "TK/2" | "TK/3" | "K/0" | "K/1" | "K/2" | "K/3";
 export type Pph21Method = "gross" | "company_borne";
+export type GenderCode = "L" | "P";
+export type ReligionType = "Islam" | "Kristen" | "Katolik" | "Hindu" | "Buddha" | "Konghucu";
+export type ShirtSize = "S" | "M" | "L" | "XL" | "XXL" | "XXXL";
+export type BpjsTkSegment = "none" | "PU" | "BPU";
+export type BpjsKesStatus = "none" | "PPU" | "Mandiri/PBI";
 
 export interface Employee {
   id: string;
+  noId?: string; // No. ID karyawan (pengganti No. Scan)
   nik: string;
   noKk: string;
   nama: string;
@@ -293,10 +299,15 @@ export interface Employee {
   tglLahir: string;
   alamat: string;
   noHp: string;
+  email?: string;
   pendidikan: string;
+  agama?: ReligionType;
+  jenisKelamin?: GenderCode;
   ibuKandung: string;
   tglJoin: string;
+  tglKeluar?: string; // Tanggal OFF / Resign / Nonaktif
   lokasiId: string;
+  bagian?: string; // Divisi / Bagian kerja
   jabatan?: string;
   isInternalStaff?: boolean;
   staffAccountId?: string;
@@ -308,6 +319,14 @@ export interface Employee {
   defaultShiftId?: string;
   bank: string;
   noRek: string;
+  namaRek?: string; // Nama pemilik di rekening bank
+  ukuranBaju?: ShirtSize;
+  seragamSudah?: boolean; // Status seragam sudah diterima
+  nameTagSudah?: boolean; // Status name tag sudah diterima
+  bpjsTkSegment?: BpjsTkSegment; // none | PU (PKWT/PKWTT) | BPU (Harian JKK & JKM)
+  bpjsTkNumber?: string; // No. KPJ / BPJS Ketenagakerjaan
+  bpjsKesStatus?: BpjsKesStatus; // none | PPU | Mandiri/PBI
+  bpjsKesNumber?: string; // No. Kartu BPJS Kesehatan
   status: EmployeeStatus;
   statusReason?: string;
   password: string;

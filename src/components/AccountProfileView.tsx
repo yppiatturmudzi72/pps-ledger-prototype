@@ -108,7 +108,7 @@ export function AccountProfileView() {
             <div className="font-semibold text-slate-900">{session.name}</div>
           </div>
           <div className="space-y-0.5 pb-2 border-b border-slate-100">
-            <div className="text-xs text-slate-500">Username Login</div>
+            <div className="text-xs text-slate-500">{isMitra ? "Username Login" : "NIK Login"}</div>
             <div className="tabular font-medium text-slate-800">{session.username}</div>
           </div>
           <div className="space-y-0.5 pb-2 border-b border-slate-100">

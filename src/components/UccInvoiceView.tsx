@@ -21,8 +21,11 @@ import {
   Receipt,
   EyeOff,
   ClipboardCheck,
+  Plus,
 } from "lucide-react";
 import Select from "./Select";
+import { SingleDatePicker } from "./DateRangePicker";
+import { BottomSheet } from "./BottomSheet";
 import { StatusBadge } from "./ui";
 import { UccBuilderModal } from "./UccBuilderModal";
 import { UccDocumentPrintModal } from "./UccDocumentPrintModal";
@@ -94,7 +97,8 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
   const [filterDate, setFilterDate] = useState("");
   const [photoModalRec, setPhotoModalRec] = useState<{ rec: AttendanceRecord; empName: string } | null>(null);
 
-  // Dispute form (PIC Mitra)
+  // Dispute form (PIC Mitra / Admin)
+  const [showDisputeModal, setShowDisputeModal] = useState(false);
   const [disputeEmpId, setDisputeEmpId] = useState("");
   const [disputeDate, setDisputeDate] = useState(TODAY_DATE);
   const [disputeNote, setDisputeNote] = useState("");
@@ -278,6 +282,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
     }
     setDisputeNote("");
     setDisputeEmpId("");
+    setShowDisputeModal(false);
   };
 
   const handleApproveUcc = () => {
@@ -293,10 +298,12 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
   };
 
   const quickDisputeFromRow = (rec: AttendanceRecord, empName: string) => {
+    setDisputeErr(null);
     setDisputeEmpId(rec.karyawanId);
     setDisputeDate(rec.tanggal);
     setDisputeNote(`Mohon verifikasi kehadiran ${empName} tanggal ${fmtDateId(rec.tanggal)} (tercatat ${rec.status}, ${rec.jamMasuk}–${rec.jamPulang}). `);
     setTab("sanggahan");
+    setShowDisputeModal(true);
   };
 
   const tabs: { id: UccTabId; label: string; count?: number }[] = [
@@ -311,9 +318,9 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
     <div className="space-y-4 text-sm">
       {/* TOP BAR: MITRA SELECTOR & PRIMARY ACTIONS */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 min-w-0">
           {!isMitra && availableLocations.length > 1 ? (
-            <div className="w-full sm:w-72">
+            <div className="w-full sm:w-80">
               <Select
                 value={activeLoc.id}
                 onChange={(e) => {
@@ -321,7 +328,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                   setFilterEmpId("");
                   setActionErr(null);
                 }}
-                className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white font-semibold text-slate-900"
+                className="w-full rounded-md border border-slate-300 bg-white font-semibold text-slate-900"
               >
                 {availableLocations.map((l) => {
                   const rec = (data.uccRecords || []).find(
@@ -347,7 +354,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
           <div className="flex items-center gap-2 text-xs text-slate-500 tabular">
             <StatusBadge status={statusUcc} />
             <span className="hidden sm:inline">&middot;</span>
-            <span className="hidden sm:inline font-medium text-slate-700">{nomorUcc}</span>
+            <span className="font-medium text-slate-700 truncate">{nomorUcc}</span>
           </div>
         </div>
 
@@ -356,7 +363,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
             <button
               type="button"
               onClick={() => setBuilderOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-brand hover:text-brand cursor-pointer whitespace-nowrap"
+              className="btn-field gap-1.5 px-3.5 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-brand hover:text-brand cursor-pointer whitespace-nowrap"
             >
               <Sliders className="w-3.5 h-3.5" /> Atur UCC &amp; SLA
             </button>
@@ -369,7 +376,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                 setActionErr(null);
                 submitUccToMitra(activeLoc.id, periode);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+              className="btn-field gap-1.5 px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
             >
               <Send className="w-3.5 h-3.5" /> Ajukan UCC ke Mitra
             </button>
@@ -379,7 +386,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
             <button
               type="button"
               onClick={handleApproveUcc}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+              className="btn-field gap-1.5 px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
             >
               <CheckCircle2 className="w-3.5 h-3.5" /> Setujui &amp; Kunci UCC
             </button>
@@ -389,7 +396,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
             <button
               type="button"
               onClick={handleIssueInvoice}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+              className="btn-field gap-1.5 px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
             >
               <CheckCircle2 className="w-3.5 h-3.5" /> Terbitkan Proforma Invoice
             </button>
@@ -399,7 +406,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
             <button
               type="button"
               onClick={() => reopenUccToDraft(activeLoc.id, periode)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer whitespace-nowrap"
+              className="btn-field gap-1.5 px-3.5 rounded-md border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer whitespace-nowrap"
             >
               <Unlock className="w-3.5 h-3.5" /> Buka Kunci Revisi
             </button>
@@ -646,8 +653,8 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
       {/* TAB 2: VERIFIKASI KEHADIRAN (DENGAN FOTO & GPS) */}
       {tab === "kehadiran" && (
         <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-            <div>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div className="min-w-0">
               <h3 className="font-semibold text-base text-slate-900">
                 Log Kehadiran Personel — {activeLoc.nama}
               </h3>
@@ -657,12 +664,12 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                   : "Data absensi sumber perhitungan UCC periode berjalan."}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-44">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-nowrap items-center gap-2 w-full lg:w-auto shrink-0">
+              <div className="w-full lg:w-56">
                 <Select
                   value={filterEmpId}
                   onChange={(e) => setFilterEmpId(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs"
+                  className="w-full px-3 rounded-md border border-slate-300 bg-white text-[13px]"
                 >
                   <option value="">Semua Personel ({liveCalc.headcount})</option>
                   {liveCalc.lines.map((l) => (
@@ -672,12 +679,18 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                   ))}
                 </Select>
               </div>
-              <input
-                type="date"
-                value={filterDate}
-                onChange={(e) => setFilterDate(e.target.value)}
-                className="w-36 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular"
-              />
+              <div className="w-full lg:w-48">
+                <SingleDatePicker
+                  value={filterDate}
+                  onChange={setFilterDate}
+                  allowClear
+                  align="right"
+                  placeholder="Semua Tanggal"
+                  title="Filter Tanggal Kehadiran"
+                  ariaLabel="Filter tanggal kehadiran personel"
+                  className="w-full"
+                />
+              </div>
               {(filterEmpId || filterDate) && (
                 <button
                   type="button"
@@ -685,7 +698,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                     setFilterEmpId("");
                     setFilterDate("");
                   }}
-                  className="px-2.5 py-1.5 rounded-md border border-slate-200 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  className="sm:col-span-2 lg:col-span-1 btn-field px-3 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Reset
                 </button>
@@ -988,138 +1001,106 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
 
       {/* TAB 4: SANGGAHAN & REVISI */}
       {tab === "sanggahan" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* Daftar Sanggahan */}
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3.5">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div className="min-w-0">
               <h3 className="font-semibold text-base text-slate-900 flex items-center gap-2">
-                <MessageSquareWarning className="w-4 h-4 text-amber-600" />
+                <MessageSquareWarning className="w-4 h-4 text-amber-600 shrink-0" />
                 Catatan Sanggahan ({(uccRecord?.disputes || []).length})
               </h3>
-              <span className="text-xs text-slate-500 tabular">
-                {openDisputes.length} menunggu tindak lanjut
-              </span>
+              <p className="text-xs text-slate-500 mt-0.5 tabular">
+                {openDisputes.length} menunggu tindak lanjut &middot; Periode {fmtMonthId(periode)}
+              </p>
             </div>
-
-            {(uccRecord?.disputes || []).length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-md">
-                Belum ada catatan sanggahan untuk periode {fmtMonthId(periode)}.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {(uccRecord?.disputes || []).map((d) => (
-                  <div
-                    key={d.id}
-                    className={`p-3.5 rounded-md border space-y-2 ${
-                      d.resolved ? "bg-slate-50 border-slate-200" : "bg-amber-50/50 border-amber-200"
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="font-semibold text-slate-900">
-                        {d.karyawanNama} &middot; <span className="tabular">{fmtDateId(d.tanggal)}</span>
-                      </div>
-                      <StatusBadge status={d.resolved ? "Disetujui" : "Menunggu"} />
-                    </div>
-                    <p className="text-[13px] text-slate-700 leading-relaxed">{d.catatanMitra}</p>
-                    <div className="text-[11px] text-slate-500 tabular">
-                      Dikirim oleh {d.createdBy} ({d.createdAt})
-                    </div>
-
-                    {d.resolved ? (
-                      <div className="pt-2 border-t border-slate-200 text-xs text-teal-800">
-                        <strong>Tanggapan Vendor:</strong> {d.tanggapanVendor} ({d.resolvedAt})
-                      </div>
-                    ) : (
-                      !isMitra && (
-                        <div className="pt-2 border-t border-amber-200/80 flex flex-col sm:flex-row gap-2">
-                          <input
-                            type="text"
-                            value={resolveTexts[d.id] || ""}
-                            onChange={(e) =>
-                              setResolveTexts((prev) => ({ ...prev, [d.id]: e.target.value }))
-                            }
-                            placeholder="Tulis hasil pengecekan / koreksi absensi..."
-                            className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              resolveUccDispute(activeLoc.id, periode, d.id, resolveTexts[d.id] || "");
-                              setResolveTexts((prev) => ({ ...prev, [d.id]: "" }));
-                            }}
-                            className="px-3 py-1.5 rounded bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
-                          >
-                            Tandai Selesai
-                          </button>
-                        </div>
-                      )
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Form Kirim Sanggahan (Aktif untuk PIC Mitra saat belum Disetujui) */}
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3.5">
-            <h3 className="font-semibold text-base text-slate-900">Ajukan Sanggahan Kehadiran</h3>
             {statusUcc === "Disetujui" ? (
-              <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
-                UCC periode ini sudah <strong>Disetujui &amp; Dikunci</strong>. Jika masih diperlukan revisi, hubungi Admin Perusahaan untuk membuka kunci UCC.
-              </div>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-100 border border-slate-200 text-xs font-medium text-slate-600 shrink-0 whitespace-nowrap">
+                <Lock className="w-3.5 h-3.5" /> UCC Disetujui &amp; Dikunci
+              </span>
             ) : (
-              <form onSubmit={handleSubmitDispute} className="space-y-3">
-                {disputeErr && (
-                  <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-700">
-                    {disputeErr}
-                  </div>
-                )}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Personel Terkait</label>
-                  <Select
-                    value={disputeEmpId}
-                    onChange={(e) => setDisputeEmpId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
-                  >
-                    <option value="">Umum / Seluruh Tim</option>
-                    {liveCalc.lines.map((l) => (
-                      <option key={l.karyawanId} value={l.karyawanId}>
-                        {l.nama}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Tanggal Kejadian</label>
-                  <input
-                    type="date"
-                    value={disputeDate}
-                    onChange={(e) => setDisputeDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px] tabular"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Catatan Ketidaksesuaian*
-                  </label>
-                  <textarea
-                    required
-                    rows={3}
-                    value={disputeNote}
-                    onChange={(e) => setDisputeNote(e.target.value)}
-                    placeholder="Contoh: Tanggal 12 Des personel hadir penuh sampai pukul 20:00, mohon koreksi data absensi."
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
-                >
-                  Kirim Catatan Sanggahan
-                </button>
-              </form>
+              <button
+                type="button"
+                onClick={() => {
+                  setDisputeErr(null);
+                  setDisputeEmpId("");
+                  setDisputeDate(TODAY_DATE);
+                  setDisputeNote("");
+                  setShowDisputeModal(true);
+                }}
+                className="btn-field inline-flex items-center justify-center gap-1.5 px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap w-full sm:w-auto"
+              >
+                <Plus className="w-4 h-4" /> Tambah Sanggahan
+              </button>
             )}
           </div>
+
+          {statusUcc === "Disetujui" && (
+            <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
+              UCC periode ini sudah <strong>Disetujui &amp; Dikunci</strong>. Jika masih diperlukan revisi, hubungi Admin Perusahaan untuk membuka kunci UCC.
+            </div>
+          )}
+
+          {(uccRecord?.disputes || []).length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-md space-y-2">
+              <p>Belum ada catatan sanggahan untuk periode {fmtMonthId(periode)}.</p>
+              {statusUcc !== "Disetujui" && (
+                <p className="text-[11px] text-slate-400">
+                  Klik tombol <strong>Tambah Sanggahan</strong> di atas untuk mengajukan catatan ketidaksesuaian kehadiran.
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {(uccRecord?.disputes || []).map((d) => (
+                <div
+                  key={d.id}
+                  className={`p-3.5 rounded-md border space-y-2 ${
+                    d.resolved ? "bg-slate-50 border-slate-200" : "bg-amber-50/50 border-amber-200"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="font-semibold text-slate-900">
+                      {d.karyawanNama} &middot; <span className="tabular">{fmtDateId(d.tanggal)}</span>
+                    </div>
+                    <StatusBadge status={d.resolved ? "Disetujui" : "Menunggu"} />
+                  </div>
+                  <p className="text-[13px] text-slate-700 leading-relaxed">{d.catatanMitra}</p>
+                  <div className="text-[11px] text-slate-500 tabular">
+                    Dikirim oleh {d.createdBy} ({d.createdAt})
+                  </div>
+
+                  {d.resolved ? (
+                    <div className="pt-2 border-t border-slate-200 text-xs text-teal-800">
+                      <strong>Tanggapan Vendor:</strong> {d.tanggapanVendor} ({d.resolvedAt})
+                    </div>
+                  ) : (
+                    !isMitra && (
+                      <div className="pt-2 border-t border-amber-200/80 flex flex-col sm:flex-row sm:items-center gap-2">
+                        <input
+                          type="text"
+                          value={resolveTexts[d.id] || ""}
+                          onChange={(e) =>
+                            setResolveTexts((prev) => ({ ...prev, [d.id]: e.target.value }))
+                          }
+                          placeholder="Tulis hasil pengecekan / koreksi absensi..."
+                          className="flex-1 rounded-md border border-slate-300 bg-white text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            resolveUccDispute(activeLoc.id, periode, d.id, resolveTexts[d.id] || "");
+                            setResolveTexts((prev) => ({ ...prev, [d.id]: "" }));
+                          }}
+                          className="btn-field px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
+                        >
+                          Tandai Selesai
+                        </button>
+                      </div>
+                    )
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1352,6 +1333,86 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
           onSave={saveLocationUccConfig}
         />
       )}
+
+      {/* BOTTOM SHEET TAMBAH SANGGAHAN (BISA DITARIK KE ATAS) */}
+      <BottomSheet
+        open={showDisputeModal && statusUcc !== "Disetujui"}
+        onClose={() => setShowDisputeModal(false)}
+        title={
+          <>
+            <MessageSquareWarning className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>Ajukan Sanggahan Kehadiran</span>
+          </>
+        }
+        subtitle={`${activeLoc.nama} · ${fmtMonthId(periode)}`}
+        footer={
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowDisputeModal(false)}
+              className="btn-field px-4 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="ucc-dispute-sheet-form"
+              className="btn-field px-4 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+            >
+              Kirim Sanggahan
+            </button>
+          </div>
+        }
+      >
+        <form id="ucc-dispute-sheet-form" onSubmit={handleSubmitDispute} className="space-y-4">
+          {disputeErr && (
+            <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
+              {disputeErr}
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Personel Terkait</label>
+              <Select
+                value={disputeEmpId}
+                onChange={(e) => setDisputeEmpId(e.target.value)}
+                className="w-full px-3 rounded-md border border-slate-300 bg-white text-[13px]"
+              >
+                <option value="">Umum / Seluruh Tim</option>
+                {liveCalc.lines.map((l) => (
+                  <option key={l.karyawanId} value={l.karyawanId}>
+                    {l.nama}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Tanggal Kejadian</label>
+              <SingleDatePicker
+                value={disputeDate}
+                onChange={setDisputeDate}
+                align="right"
+                title="Pilih Tanggal Kejadian"
+                ariaLabel="Pilih tanggal kejadian sanggahan"
+                className="w-full"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Catatan Ketidaksesuaian*
+            </label>
+            <textarea
+              required
+              rows={5}
+              value={disputeNote}
+              onChange={(e) => setDisputeNote(e.target.value)}
+              placeholder="Contoh: Tanggal 12 Des personel hadir penuh sampai pukul 20:00, mohon koreksi data absensi."
+              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px] min-h-[120px]"
+            />
+          </div>
+        </form>
+      </BottomSheet>
 
       {/* PRINTABLE PDF MODAL (UCC, PROFORMA INVOICE, or HANDOVER) */}
       {printMode && (

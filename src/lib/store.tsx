@@ -6,9 +6,14 @@ import type {
   AppModulePermission,
   AppSettings,
   AttendanceGpsMode,
+  BpjsKesStatus,
+  BpjsTkSegment,
   ContractType,
   Employee,
   EmployeeStatus,
+  GenderCode,
+  ReligionType,
+  ShirtSize,
   FinanceAccount,
   FinanceCategory,
   FinanceLiability,
@@ -108,27 +113,60 @@ import {
   calcEmployeeThrPreview,
   getAnnualLeaveBalance,
 } from "./hrPayrollExtras";
+import {
+  normalizeBoolSudah,
+  normalizeBpjsKesStatus,
+  normalizeBpjsTkSegment,
+  normalizeContractType,
+  normalizeEmployeeStatus,
+  normalizeGender,
+  normalizePtkp,
+  normalizeReligion,
+  normalizeShirtSize,
+} from "./employeeMeta";
 
 const STORAGE_KEY = "pps_ledger_app_v2";
 
 export interface EmployeeExcelImportRow {
-  nik: string;
-  noKk?: string;
+  noId?: string;
   nama: string;
+  nik: string;
+  status?: string;
+  lokasi?: string;
+  contractType?: string;
+  bagian?: string;
   jabatan?: string;
+  tglJoin?: string;
+  tglKeluar?: string;
+  statusReason?: string;
   tempatLahir?: string;
   tglLahir?: string;
-  alamat?: string;
   pendidikan?: string;
+  agama?: string;
+  jenisKelamin?: string;
+  alamat?: string;
+  noHp?: string;
+  email?: string;
+  noKk?: string;
   ibuKandung?: string;
-  lokasi?: string;
+  ptkpStatus?: string;
+  bank?: string;
+  noRek?: string;
+  namaRek?: string;
+  ukuranBaju?: string;
+  seragam?: string;
+  nameTag?: string;
+  bpjsTkSegment?: string;
+  bpjsTkNumber?: string;
+  bpjsKesStatus?: string;
+  bpjsKesNumber?: string;
   salaryStructure?: string;
   workRule?: string;
   defaultShift?: string;
-  bank?: string;
-  noRek?: string;
-  noHp?: string;
-  tglJoin?: string;
+  contractNumber?: string;
+  contractStartDate?: string;
+  contractEndDate?: string;
+  annualLeaveQuota?: string;
 }
 
 export interface StaffExcelImportRow {
@@ -177,7 +215,10 @@ interface AppContextValue {
   login: (identifier: string, password: string) => { ok: boolean; error?: string };
   logout: () => void;
   resetDemoData: () => void;
-  addEmployee: (emp: Omit<Employee, "id" | "status" | "password">) => { ok: boolean; error?: string };
+  addEmployee: (
+    emp: Omit<Employee, "id" | "status" | "password"> & { status?: EmployeeStatus }
+  ) => { ok: boolean; error?: string };
+  deleteEmployees: (ids: string[]) => { ok: boolean; deleted: number; error?: string };
   registerEmployee: (
     emp: Omit<Employee, "id" | "status" | "registeredAt">
   ) => { ok: boolean; error?: string };
@@ -196,6 +237,8 @@ interface AppContextValue {
       defaultShiftId?: string;
       salaryStructureId?: string;
       jabatan?: string;
+      bagian?: string;
+      noId?: string;
       attendanceGpsMode?: AttendanceGpsMode;
       allowedAttendanceLokasiIds?: string[];
     }
@@ -203,6 +246,33 @@ interface AppContextValue {
   updateEmployeeHrProfile: (
     empId: string,
     patch: {
+      noId?: string;
+      bagian?: string;
+      jabatan?: string;
+      nama?: string;
+      noKk?: string;
+      noHp?: string;
+      email?: string;
+      tempatLahir?: string;
+      tglLahir?: string;
+      alamat?: string;
+      pendidikan?: string;
+      agama?: ReligionType | "";
+      jenisKelamin?: GenderCode | "";
+      ibuKandung?: string;
+      tglJoin?: string;
+      tglKeluar?: string;
+      statusReason?: string;
+      bank?: string;
+      noRek?: string;
+      namaRek?: string;
+      ukuranBaju?: ShirtSize | "";
+      seragamSudah?: boolean;
+      nameTagSudah?: boolean;
+      bpjsTkSegment?: BpjsTkSegment;
+      bpjsTkNumber?: string;
+      bpjsKesStatus?: BpjsKesStatus;
+      bpjsKesNumber?: string;
       contractType?: ContractType;
       contractNumber?: string;
       contractStartDate?: string;
@@ -553,6 +623,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (internalSeedEmps.length > 0) {
               parsed.employees = [...internalSeedEmps, ...parsed.employees];
             }
+          } else {
+            // Migrasi username staff internal lama (non-16-digit seperti admin/hrd/korlap/keuangan) ke NIK 16 digit
+            const legacyNikMap: Record<string, string> = {
+              admin: "3204990101850000",
+              hrd: "3204990105940001",
+              korlap: "3204990208910002",
+              keuangan: "3204990311930003",
+            };
+            const empById = new Map(parsed.employees.map((e) => [e.id, e]));
+            parsed.staffAccounts = parsed.staffAccounts.map((acc) => {
+              if (/^\d{16}$/.test(acc.username)) return acc;
+              const linkedNik = acc.linkedEmployeeId ? empById.get(acc.linkedEmployeeId)?.nik : undefined;
+              if (linkedNik && /^\d{16}$/.test(linkedNik)) {
+                return { ...acc, username: linkedNik };
+              }
+              const mapped = legacyNikMap[acc.username.toLowerCase()];
+              if (mapped) {
+                return { ...acc, username: mapped };
+              }
+              return acc;
+            });
           }
           // Migrasi otomatis Staff Internal lama agar memiliki staffSalaryPackage eksplisit (tanpa ketergantungan template)
           const seedInternalById = new Map(
@@ -583,6 +674,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               const mode = parsed.settings?.businessMode || "hybrid";
               parsed.session = {
                 ...parsed.session,
+                username: matchedStaff.username,
                 jabatan: matchedStaff.jabatan,
                 role: matchedStaff.role,
                 roleLabel: getStaffRoleMeta(matchedStaff.role, mode).label,
@@ -933,17 +1025,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [showToast]);
 
   const addEmployee = useCallback(
-    (empInput: Omit<Employee, "id" | "status" | "password">): { ok: boolean; error?: string } => {
+    (
+      empInput: Omit<Employee, "id" | "status" | "password"> & { status?: EmployeeStatus }
+    ): { ok: boolean; error?: string } => {
       if (data.employees.some((e) => e.nik === empInput.nik.trim())) {
         return { ok: false, error: "NIK sudah terdaftar di sistem." };
       }
+      const nextStatus: EmployeeStatus = empInput.status || "Aktif";
       const newEmp: Employee = {
         ...empInput,
         id: "emp-" + Date.now(),
+        noId: empInput.noId?.trim() || undefined,
+        bagian: empInput.bagian?.trim() || undefined,
+        jabatan: empInput.jabatan?.trim() || undefined,
+        email: empInput.email?.trim() || undefined,
+        bank: (empInput.bank || "").trim(),
+        noRek: (empInput.noRek || "").trim(),
+        namaRek: empInput.namaRek?.trim() || undefined,
+        tglKeluar: nextStatus === "Resign" || nextStatus === "Nonaktif" ? empInput.tglKeluar || undefined : undefined,
+        statusReason: nextStatus === "Aktif" ? undefined : empInput.statusReason?.trim() || undefined,
+        bpjsTkSegment: empInput.bpjsTkSegment || "none",
+        bpjsTkNumber: empInput.bpjsTkNumber?.trim() || undefined,
+        bpjsKesStatus: empInput.bpjsKesStatus || "none",
+        bpjsKesNumber: empInput.bpjsKesNumber?.trim() || undefined,
+        ptkpStatus: empInput.ptkpStatus || "TK/0",
         // Kosong / undefined berarti otomatis mengikuti Skema Kerja Default Perusahaan
         workRuleId: empInput.workRuleId ? empInput.workRuleId : undefined,
         defaultShiftId: empInput.defaultShiftId || data.shifts[0]?.id || DEFAULT_SHIFTS[0].id,
-        status: "Aktif",
+        status: nextStatus,
         password: "12345",
       };
       persist((prev) => {
@@ -958,6 +1067,67 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { ok: true };
     },
     [data.employees, data.shifts, persist, showToast]
+  );
+
+  const deleteEmployees = useCallback(
+    (ids: string[]): { ok: boolean; deleted: number; error?: string } => {
+      const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+      if (uniqueIds.length === 0) {
+        return { ok: false, deleted: 0, error: "Pilih minimal 1 karyawan untuk dihapus." };
+      }
+      const targets = data.employees.filter((e) => uniqueIds.includes(e.id));
+      if (targets.length === 0) {
+        return { ok: false, deleted: 0, error: "Data karyawan tidak ditemukan." };
+      }
+      const blockedSelf = targets.find(
+        (e) =>
+          (data.session?.karyawanId && e.id === data.session.karyawanId) ||
+          (data.session?.id && e.id === data.session.id)
+      );
+      if (blockedSelf) {
+        return {
+          ok: false,
+          deleted: 0,
+          error: `Tidak dapat menghapus data "${blockedSelf.nama}" karena tertaut dengan akun yang sedang login.`,
+        };
+      }
+
+      const idSet = new Set(targets.map((t) => t.id));
+      const namesPreview =
+        targets.length <= 3
+          ? targets.map((t) => t.nama).join(", ")
+          : `${targets
+              .slice(0, 2)
+              .map((t) => t.nama)
+              .join(", ")} +${targets.length - 2} lainnya`;
+
+      persist((prev) => ({
+        ...prev,
+        employees: prev.employees.filter((e) => !idSet.has(e.id)),
+        staffAccounts: prev.staffAccounts
+          ? prev.staffAccounts.map((s) =>
+              s.linkedEmployeeId && idSet.has(s.linkedEmployeeId)
+                ? { ...s, linkedEmployeeId: undefined }
+                : s
+            )
+          : prev.staffAccounts,
+        auditLogs: withAudit(
+          prev,
+          "Karyawan",
+          targets.length === 1 ? "Hapus Karyawan" : "Hapus Massal Karyawan",
+          namesPreview,
+          `${targets.length} data karyawan dihapus dari daftar master.`
+        ),
+      }));
+
+      showToast(
+        targets.length === 1
+          ? `Data karyawan ${targets[0].nama} berhasil dihapus.`
+          : `${targets.length} data karyawan berhasil dihapus.`
+      );
+      return { ok: true, deleted: targets.length };
+    },
+    [data.employees, data.session?.id, data.session?.karyawanId, persist, showToast]
   );
 
   const registerEmployee = useCallback(
@@ -1200,6 +1370,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (
       empId: string,
       patch: {
+        noId?: string;
+        bagian?: string;
+        jabatan?: string;
+        nama?: string;
+        noKk?: string;
+        noHp?: string;
+        email?: string;
+        tempatLahir?: string;
+        tglLahir?: string;
+        alamat?: string;
+        pendidikan?: string;
+        agama?: ReligionType | "";
+        jenisKelamin?: GenderCode | "";
+        ibuKandung?: string;
+        tglJoin?: string;
+        tglKeluar?: string;
+        statusReason?: string;
+        bank?: string;
+        noRek?: string;
+        namaRek?: string;
+        ukuranBaju?: ShirtSize | "";
+        seragamSudah?: boolean;
+        nameTagSudah?: boolean;
+        bpjsTkSegment?: BpjsTkSegment;
+        bpjsTkNumber?: string;
+        bpjsKesStatus?: BpjsKesStatus;
+        bpjsKesNumber?: string;
         contractType?: ContractType;
         contractNumber?: string;
         contractStartDate?: string;
@@ -1237,6 +1434,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             e.id === empId
               ? {
                   ...e,
+                  noId: "noId" in patch ? patch.noId?.trim() || undefined : e.noId,
+                  bagian: "bagian" in patch ? patch.bagian?.trim() || undefined : e.bagian,
+                  jabatan: "jabatan" in patch ? patch.jabatan?.trim() || undefined : e.jabatan,
+                  nama: "nama" in patch && patch.nama?.trim() ? patch.nama.trim() : e.nama,
+                  noKk: "noKk" in patch && patch.noKk !== undefined ? patch.noKk.trim() : e.noKk,
+                  noHp: "noHp" in patch && patch.noHp !== undefined ? patch.noHp.trim() : e.noHp,
+                  email: "email" in patch ? patch.email?.trim() || undefined : e.email,
+                  tempatLahir: "tempatLahir" in patch && patch.tempatLahir !== undefined ? patch.tempatLahir.trim() : e.tempatLahir,
+                  tglLahir: "tglLahir" in patch && patch.tglLahir ? patch.tglLahir : e.tglLahir,
+                  alamat: "alamat" in patch && patch.alamat !== undefined ? patch.alamat.trim() : e.alamat,
+                  pendidikan: "pendidikan" in patch && patch.pendidikan ? patch.pendidikan : e.pendidikan,
+                  agama: "agama" in patch ? (patch.agama || undefined) : e.agama,
+                  jenisKelamin: "jenisKelamin" in patch ? (patch.jenisKelamin || undefined) : e.jenisKelamin,
+                  ibuKandung: "ibuKandung" in patch && patch.ibuKandung !== undefined ? patch.ibuKandung.trim() : e.ibuKandung,
+                  tglJoin: "tglJoin" in patch && patch.tglJoin ? patch.tglJoin : e.tglJoin,
+                  tglKeluar: "tglKeluar" in patch ? patch.tglKeluar || undefined : e.tglKeluar,
+                  statusReason: "statusReason" in patch ? patch.statusReason?.trim() || undefined : e.statusReason,
+                  bank: "bank" in patch ? (patch.bank || "").trim() : e.bank,
+                  noRek: "noRek" in patch ? (patch.noRek || "").trim() : e.noRek,
+                  namaRek: "namaRek" in patch ? patch.namaRek?.trim() || undefined : e.namaRek,
+                  ukuranBaju: "ukuranBaju" in patch ? (patch.ukuranBaju || undefined) : e.ukuranBaju,
+                  seragamSudah: "seragamSudah" in patch ? patch.seragamSudah : e.seragamSudah,
+                  nameTagSudah: "nameTagSudah" in patch ? patch.nameTagSudah : e.nameTagSudah,
+                  bpjsTkSegment: "bpjsTkSegment" in patch ? patch.bpjsTkSegment : e.bpjsTkSegment,
+                  bpjsTkNumber: "bpjsTkNumber" in patch ? patch.bpjsTkNumber?.trim() || undefined : e.bpjsTkNumber,
+                  bpjsKesStatus: "bpjsKesStatus" in patch ? patch.bpjsKesStatus : e.bpjsKesStatus,
+                  bpjsKesNumber: "bpjsKesNumber" in patch ? patch.bpjsKesNumber?.trim() || undefined : e.bpjsKesNumber,
                   contractType: nextType,
                   contractNumber: nextNumber,
                   contractStartDate: nextStartDate,
@@ -1249,13 +1473,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           auditLogs: withAudit(
             prev,
             "Karyawan",
-            "Perbarui Kontrak, PTKP & Cuti",
+            "Perbarui Profil, Kontrak, BPJS & PTKP",
             emp.nama,
             `Kontrak: ${nextType}${nextEndDate ? ` s/d ${nextEndDate}` : ""} • PTKP: ${nextPtkp}${nextQuota !== undefined ? ` • Cuti: ${nextQuota} hr/thn` : ""}`
           ),
         };
       });
-      showToast("Data kontrak kerja, PTKP & kuota cuti diperbarui.");
+      showToast("Data karyawan diperbarui.");
     },
     [persist, showToast]
   );
@@ -1462,25 +1686,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       rows.forEach((raw, idx) => {
         const lineNo = idx + 2; // Baris Excel (header di baris 1)
+        const noId = (raw.noId || "").trim() || undefined;
         const nik = (raw.nik || "").replace(/\D/g, "");
         const rawNoKk = (raw.noKk || "").replace(/\D/g, "");
         const noKk = rawNoKk || (isFull ? "" : nik);
         const nama = (raw.nama || "").trim();
+        const bagian = (raw.bagian || "").trim() || undefined;
         const jabatan = (raw.jabatan || "").trim() || undefined;
         const noRek = (raw.noRek || "").replace(/\D/g, "");
+        const namaRek = (raw.namaRek || "").trim() || undefined;
         const noHp = (raw.noHp || "").replace(/\D/g, "");
+        const email = (raw.email || "").trim() || undefined;
         const rawBank = (raw.bank || "").trim();
-        const matchedBank =
-          rawBank
-            ? data.banks.find((b) => b.toLowerCase() === rawBank.toLowerCase()) || rawBank
-            : data.banks[0] || "BCA";
+        const matchedBank = rawBank
+          ? data.banks.find((b) => b.toLowerCase() === rawBank.toLowerCase()) || rawBank
+          : "";
         const parsedJoin = normalizeExcelDate(raw.tglJoin);
         const tglJoin = parsedJoin || TODAY_DATE;
+        const tglKeluar = normalizeExcelDate(raw.tglKeluar) || undefined;
+        const statusReason = (raw.statusReason || "").trim() || undefined;
+        const statusVal: EmployeeStatus = normalizeEmployeeStatus(raw.status) || "Aktif";
+        const contractType = normalizeContractType(raw.contractType);
         const tempatLahir = (raw.tempatLahir || "").trim();
         const parsedLahir = normalizeExcelDate(raw.tglLahir);
         const alamat = (raw.alamat || "").trim();
         const ibuKandung = (raw.ibuKandung || "").trim();
         const pendidikan = normalizePendidikan(raw.pendidikan);
+        const agama = normalizeReligion(raw.agama);
+        const jenisKelamin = normalizeGender(raw.jenisKelamin);
+        const ptkpStatus = normalizePtkp(raw.ptkpStatus) || "TK/0";
+        const ukuranBaju = normalizeShirtSize(raw.ukuranBaju);
+        const seragamSudah = normalizeBoolSudah(raw.seragam);
+        const nameTagSudah = normalizeBoolSudah(raw.nameTag);
+        const bpjsTkSegment = normalizeBpjsTkSegment(raw.bpjsTkSegment) || "none";
+        const bpjsTkNumber = (raw.bpjsTkNumber || "").trim() || undefined;
+        const bpjsKesStatus = normalizeBpjsKesStatus(raw.bpjsKesStatus) || "none";
+        const bpjsKesNumber = (raw.bpjsKesNumber || "").trim() || undefined;
+        const contractNumber = (raw.contractNumber || "").trim() || undefined;
+        const contractStartDate = normalizeExcelDate(raw.contractStartDate) || undefined;
+        const contractEndDate = normalizeExcelDate(raw.contractEndDate) || undefined;
+        const rawQuota = Number(String(raw.annualLeaveQuota || "").replace(/[^\d.]/g, ""));
+        const annualLeaveQuota =
+          raw.annualLeaveQuota && Number.isFinite(rawQuota) && rawQuota >= 0
+            ? Math.min(60, Math.round(rawQuota))
+            : undefined;
 
         if (!nama) {
           errors.push(`Baris ${lineNo}: Nama wajib diisi.`);
@@ -1499,6 +1748,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         if (rawNoKk && rawNoKk.length !== 16) {
           errors.push(`Baris ${lineNo} (${nama}): No KK harus tepat 16 digit.`);
+          skipped += 1;
+          return;
+        }
+        if (noRek && (noRek.length < 6 || noRek.length > 20)) {
+          errors.push(`Baris ${lineNo} (${nama}): No rekening jika diisi harus 6–20 digit angka.`);
           skipped += 1;
           return;
         }
@@ -1534,13 +1788,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             skipped += 1;
             return;
           }
-          if (noRek.length < 6 || noRek.length > 20) {
-            errors.push(`Baris ${lineNo} (${nama}): No rekening harus 6–20 digit angka.`);
-            skipped += 1;
-            return;
-          }
           if (raw.tglJoin && !parsedJoin) {
-            errors.push(`Baris ${lineNo} (${nama}): Format Tanggal Join tidak valid (gunakan YYYY-MM-DD).`);
+            errors.push(`Baris ${lineNo} (${nama}): Format Tanggal Masuk tidak valid (gunakan YYYY-MM-DD).`);
             skipped += 1;
             return;
           }
@@ -1644,24 +1893,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         seenNiks.add(nik);
         toAdd.push({
           id: `emp-xlsx-${Date.now()}-${idx}`,
+          noId,
           nik,
           noKk,
           nama,
+          bagian,
           jabatan,
           tempatLahir: tempatLahir || "-",
           tglLahir: parsedLahir || "1995-01-01",
           alamat: alamat || "-",
           noHp: noHp || "080000000000",
+          email,
           pendidikan,
+          agama,
+          jenisKelamin,
           ibuKandung: ibuKandung || "-",
+          ptkpStatus,
           tglJoin,
+          tglKeluar: statusVal === "Resign" || statusVal === "Nonaktif" ? tglKeluar : undefined,
+          statusReason: statusVal === "Aktif" ? undefined : statusReason,
           lokasiId,
           salaryStructureId,
           workRuleId,
           defaultShiftId,
           bank: matchedBank,
-          noRek: noRek || "-",
-          status: "Aktif",
+          noRek,
+          namaRek,
+          ukuranBaju,
+          seragamSudah,
+          nameTagSudah,
+          bpjsTkSegment,
+          bpjsTkNumber,
+          bpjsKesStatus,
+          bpjsKesNumber,
+          contractType,
+          contractNumber,
+          contractStartDate,
+          contractEndDate,
+          annualLeaveQuota,
+          status: statusVal,
           password: "12345",
         });
       });
@@ -4694,13 +4964,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       bank?: string;
       noRek?: string;
     }): { ok: boolean; error?: string } => {
-      const cleanUser = input.username.trim().toLowerCase().replace(/\s+/g, "");
+      const cleanUser = input.username.replace(/\D/g, "");
       const cleanName = input.nama.trim();
       const cleanJabatan = input.jabatan.trim();
       const cleanPw = input.password.trim();
 
       if (!cleanName || !cleanUser || !cleanJabatan) {
-        return { ok: false, error: "Nama lengkap, jabatan, dan username login wajib diisi." };
+        return { ok: false, error: "Nama lengkap, jabatan, dan NIK login wajib diisi." };
+      }
+      if (!/^\d{16}$/.test(cleanUser)) {
+        return { ok: false, error: "NIK login Staff Internal wajib tepat 16 digit angka." };
       }
       if (cleanPw.length < 4) {
         return { ok: false, error: "Password login minimal 4 karakter." };
@@ -4754,8 +5027,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const dupMitra = (data.mitraAccounts || []).some(
         (m) => m.username.toLowerCase() === cleanUser
       );
-      if (dupStaff || dupMitra) {
-        return { ok: false, error: `Username "${cleanUser}" sudah digunakan akun lain.` };
+      const dupEmp = data.employees.some(
+        (e) => e.nik.trim() === cleanUser && e.id !== existing?.linkedEmployeeId
+      );
+      if (dupStaff || dupMitra || dupEmp) {
+        return { ok: false, error: `NIK "${cleanUser}" sudah digunakan akun/karyawan lain.` };
       }
 
       if (existing && !input.active && existing.id === data.session?.id) {
@@ -4807,7 +5083,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               lokasiId: targetLocId,
               bank: input.bank?.trim() || curEmp.bank,
               noRek: input.noRek?.trim() || curEmp.noRek,
-              nik: input.nik?.trim() || curEmp.nik,
+              nik: cleanUser,
               status: input.active ? "Aktif" : "Nonaktif",
               isInternalStaff: true,
               staffAccountId: staffId,
@@ -4818,9 +5094,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             };
           } else {
             const newEmpId = `emp-staff-${Date.now()}`;
-            const generatedNik =
-              input.nik?.trim() ||
-              `327300${String(Date.now()).slice(-10)}`;
+            const generatedNik = cleanUser;
             const newEmp: Employee = {
               id: newEmpId,
               nik: generatedNik,
@@ -4916,7 +5190,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             prev,
             "Staff Internal",
             prevStaff ? "Perbarui Akun Staff" : "Tambah Akun Staff",
-            `${cleanName} (@${cleanUser})`,
+            `${cleanName} (NIK ${cleanUser})`,
             `Jabatan: ${cleanJabatan} • Role: ${getStaffRoleMeta(input.role, mode).label} • ${linkedEmployeeId ? "Ikut Absensi & Payroll" : "Pengelola Saja"}`
           ),
         };
@@ -4925,7 +5199,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast(existing ? `Akun staff ${cleanName} diperbarui.` : `Akun staff ${cleanName} berhasil dibuat.`);
       return { ok: true };
     },
-    [data.mitraAccounts, data.session?.id, data.staffAccounts, persist, showToast]
+    [data.employees, data.mitraAccounts, data.session?.id, data.staffAccounts, persist, showToast]
   );
 
   const importStaffAccountsFromExcel = useCallback(
@@ -5003,7 +5277,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const lineNo = idx + 2;
         const nama = (raw.nama || "").trim();
         const jabatan = (raw.jabatan || "").trim();
-        const username = (raw.username || "").trim().toLowerCase().replace(/\s+/g, "");
+        const rawLoginNik = (raw.username || raw.nik || "").replace(/\D/g, "");
+        const username = rawLoginNik;
         const password = (raw.password || "").trim();
         const noHp = (raw.noHp || "").replace(/\D/g, "");
 
@@ -5017,13 +5292,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           skipped += 1;
           return;
         }
-        if (!username) {
-          errors.push(`Baris ${lineNo} (${nama}): Username login wajib diisi.`);
+        if (!/^\d{16}$/.test(username)) {
+          errors.push(`Baris ${lineNo} (${nama}): NIK login wajib tepat 16 digit angka.`);
           skipped += 1;
           return;
         }
-        if (seenUsernames.has(username)) {
-          errors.push(`Baris ${lineNo} (${nama}): Username "${username}" sudah digunakan / duplikat.`);
+        if (seenUsernames.has(username) || seenNiks.has(username)) {
+          errors.push(`Baris ${lineNo} (${nama}): NIK "${username}" sudah digunakan / duplikat.`);
           skipped += 1;
           return;
         }
@@ -5173,19 +5448,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
 
           const enrollBpjs = parseExcelBoolean(raw.ikutBpjs, true);
-          const rawNik = (raw.nik || "").replace(/\D/g, "");
-          if (rawNik && rawNik.length !== 16) {
-            errors.push(`Baris ${lineNo} (${nama}): NIK jika diisi harus tepat 16 digit.`);
-            skipped += 1;
-            return;
-          }
-          const finalNik =
-            rawNik || `327300${String(baseTs + idx).slice(-10)}`;
-          if (seenNiks.has(finalNik)) {
-            errors.push(`Baris ${lineNo} (${nama}): NIK ${finalNik} sudah terdaftar / duplikat.`);
-            skipped += 1;
-            return;
-          }
+          const finalNik = username;
 
           const rawNoKk = (raw.noKk || "").replace(/\D/g, "");
           if (rawNoKk && rawNoKk.length !== 16) {
@@ -6305,6 +6568,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         logout,
         resetDemoData,
         addEmployee,
+        deleteEmployees,
         registerEmployee,
         approveEmployee,
         rejectEmployee,

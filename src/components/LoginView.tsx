@@ -21,8 +21,24 @@ import { useApp } from "@/lib/store";
 import { DEFAULT_COMPANY_LOGO, DEMO_EMPLOYEE_LOGIN, TODAY_DATE, resolveCompanyLogo } from "@/lib/seed";
 import { createDefaultStaffAccounts, getStaffRoleMeta } from "@/lib/staffConfig";
 import { formatFileSize, readKtpFileAsDataUrl, readPdfAsDataUrl } from "@/lib/imageUtils";
+import {
+  EDUCATION_OPTIONS,
+  GENDER_OPTIONS,
+  PTKP_OPTIONS,
+  RELIGION_OPTIONS,
+  SHIRT_SIZE_OPTIONS,
+  computeAgeYears,
+} from "@/lib/employeeMeta";
+import type { GenderCode, PtkpStatus, ReligionType, ShirtSize } from "@/lib/types";
 import { NumericInput } from "./NumericInput";
 import Select from "./Select";
+
+const REG_STEPS = [
+  { id: 1, title: "Akun & Unit" },
+  { id: 2, title: "Data Pribadi" },
+  { id: 3, title: "Bank & BPJS" },
+  { id: 4, title: "Upload Dokumen" },
+] as const;
 
 export function LoginView() {
   const { login, registerEmployee, data } = useApp();
@@ -33,14 +49,31 @@ export function LoginView() {
   const [error, setError] = useState<string | null>(null);
   const [showDemoHelp, setShowDemoHelp] = useState(true);
 
-  // Employee self-registration modal state
+  // Employee self-registration 4-step wizard state (controlled so step changes preserve inputs)
   const [showRegister, setShowRegister] = useState(false);
+  const [regStep, setRegStep] = useState(1);
   const [regSubmitted, setRegSubmitted] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
   const [regNik, setRegNik] = useState("");
   const [regKk, setRegKk] = useState("");
+  const [regNama, setRegNama] = useState("");
   const [regHp, setRegHp] = useState("");
+  const [regEmail, setRegEmail] = useState("");
+  const [regTempatLahir, setRegTempatLahir] = useState("");
+  const [regTglLahir, setRegTglLahir] = useState("1998-05-10");
+  const [regPendidikan, setRegPendidikan] = useState("SMA/SMK");
+  const [regAgama, setRegAgama] = useState<ReligionType | "">("");
+  const [regGender, setRegGender] = useState<GenderCode | "">("");
+  const [regAlamat, setRegAlamat] = useState("");
+  const [regIbu, setRegIbu] = useState("");
+  const [regPtkp, setRegPtkp] = useState<PtkpStatus>("TK/0");
+  const [regBank, setRegBank] = useState("");
   const [regRek, setRegRek] = useState("");
+  const [regNamaRek, setRegNamaRek] = useState("");
+  const [regShirtSize, setRegShirtSize] = useState<ShirtSize | "">("");
+  const [regBpjsTkNo, setRegBpjsTkNo] = useState("");
+  const [regBpjsKesNo, setRegBpjsKesNo] = useState("");
+  const [regTglJoin, setRegTglJoin] = useState(TODAY_DATE);
   const [regPw, setRegPw] = useState("");
   const [regShowPw, setRegShowPw] = useState(false);
   const [regLokasiId, setRegLokasiId] = useState(data.locations[0]?.id || "loc-1");
@@ -69,11 +102,28 @@ export function LoginView() {
 
   const openRegisterModal = () => {
     setRegSubmitted(false);
+    setRegStep(1);
     setRegError(null);
     setRegNik("");
     setRegKk("");
+    setRegNama("");
     setRegHp("");
+    setRegEmail("");
+    setRegTempatLahir("");
+    setRegTglLahir("1998-05-10");
+    setRegPendidikan("SMA/SMK");
+    setRegAgama("");
+    setRegGender("");
+    setRegAlamat("");
+    setRegIbu("");
+    setRegPtkp("TK/0");
+    setRegBank("");
     setRegRek("");
+    setRegNamaRek("");
+    setRegShirtSize("");
+    setRegBpjsTkNo("");
+    setRegBpjsKesNo("");
+    setRegTglJoin(TODAY_DATE);
     setRegPw("");
     setRegShowPw(false);
     setRegLokasiId(data.locations[0]?.id || "loc-1");
@@ -84,44 +134,75 @@ export function LoginView() {
     setShowRegister(true);
   };
 
+  const validateRegStep = (step: number): string | null => {
+    if (step === 1) {
+      if (!regLokasiId) return "Lokasi kerja wajib dipilih.";
+      if (!regTglJoin) return "Tanggal bergabung wajib diisi.";
+      if (regPw.trim().length < 5) return "Password akun minimal 5 karakter.";
+    } else if (step === 2) {
+      if (regNik.length !== 16) return "NIK wajib tepat 16 digit angka.";
+      if (regKk.length !== 16) return "No KK wajib tepat 16 digit angka.";
+      if (!regNama.trim()) return "Nama lengkap wajib diisi.";
+      if (regHp.length < 10) return "No HP / WA minimal 10 digit angka.";
+      if (!regTempatLahir.trim()) return "Tempat lahir wajib diisi.";
+      if (!regTglLahir) return "Tanggal lahir wajib diisi.";
+      if (!regAlamat.trim()) return "Alamat lengkap wajib diisi.";
+      if (!regIbu.trim()) return "Nama ibu kandung wajib diisi.";
+    } else if (step === 3) {
+      if (regRek.trim() && regRek.trim().length < 6) {
+        return "Jika diisi, No Rekening minimal 6 digit angka (atau kosongkan jika belum punya).";
+      }
+    }
+    return null;
+  };
+
+  const goNextRegStep = () => {
+    const err = validateRegStep(regStep);
+    if (err) {
+      setRegError(err);
+      return;
+    }
+    setRegError(null);
+    setRegStep((s) => Math.min(4, s + 1));
+  };
+
   const handleRegisterSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (regStep < 4) {
+      goNextRegStep();
+      return;
+    }
+    for (const s of [1, 2, 3]) {
+      const err = validateRegStep(s);
+      if (err) {
+        setRegStep(s);
+        setRegError(err);
+        return;
+      }
+    }
     setRegError(null);
-    if (regNik.length !== 16) {
-      setRegError("NIK wajib tepat 16 digit angka.");
-      return;
-    }
-    if (regKk.length !== 16) {
-      setRegError("No KK wajib tepat 16 digit angka.");
-      return;
-    }
-    if (regHp.length < 10) {
-      setRegError("No HP / WA minimal 10 digit angka.");
-      return;
-    }
-    if (regRek.length < 6) {
-      setRegError("No Rekening minimal 6 digit angka.");
-      return;
-    }
-    if (regPw.trim().length < 5) {
-      setRegError("Password akun minimal 5 karakter.");
-      return;
-    }
-    const fd = new FormData(e.currentTarget);
     const res = registerEmployee({
       nik: regNik,
       noKk: regKk,
-      nama: String(fd.get("nama")),
-      tempatLahir: String(fd.get("tempatLahir")),
-      tglLahir: String(fd.get("tglLahir")),
-      alamat: String(fd.get("alamat")),
+      nama: regNama.trim(),
+      tempatLahir: regTempatLahir.trim(),
+      tglLahir: regTglLahir,
+      alamat: regAlamat.trim(),
       noHp: regHp,
-      pendidikan: String(fd.get("pendidikan")),
-      ibuKandung: String(fd.get("ibuKandung")),
-      tglJoin: String(fd.get("tglJoin")),
-      lokasiId: String(fd.get("lokasiId")),
-      bank: String(fd.get("bank")),
-      noRek: regRek,
+      email: regEmail.trim() || undefined,
+      pendidikan: regPendidikan,
+      agama: regAgama || undefined,
+      jenisKelamin: regGender || undefined,
+      ibuKandung: regIbu.trim(),
+      ptkpStatus: regPtkp,
+      tglJoin: regTglJoin,
+      lokasiId: regLokasiId,
+      bank: regBank.trim(),
+      noRek: regRek.trim(),
+      namaRek: regNamaRek.trim() || undefined,
+      ukuranBaju: regShirtSize || undefined,
+      bpjsTkNumber: regBpjsTkNo.trim() || undefined,
+      bpjsKesNumber: regBpjsKesNo.trim() || undefined,
       password: regPw.trim(),
       cvFileName: regCv?.fileName,
       cvDataUrl: regCv?.dataUrl,
@@ -226,8 +307,8 @@ export function LoginView() {
                 {loginMode === "employee"
                   ? "NIK Karyawan (16 Digit)"
                   : outsourcingEnabled
-                    ? "Username Admin / Korlap / PIC Mitra"
-                    : "Username Admin / Korlap"}
+                    ? "NIK Staff Internal (16 Digit) / Username PIC Mitra"
+                    : "NIK Staff Internal (16 Digit)"}
               </label>
               {loginMode === "employee" ? (
                 <NumericInput
@@ -238,7 +319,7 @@ export function LoginView() {
                   showCounter
                   required
                   placeholder="3204011205960001"
-                  className="w-full px-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-brand"
+                  className="w-full px-3 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-brand"
                 />
               ) : (
                 <div className="relative">
@@ -249,8 +330,8 @@ export function LoginView() {
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder={outsourcingEnabled ? "admin / korlap / mitra_jnt" : "admin / korlap / keuangan"}
-                    className="w-full pl-9 pr-3 py-2.5 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-brand"
+                    placeholder={outsourcingEnabled ? "3204990101850000 atau mitra_jnt" : "3204990101850000"}
+                    className="w-full pl-9 pr-3 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-brand tabular"
                   />
                 </div>
               )}
@@ -356,7 +437,7 @@ export function LoginView() {
                         </div>
                       </div>
                       <div className="text-right shrink-0 tabular text-xs text-slate-600">
-                        <div>ID: <strong className="text-slate-900">{acc.username}</strong></div>
+                        <div>NIK: <strong className="text-slate-900">…{acc.username.slice(-6)}</strong></div>
                         <div>PW: <strong className="text-slate-900">{pw}</strong></div>
                       </div>
                     </button>
@@ -409,28 +490,67 @@ export function LoginView() {
         </div>
       </div>
 
-      {/* Employee Self-Registration Modal */}
+      {/* Employee Self-Registration 4-Step Wizard Modal */}
       {showRegister && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 overflow-hidden overscroll-none"
           onClick={(e) => e.target === e.currentTarget && setShowRegister(false)}
         >
           <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <div>
-                <h3 className="font-semibold text-base text-slate-900">Pendaftaran Akun Karyawan Baru</h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Akun akan aktif setelah disetujui (ACC) oleh Admin.
-                </p>
+            <div className="px-5 pt-4 pb-3 border-b border-slate-200 space-y-3 shrink-0">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-base text-slate-900">Pendaftaran Akun Karyawan Baru</h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {regSubmitted
+                      ? "Akun akan aktif setelah disetujui (ACC) oleh Admin."
+                      : `Langkah ${regStep} dari ${REG_STEPS.length} • ${REG_STEPS[regStep - 1].title}`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowRegister(false)}
+                  aria-label="Tutup"
+                  className="p-2 -m-1 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowRegister(false)}
-                aria-label="Tutup"
-                className="p-2 -m-1 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              {!regSubmitted && (
+                <div className="space-y-1.5">
+                  <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-brand transition-all duration-200"
+                      style={{ width: `${Math.round((regStep / REG_STEPS.length) * 100)}%` }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {REG_STEPS.map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => {
+                          if (st.id <= regStep) {
+                            setRegError(null);
+                            setRegStep(st.id);
+                          } else if (st.id === regStep + 1) {
+                            goNextRegStep();
+                          }
+                        }}
+                        className={`text-left text-[10px] sm:text-[11px] truncate py-0.5 cursor-pointer ${
+                          regStep === st.id
+                            ? "font-semibold text-brand"
+                            : regStep > st.id
+                              ? "font-medium text-emerald-700"
+                              : "text-slate-400"
+                        }`}
+                      >
+                        {st.id}. {st.title}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {regSubmitted ? (
@@ -441,7 +561,7 @@ export function LoginView() {
                 <div className="space-y-1.5">
                   <h4 className="font-bold text-base text-slate-900">Pendaftaran Berhasil Dikirim</h4>
                   <p className="text-[13px] text-slate-600 leading-relaxed max-w-sm mx-auto">
-                    Data Anda beserta dokumen CV sudah diterima dan saat ini berstatus <strong>Menunggu ACC</strong>. Anda dapat masuk menggunakan NIK dan password setelah disetujui Admin.
+                    Data Anda sudah diterima dan saat ini berstatus <strong>Menunggu ACC</strong>. Anda dapat masuk menggunakan NIK dan password setelah disetujui Admin.
                   </p>
                 </div>
                 <button
@@ -458,378 +578,545 @@ export function LoginView() {
                 </button>
               </div>
             ) : (
-              <form
-                onSubmit={handleRegisterSubmit}
-                className="p-5 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-3.5 text-sm"
-              >
-                {regError && (
-                  <div className="p-3 rounded-md bg-red-50 text-red-700 border border-red-200 text-[13px]">
-                    {regError}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[13px] font-medium text-slate-700 mb-1">NIK (16 Digit)*</label>
-                    <NumericInput
-                      name="nik"
-                      value={regNik}
-                      onValueChange={setRegNik}
-                      exactLength={16}
-                      showCounter
-                      required
-                      placeholder="320401xxxxxxxxxx"
-                      className="w-full px-3 py-2 rounded-md border border-slate-300"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium text-slate-700 mb-1">No KK (16 Digit)*</label>
-                    <NumericInput
-                      name="noKk"
-                      value={regKk}
-                      onValueChange={setRegKk}
-                      exactLength={16}
-                      showCounter
-                      required
-                      placeholder="320401xxxxxxxxxx"
-                      className="w-full px-3 py-2 rounded-md border border-slate-300"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium text-slate-700 mb-1">Nama Lengkap*</label>
-                    <input name="nama" required placeholder="Nama sesuai KTP" className="w-full px-3 py-2 rounded-md border border-slate-300" />
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium text-slate-700 mb-1">No HP / WA*</label>
-                    <NumericInput
-                      name="noHp"
-                      value={regHp}
-                      onValueChange={setRegHp}
-                      minLength={10}
-                      maxLength={15}
-                      showCounter
-                      required
-                      placeholder="08xxxxxxxxxx"
-                      className="w-full px-3 py-2 rounded-md border border-slate-300"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium text-slate-700 mb-1">Tempat Lahir*</label>
-                    <input name="tempatLahir" required placeholder="Contoh: Bandung" className="w-full px-3 py-2 rounded-md border border-slate-300" />
-                  </div>
-                  <div className="min-w-0 overflow-hidden">
-                    <label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Lahir*</label>
-                    <input
-                      name="tglLahir"
-                      type="date"
-                      defaultValue="1998-05-10"
-                      required
-                      className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium text-slate-700 mb-1">Lokasi Kerja*</label>
-                    <Select
-                      name="lokasiId"
-                      value={regLokasiId}
-                      onChange={(e) => setRegLokasiId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
-                    >
-                      {data.locations.map((l) => (
-                        <option key={l.id} value={l.id}>{l.nama}</option>
-                      ))}
-                    </Select>
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium text-slate-700 mb-1">Pendidikan*</label>
-                    <Select name="pendidikan" defaultValue="SMA/SMK" className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
-                      {["SD", "SMP", "SMA/SMK", "D3", "S1", "S2"].map((p) => (
-                        <option key={p} value={p}>{p}</option>
-                      ))}
-                    </Select>
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium text-slate-700 mb-1">Bank*</label>
-                    <Select name="bank" className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
-                      {data.banks.map((b) => (
-                        <option key={b} value={b}>{b}</option>
-                      ))}
-                    </Select>
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium text-slate-700 mb-1">No Rekening*</label>
-                    <NumericInput
-                      name="noRek"
-                      value={regRek}
-                      onValueChange={setRegRek}
-                      minLength={6}
-                      maxLength={20}
-                      showCounter
-                      required
-                      placeholder="Hanya angka rekening"
-                      className="w-full px-3 py-2 rounded-md border border-slate-300"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium text-slate-700 mb-1">Ibu Kandung*</label>
-                    <input name="ibuKandung" required className="w-full px-3 py-2 rounded-md border border-slate-300" />
-                  </div>
-                  <div className="min-w-0 overflow-hidden">
-                    <label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Bergabung*</label>
-                    <input
-                      name="tglJoin"
-                      type="date"
-                      defaultValue={TODAY_DATE}
-                      required
-                      className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Alamat Lengkap*</label>
-                  <textarea name="alamat" rows={2} required placeholder="Sesuai domisili / KTP" className="w-full px-3 py-2 rounded-md border border-slate-300" />
-                </div>
-
-                <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1">Buat Password Login*</label>
-                  <div className="relative">
-                    <input
-                      type={regShowPw ? "text" : "password"}
-                      value={regPw}
-                      onChange={(e) => setRegPw(e.target.value)}
-                      required
-                      minLength={5}
-                      placeholder="Minimal 5 karakter"
-                      className="w-full pl-3 pr-10 py-2 rounded-md border border-slate-300 bg-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setRegShowPw((v) => !v)}
-                      aria-label={regShowPw ? "Sembunyikan password" : "Lihat password"}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-700 cursor-pointer"
-                    >
-                      {regShowPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Upload Dokumen CV PDF (Maks. 2 MB) */}
-                <div className="space-y-1.5 pt-1">
-                  <label className="block text-[13px] font-medium text-slate-700">
-                    Upload Dokumen CV (PDF, Maks. 2 MB)
-                  </label>
-                  <input
-                    ref={cvInputRef}
-                    type="file"
-                    accept="application/pdf,.pdf"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      if (!file) return;
-                      setRegError(null);
-                      setRegCvError(null);
-                      try {
-                        const pdf = await readPdfAsDataUrl(file, 2 * 1024 * 1024);
-                        setRegCv(pdf);
-                      } catch (err) {
-                        setRegCv(null);
-                        setRegCvError(err instanceof Error ? err.message : "Gagal membaca file CV PDF.");
-                      }
-                    }}
-                  />
-                  {regCv ? (
-                    <div className="flex items-center justify-between gap-2.5 p-3 rounded-lg border border-emerald-200 bg-emerald-50/60">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <FileText className="w-5 h-5 text-brand shrink-0" />
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-semibold text-slate-900 truncate">{regCv.fileName}</div>
-                          <div className="text-[11px] text-slate-500 tabular">{formatFileSize(regCv.size)} &bull; PDF</div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => cvInputRef.current?.click()}
-                          className="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                        >
-                          Ganti
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRegCv(null);
-                            setRegCvError(null);
-                          }}
-                          aria-label="Hapus CV"
-                          className="p-1.5 rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+              <form onSubmit={handleRegisterSubmit} noValidate className="flex flex-col flex-1 min-h-0">
+                <div className="p-5 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-3.5 text-sm flex-1">
+                  {regError && (
+                    <div className="p-3 rounded-md bg-red-50 text-red-700 border border-red-200 text-[13px]">
+                      {regError}
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => cvInputRef.current?.click()}
-                      className={`w-full py-3.5 px-4 rounded-lg border border-dashed transition flex flex-col items-center justify-center gap-1 cursor-pointer ${
-                        regCvError
-                          ? "border-red-400 bg-red-50 hover:bg-red-100/70 text-red-700"
-                          : "border-slate-300 bg-slate-50/60 hover:bg-slate-100/70 hover:border-brand/50 text-slate-600"
-                      }`}
-                    >
-                      {regCvError ? (
-                        <>
-                          <AlertCircle className="w-5 h-5 text-red-600" />
-                          <span className="text-[13px] font-semibold text-red-700">
-                            Upload Gagal — Pilih Ulang File CV (.pdf)
-                          </span>
-                          <span className="text-[11px] text-red-600">
-                            Hanya format PDF &bull; Ukuran maksimal 2 MB
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Upload className="w-5 h-5 text-brand" />
-                          <span className="text-[13px] font-medium text-slate-800">Pilih File CV (.pdf)</span>
-                          <span className="text-[11px] text-slate-500">Hanya format PDF &bull; Ukuran maksimal 2 MB</span>
-                        </>
-                      )}
-                    </button>
                   )}
-                  {regCvError && (
-                    <p
-                      role="alert"
-                      className="flex items-start gap-1.5 text-xs font-medium text-red-600 leading-relaxed pt-0.5"
-                    >
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      <span>{regCvError}</span>
-                    </p>
-                  )}
-                </div>
 
-                {/* Upload Foto / Scan KTP (JPG/PNG/WebP/PDF, Maks. 2 MB) */}
-                <div className="space-y-1.5 pt-1">
-                  <label className="block text-[13px] font-medium text-slate-700">
-                    Upload Foto / Scan KTP (JPG, PNG, WebP, atau PDF, Maks. 2 MB)
-                  </label>
-                  <input
-                    ref={ktpInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      if (!file) return;
-                      setRegError(null);
-                      setRegKtpError(null);
-                      try {
-                        const ktp = await readKtpFileAsDataUrl(file, 2 * 1024 * 1024);
-                        setRegKtp(ktp);
-                      } catch (err) {
-                        setRegKtp(null);
-                        setRegKtpError(err instanceof Error ? err.message : "Gagal membaca file KTP.");
-                      }
-                    }}
-                  />
-                  {regKtp ? (
-                    <div className="flex items-center justify-between gap-2.5 p-3 rounded-lg border border-emerald-200 bg-emerald-50/60">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        {regKtp.mimeType.startsWith("image/") ? (
-                          <img
-                            src={regKtp.dataUrl}
-                            alt="Pratinjau KTP"
-                            className="w-12 h-9 object-cover rounded border border-slate-200 bg-white shrink-0"
+                  {regStep === 1 && (
+                    <div className="space-y-3">
+                      <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-md p-3 leading-relaxed">
+                        Pilih unit penempatan, tanggal mulai bergabung, dan buat password untuk login nanti.
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="sm:col-span-2">
+                          <label className="block text-[13px] font-medium text-slate-700 mb-1">Lokasi / Unit Kerja*</label>
+                          <Select
+                            value={regLokasiId}
+                            onChange={(e) => setRegLokasiId(e.target.value)}
+                            className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          >
+                            {data.locations.map((l) => (
+                              <option key={l.id} value={l.id}>{l.nama}</option>
+                            ))}
+                          </Select>
+                        </div>
+                        <div className="min-w-0 overflow-hidden sm:col-span-2">
+                          <label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Mulai Bergabung*</label>
+                          <input
+                            type="date"
+                            value={regTglJoin}
+                            onChange={(e) => setRegTglJoin(e.target.value)}
+                            className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
                           />
-                        ) : (
-                          <CreditCard className="w-5 h-5 text-brand shrink-0" />
-                        )}
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-semibold text-slate-900 truncate">{regKtp.fileName}</div>
-                          <div className="text-[11px] text-slate-500 tabular">
-                            {formatFileSize(regKtp.size)} &bull; {regKtp.mimeType.startsWith("image/") ? "Foto" : "PDF"}
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-[13px] font-medium text-slate-700 mb-1">Buat Password Login*</label>
+                          <div className="relative">
+                            <input
+                              type={regShowPw ? "text" : "password"}
+                              value={regPw}
+                              onChange={(e) => setRegPw(e.target.value)}
+                              minLength={5}
+                              placeholder="Minimal 5 karakter"
+                              className="w-full pl-3 pr-10 py-2 rounded-md border border-slate-300 bg-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setRegShowPw((v) => !v)}
+                              aria-label={regShowPw ? "Sembunyikan password" : "Lihat password"}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-700 cursor-pointer"
+                            >
+                              {regShowPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => ktpInputRef.current?.click()}
-                          className="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    </div>
+                  )}
+
+                  {regStep === 2 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">NIK (16 Digit)*</label>
+                        <NumericInput
+                          value={regNik}
+                          onValueChange={setRegNik}
+                          exactLength={16}
+                          showCounter
+                          placeholder="320401xxxxxxxxxx"
+                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">No KK (16 Digit)*</label>
+                        <NumericInput
+                          value={regKk}
+                          onValueChange={setRegKk}
+                          exactLength={16}
+                          showCounter
+                          placeholder="320401xxxxxxxxxx"
+                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Nama Lengkap*</label>
+                        <input
+                          value={regNama}
+                          onChange={(e) => setRegNama(e.target.value)}
+                          placeholder="Nama sesuai KTP"
+                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">No HP / WA*</label>
+                        <NumericInput
+                          value={regHp}
+                          onValueChange={setRegHp}
+                          minLength={10}
+                          maxLength={15}
+                          showCounter
+                          placeholder="08xxxxxxxxxx"
+                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Email (Opsional)</label>
+                        <input
+                          type="email"
+                          value={regEmail}
+                          onChange={(e) => setRegEmail(e.target.value)}
+                          placeholder="nama@email.com"
+                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Tempat Lahir*</label>
+                        <input
+                          value={regTempatLahir}
+                          onChange={(e) => setRegTempatLahir(e.target.value)}
+                          placeholder="Contoh: Bandung"
+                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                        />
+                      </div>
+                      <div className="min-w-0 overflow-hidden">
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-[13px] font-medium text-slate-700">Tanggal Lahir*</label>
+                          <span className="text-[11px] font-medium text-brand tabular">
+                            {computeAgeYears(regTglLahir, TODAY_DATE)}
+                          </span>
+                        </div>
+                        <input
+                          type="date"
+                          value={regTglLahir}
+                          onChange={(e) => setRegTglLahir(e.target.value)}
+                          className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Pendidikan*</label>
+                        <Select
+                          value={regPendidikan}
+                          onChange={(e) => setRegPendidikan(e.target.value)}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
                         >
-                          Ganti
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRegKtp(null);
-                            setRegKtpError(null);
-                          }}
-                          aria-label="Hapus KTP"
-                          className="p-1.5 rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 cursor-pointer"
+                          {EDUCATION_OPTIONS.map((p) => (
+                            <option key={p} value={p}>{p}</option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Agama (Opsional)</label>
+                        <Select
+                          value={regAgama}
+                          onChange={(e) => setRegAgama(e.target.value as ReligionType | "")}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                          <option value="">-- Pilih Agama --</option>
+                          {RELIGION_OPTIONS.map((a) => (
+                            <option key={a} value={a}>{a}</option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Jenis Kelamin (Opsional)</label>
+                        <Select
+                          value={regGender}
+                          onChange={(e) => setRegGender(e.target.value as GenderCode | "")}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                        >
+                          <option value="">-- Pilih --</option>
+                          {GENDER_OPTIONS.map((g) => (
+                            <option key={g.value} value={g.value}>{g.label}</option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Alamat Lengkap*</label>
+                        <textarea
+                          rows={2}
+                          value={regAlamat}
+                          onChange={(e) => setRegAlamat(e.target.value)}
+                          placeholder="Sesuai domisili / KTP"
+                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Ibu Kandung*</label>
+                        <input
+                          value={regIbu}
+                          onChange={(e) => setRegIbu(e.target.value)}
+                          placeholder="Nama lengkap ibu kandung"
+                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Status PTKP (Opsional)</label>
+                        <Select
+                          value={regPtkp}
+                          onChange={(e) => setRegPtkp(e.target.value as PtkpStatus)}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                        >
+                          {PTKP_OPTIONS.map((p) => (
+                            <option key={p} value={p}>{p}</option>
+                          ))}
+                        </Select>
                       </div>
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => ktpInputRef.current?.click()}
-                      className={`w-full py-3.5 px-4 rounded-lg border border-dashed transition flex flex-col items-center justify-center gap-1 cursor-pointer ${
-                        regKtpError
-                          ? "border-red-400 bg-red-50 hover:bg-red-100/70 text-red-700"
-                          : "border-slate-300 bg-slate-50/60 hover:bg-slate-100/70 hover:border-brand/50 text-slate-600"
-                      }`}
-                    >
-                      {regKtpError ? (
-                        <>
-                          <AlertCircle className="w-5 h-5 text-red-600" />
-                          <span className="text-[13px] font-semibold text-red-700">
-                            Upload Gagal — Pilih Ulang File KTP
-                          </span>
-                          <span className="text-[11px] text-red-600">
-                            JPG, PNG, WebP, atau PDF &bull; Ukuran maksimal 2 MB
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <CreditCard className="w-5 h-5 text-brand" />
-                          <span className="text-[13px] font-medium text-slate-800">Pilih Foto / Scan KTP</span>
-                          <span className="text-[11px] text-slate-500">
-                            JPG, PNG, WebP, atau PDF &bull; Ukuran maksimal 2 MB
-                          </span>
-                        </>
-                      )}
-                    </button>
                   )}
-                  {regKtpError && (
-                    <p
-                      role="alert"
-                      className="flex items-start gap-1.5 text-xs font-medium text-red-600 leading-relaxed pt-0.5"
-                    >
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      <span>{regKtpError}</span>
-                    </p>
+
+                  {regStep === 3 && (
+                    <div className="space-y-4">
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                            Rekening Bank (Opsional)
+                          </h4>
+                          <span className="text-[11px] text-slate-500">Boleh dikosongkan</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[13px] font-medium text-slate-700 mb-1">Bank</label>
+                            <Select
+                              value={regBank}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                setRegBank(v);
+                                if (!v) {
+                                  setRegRek("");
+                                  setRegNamaRek("");
+                                }
+                              }}
+                              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                            >
+                              <option value="">Belum Punya / Kosongkan</option>
+                              {data.banks.map((b) => (
+                                <option key={b} value={b}>{b}</option>
+                              ))}
+                            </Select>
+                          </div>
+                          <div>
+                            <label className="block text-[13px] font-medium text-slate-700 mb-1">No Rekening</label>
+                            <NumericInput
+                              value={regRek}
+                              onValueChange={setRegRek}
+                              maxLength={20}
+                              showCounter
+                              placeholder="Kosongkan jika belum punya"
+                              className="w-full px-3 py-2 rounded-md border border-slate-300"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[13px] font-medium text-slate-700 mb-1">Nama Pemilik Rekening (Opsional)</label>
+                            <input
+                              value={regNamaRek}
+                              onChange={(e) => setRegNamaRek(e.target.value)}
+                              placeholder="Jika berbeda dengan nama Anda"
+                              className="w-full px-3 py-2 rounded-md border border-slate-300"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-3 pt-1">
+                        <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600 border-b border-slate-100 pb-1.5">
+                          Ukuran Baju &amp; Nomor BPJS (Opsional)
+                        </h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="sm:col-span-2">
+                            <label className="block text-[13px] font-medium text-slate-700 mb-1">Ukuran Baju Seragam</label>
+                            <Select
+                              value={regShirtSize}
+                              onChange={(e) => setRegShirtSize(e.target.value as ShirtSize | "")}
+                              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                            >
+                              <option value="">-- Belum Tahu / Lewati --</option>
+                              {SHIRT_SIZE_OPTIONS.map((sz) => (
+                                <option key={sz} value={sz}>{sz}</option>
+                              ))}
+                            </Select>
+                          </div>
+                          <div>
+                            <label className="block text-[13px] font-medium text-slate-700 mb-1">No. KPJ / BPJS TK (jika ada)</label>
+                            <input
+                              value={regBpjsTkNo}
+                              onChange={(e) => setRegBpjsTkNo(e.target.value)}
+                              placeholder="Kosongkan jika belum ada"
+                              className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[13px] font-medium text-slate-700 mb-1">No. BPJS Kesehatan (jika ada)</label>
+                            <input
+                              value={regBpjsKesNo}
+                              onChange={(e) => setRegBpjsKesNo(e.target.value)}
+                              placeholder="Kosongkan jika belum ada"
+                              className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {regStep === 4 && (
+                    <div className="space-y-4">
+                      {/* Upload Dokumen CV PDF (Maks. 2 MB) */}
+                      <div className="space-y-1.5">
+                        <label className="block text-[13px] font-medium text-slate-700">
+                          Upload Dokumen CV (PDF, Maks. 2 MB) — Opsional
+                        </label>
+                        <input
+                          ref={cvInputRef}
+                          type="file"
+                          accept="application/pdf,.pdf"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = "";
+                            if (!file) return;
+                            setRegError(null);
+                            setRegCvError(null);
+                            try {
+                              const pdf = await readPdfAsDataUrl(file, 2 * 1024 * 1024);
+                              setRegCv(pdf);
+                            } catch (err) {
+                              setRegCv(null);
+                              setRegCvError(err instanceof Error ? err.message : "Gagal membaca file CV PDF.");
+                            }
+                          }}
+                        />
+                        {regCv ? (
+                          <div className="flex items-center justify-between gap-2.5 p-3 rounded-lg border border-emerald-200 bg-emerald-50/60">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <FileText className="w-5 h-5 text-brand shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-[13px] font-semibold text-slate-900 truncate">{regCv.fileName}</div>
+                                <div className="text-[11px] text-slate-500 tabular">{formatFileSize(regCv.size)} &bull; PDF</div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => cvInputRef.current?.click()}
+                                className="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              >
+                                Ganti
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRegCv(null);
+                                  setRegCvError(null);
+                                }}
+                                aria-label="Hapus CV"
+                                className="p-1.5 rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => cvInputRef.current?.click()}
+                            className={`w-full py-3.5 px-4 rounded-lg border border-dashed transition flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                              regCvError
+                                ? "border-red-400 bg-red-50 hover:bg-red-100/70 text-red-700"
+                                : "border-slate-300 bg-slate-50/60 hover:bg-slate-100/70 hover:border-brand/50 text-slate-600"
+                            }`}
+                          >
+                            {regCvError ? (
+                              <>
+                                <AlertCircle className="w-5 h-5 text-red-600" />
+                                <span className="text-[13px] font-semibold text-red-700">
+                                  Upload Gagal — Pilih Ulang File CV (.pdf)
+                                </span>
+                                <span className="text-[11px] text-red-600">
+                                  Hanya format PDF &bull; Ukuran maksimal 2 MB
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <Upload className="w-5 h-5 text-brand" />
+                                <span className="text-[13px] font-medium text-slate-800">Pilih File CV (.pdf)</span>
+                                <span className="text-[11px] text-slate-500">Hanya format PDF &bull; Ukuran maksimal 2 MB</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                        {regCvError && (
+                          <p
+                            role="alert"
+                            className="flex items-start gap-1.5 text-xs font-medium text-red-600 leading-relaxed pt-0.5"
+                          >
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            <span>{regCvError}</span>
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Upload Foto / Scan KTP (JPG/PNG/WebP/PDF, Maks. 2 MB) */}
+                      <div className="space-y-1.5">
+                        <label className="block text-[13px] font-medium text-slate-700">
+                          Upload Foto / Scan KTP (JPG, PNG, WebP, atau PDF, Maks. 2 MB) — Opsional
+                        </label>
+                        <input
+                          ref={ktpInputRef}
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = "";
+                            if (!file) return;
+                            setRegError(null);
+                            setRegKtpError(null);
+                            try {
+                              const ktp = await readKtpFileAsDataUrl(file, 2 * 1024 * 1024);
+                              setRegKtp(ktp);
+                            } catch (err) {
+                              setRegKtp(null);
+                              setRegKtpError(err instanceof Error ? err.message : "Gagal membaca file KTP.");
+                            }
+                          }}
+                        />
+                        {regKtp ? (
+                          <div className="flex items-center justify-between gap-2.5 p-3 rounded-lg border border-emerald-200 bg-emerald-50/60">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {regKtp.mimeType.startsWith("image/") ? (
+                                <img
+                                  src={regKtp.dataUrl}
+                                  alt="Pratinjau KTP"
+                                  className="w-12 h-9 object-cover rounded border border-slate-200 bg-white shrink-0"
+                                />
+                              ) : (
+                                <CreditCard className="w-5 h-5 text-brand shrink-0" />
+                              )}
+                              <div className="min-w-0">
+                                <div className="text-[13px] font-semibold text-slate-900 truncate">{regKtp.fileName}</div>
+                                <div className="text-[11px] text-slate-500 tabular">
+                                  {formatFileSize(regKtp.size)} &bull; {regKtp.mimeType.startsWith("image/") ? "Foto" : "PDF"}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => ktpInputRef.current?.click()}
+                                className="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              >
+                                Ganti
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRegKtp(null);
+                                  setRegKtpError(null);
+                                }}
+                                aria-label="Hapus KTP"
+                                className="p-1.5 rounded-md border border-red-200 bg-white text-red-600 hover:bg-red-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => ktpInputRef.current?.click()}
+                            className={`w-full py-3.5 px-4 rounded-lg border border-dashed transition flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                              regKtpError
+                                ? "border-red-400 bg-red-50 hover:bg-red-100/70 text-red-700"
+                                : "border-slate-300 bg-slate-50/60 hover:bg-slate-100/70 hover:border-brand/50 text-slate-600"
+                            }`}
+                          >
+                            {regKtpError ? (
+                              <>
+                                <AlertCircle className="w-5 h-5 text-red-600" />
+                                <span className="text-[13px] font-semibold text-red-700">
+                                  Upload Gagal — Pilih Ulang File KTP
+                                </span>
+                                <span className="text-[11px] text-red-600">
+                                  JPG, PNG, WebP, atau PDF &bull; Ukuran maksimal 2 MB
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <CreditCard className="w-5 h-5 text-brand" />
+                                <span className="text-[13px] font-medium text-slate-800">Pilih Foto / Scan KTP</span>
+                                <span className="text-[11px] text-slate-500">
+                                  JPG, PNG, WebP, atau PDF &bull; Ukuran maksimal 2 MB
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                        {regKtpError && (
+                          <p
+                            role="alert"
+                            className="flex items-start gap-1.5 text-xs font-medium text-red-600 leading-relaxed pt-0.5"
+                          >
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            <span>{regKtpError}</span>
+                          </p>
+                        )}
+                      </div>
+                    </div>
                   )}
                 </div>
 
-                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <div className="px-5 py-3 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setShowRegister(false)}
-                    className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    onClick={() => {
+                      setRegError(null);
+                      if (regStep === 1) setShowRegister(false);
+                      else setRegStep((s) => Math.max(1, s - 1));
+                    }}
+                    className="btn-field px-3.5 rounded-md border border-slate-300 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                   >
-                    Batal
+                    {regStep === 1 ? "Batal" : "Sebelumnya"}
                   </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
-                  >
-                    Kirim Pendaftaran
-                  </button>
+                  {regStep < 4 ? (
+                    <button
+                      type="button"
+                      onClick={goNextRegStep}
+                      className="btn-field px-4 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
+                    >
+                      Lanjut &rarr;
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      className="btn-field px-4 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
+                    >
+                      Kirim Pendaftaran
+                    </button>
+                  )}
                 </div>
               </form>
             )}

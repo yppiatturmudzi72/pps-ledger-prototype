@@ -434,17 +434,17 @@ export function SettingsView() {
 
   return (
     <div className="space-y-4">
-      {/* NAVIGASI TAB PENGATURAN YANG RINGKAS */}
-      <div className="border-b border-slate-200 flex items-center gap-1 overflow-x-auto text-sm">
+      {/* NAVIGASI TAB PENGATURAN YANG RINGKAS (gaya segmented seragam UCC) */}
+      <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`px-3.5 sm:px-4 py-3 font-medium border-b-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
+            className={`px-3.5 py-2 rounded-md text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
               effectiveTab === t.id
-                ? "border-brand text-brand font-semibold"
-                : "border-transparent text-slate-500 hover:text-slate-800"
+                ? "bg-white text-brand font-semibold shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             {t.label}

@@ -13,6 +13,7 @@ import {
   Clock,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Copy,
   CalendarClock,
   ArrowRight,
@@ -110,6 +111,7 @@ export function AbsensiView({
   const [dStr, setDStr] = useState(initialDate || TODAY_DATE);
   const [locId, setLocId] = useState(isKorlap ? session.lokasiId || "loc-1" : initialLokasi || scopedLocs[0]?.id || "loc-1");
   const [rosterMonday, setRosterMonday] = useState(() => getWeekMondayIso(TODAY_DATE));
+  const [expandedRosterIds, setExpandedRosterIds] = useState<string[]>([]);
 
   // Local draft map for batch attendance
   const [draft, setDraft] = useState<
@@ -358,8 +360,8 @@ export function AbsensiView({
 
   return (
     <div className="space-y-4">
-      {/* Sub-tabs */}
-      <div className="border-b border-slate-200 flex items-center gap-1 overflow-x-auto text-sm">
+      {/* Sub-tabs (gaya segmented tanpa ikon, seragam UCC) */}
+      <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto">
         {[
           { id: "input", label: "Input Harian" },
           { id: "jadwal", label: "Manajemen Shift" },
@@ -368,14 +370,17 @@ export function AbsensiView({
         ].map((t) => (
           <button
             key={t.id}
+            type="button"
             onClick={() => setSubTab(t.id as "input" | "jadwal" | "koreksi" | "laporan")}
-            className={`px-3.5 sm:px-4 py-3 font-medium border-b-2 whitespace-nowrap cursor-pointer transition ${
-              subTab === t.id ? "border-brand text-brand font-semibold" : "border-transparent text-slate-500 hover:text-slate-800"
+            className={`px-3.5 py-2 rounded-md text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
+              subTab === t.id
+                ? "bg-white text-brand font-semibold shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            {t.label}
+            <span>{t.label}</span>
             {t.badge ? (
-              <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800 font-semibold tabular">{t.badge}</span>
+              <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-amber-100 text-amber-800 font-bold tabular">{t.badge}</span>
             ) : null}
           </button>
         ))}
@@ -390,46 +395,48 @@ export function AbsensiView({
             </div>
           )}
 
-          <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-[13px]">
-            <div className="grid grid-cols-2 lg:flex lg:flex-wrap items-center gap-2">
-              <div className="min-w-0">
-                <SingleDatePicker
-                  value={dStr}
-                  onChange={setDStr}
-                  ariaLabel="Pilih tanggal input absensi"
-                />
+          <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-nowrap items-center gap-2 w-full md:w-auto min-w-0">
+                <div className="w-full md:w-auto shrink-0">
+                  <SingleDatePicker
+                    value={dStr}
+                    onChange={setDStr}
+                    ariaLabel="Pilih tanggal input absensi"
+                  />
+                </div>
+                <Select disabled={isKorlap} value={locId} onChange={(e) => setLocId(e.target.value)} className="w-full md:w-48 xl:w-52 rounded-md border border-slate-300 bg-white disabled:bg-slate-50">
+                  {scopedLocs.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
+                </Select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isKorlap) setLapLokasi(locId);
+                    setSubTab("laporan");
+                  }}
+                  className="sm:col-span-2 md:col-span-1 btn-field gap-1.5 px-3 rounded-md border border-brand/25 bg-brand/5 text-brand text-xs font-semibold hover:bg-brand/10 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <History className="w-3.5 h-3.5 shrink-0" /> Lihat Riwayat
+                </button>
               </div>
-              <Select disabled={isKorlap} value={locId} onChange={(e) => setLocId(e.target.value)} className="lg:w-52 px-3 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50">
-                {scopedLocs.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
-              </Select>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isKorlap) setLapLokasi(locId);
-                  setSubTab("laporan");
-                }}
-                className="col-span-2 lg:col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-brand/25 bg-brand/5 text-brand text-xs font-semibold hover:bg-brand/10 cursor-pointer whitespace-nowrap"
-              >
-                <History className="w-3.5 h-3.5" /> Lihat Riwayat
-              </button>
-              <span className="col-span-2 lg:w-full text-xs text-slate-500 tabular">
-                {activeEmps.length} karyawan aktif &bull; Upah otomatis mengikuti skema kerja (Blok / Per Jam) &amp; denda telat masing-masing karyawan
-              </span>
-            </div>
 
-            {!readOnly && (
-              <div className="grid grid-cols-2 lg:flex items-center gap-2 shrink-0">
-                <button onClick={setAllFull} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap">
-                  <Check className="w-3.5 h-3.5" /> Semua Penuh
-                </button>
-                <button onClick={setAllLibur} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap">
-                  <X className="w-3.5 h-3.5" /> Semua Libur
-                </button>
-                <button onClick={handleSaveBatch} className="col-span-2 px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap">
-                  Simpan Absensi ({fmtDateId(dStr)})
-                </button>
-              </div>
-            )}
+              {!readOnly && (
+                <div className="grid grid-cols-2 sm:flex sm:flex-nowrap items-center justify-end gap-2 w-full md:w-auto md:ml-auto shrink-0">
+                  <button type="button" onClick={setAllFull} className="btn-field gap-1.5 px-3 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap">
+                    <Check className="w-3.5 h-3.5 shrink-0" /> Semua Penuh
+                  </button>
+                  <button type="button" onClick={setAllLibur} className="btn-field gap-1.5 px-3 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap">
+                    <X className="w-3.5 h-3.5 shrink-0" /> Semua Libur
+                  </button>
+                  <button type="button" onClick={handleSaveBatch} className="col-span-2 sm:col-span-1 btn-field px-3.5 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap">
+                    Simpan Absensi ({fmtDateId(dStr)})
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="text-xs text-slate-500 tabular">
+              {activeEmps.length} karyawan aktif &bull; Upah otomatis mengikuti skema kerja (Blok / Per Jam) &amp; denda telat masing-masing karyawan
+            </div>
           </div>
 
           {/* Bar Aksi Massal Checkbox (mempermudah input banyak karyawan sekaligus) */}
@@ -900,12 +907,24 @@ export function AbsensiView({
             </span>
           </div>
 
-          {/* Mobile & Tablet Roster Cards (< xl) */}
+          {/* Mobile & Tablet Roster Cards (< xl) — Default tampil Hari Ini saja + panah ke bawah untuk seluruh minggu */}
           <div className="xl:hidden space-y-3">
             {pgRoster.rows.map((e) => {
               const rule = resolveEmployeeWorkRule(data.workRules, data.locations, e);
               const empLoc = data.locations.find((l) => l.id === e.lokasiId);
               const locShifts = getShiftsForLocation(data.shifts, empLoc);
+              const isExpanded = expandedRosterIds.includes(e.id);
+              const todayIdx = weekDates.indexOf(TODAY_DATE);
+              const primaryIdx = todayIdx >= 0 ? todayIdx : 0;
+              const primaryIso = weekDates[primaryIdx];
+              const visibleIndices = isExpanded ? weekDates.map((_, idx) => idx) : [primaryIdx];
+
+              const toggleCardExpand = () => {
+                setExpandedRosterIds((prev) =>
+                  prev.includes(e.id) ? prev.filter((id) => id !== e.id) : [...prev, e.id]
+                );
+              };
+
               return (
                 <div key={e.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
@@ -913,11 +932,27 @@ export function AbsensiView({
                       <div className="font-semibold text-[15px] text-slate-900 truncate">{e.nama}</div>
                       <div className="text-xs text-slate-500 tabular">
                         {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"}
+                        {!isExpanded && primaryIso ? ` • Fokus: ${todayIdx >= 0 ? "Hari Ini" : fmtDateId(primaryIso)}` : " • 7 Hari Penuh"}
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={toggleCardExpand}
+                      aria-expanded={isExpanded}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      <span>{isExpanded ? "Ringkas" : "7 Hari"}</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 text-slate-500 transition-transform ${
+                          isExpanded ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {weekDates.map((iso, idx) => {
+                  <div className={isExpanded ? "grid grid-cols-2 sm:grid-cols-4 gap-2" : "grid grid-cols-1 gap-2"}>
+                    {visibleIndices.map((idx) => {
+                      const iso = weekDates[idx];
+                      if (!iso) return null;
                       const info = resolveEmployeeShiftForDate(data, e, iso);
                       const currentVal = info.isOff ? "LIBUR" : info.shift.id;
                       const shiftOpts =
@@ -928,13 +963,14 @@ export function AbsensiView({
                       return (
                         <div
                           key={iso}
-                          className={`p-2 rounded-md border space-y-1 ${
+                          className={`p-2.5 rounded-md border space-y-1.5 ${
                             isToday ? "border-brand/50 bg-brand/5" : "border-slate-200 bg-slate-50/60"
                           }`}
                         >
                           <div className="flex items-center justify-between text-[11px]">
                             <span className={`font-semibold ${isToday ? "text-brand" : "text-slate-700"}`}>
                               {DAY_SHORT_ID[idx]} {iso.slice(8)}
+                              {isToday ? " (Hari Ini)" : ""}
                             </span>
                             {info.source === "roster" && (
                               <span className="text-[10px] text-teal-700 font-semibold">Roster</span>

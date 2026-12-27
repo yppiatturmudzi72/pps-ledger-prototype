@@ -565,27 +565,27 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-[1fr_auto] sm:flex sm:items-center gap-2 shrink-0">
           <input
             type="month"
             value={month}
             onChange={(e) => e.target.value && setMonth(e.target.value)}
             aria-label="Pilih periode bulan"
-            className="h-9 px-2.5 rounded-md border border-slate-300 text-xs bg-white"
+            className="w-full sm:w-44 px-3 rounded-md border border-slate-300 text-xs bg-white"
           />
           <button
             type="button"
             disabled={locked}
             onClick={() => openNewTx("out")}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            className="btn-field gap-1.5 px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" /> Catat Transaksi
           </button>
         </div>
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="flex items-center gap-1 overflow-x-auto pb-1 border-b border-slate-200">
+      {/* Navigation Tabs (gaya segmented tanpa ikon, seragam UCC) */}
+      <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto">
         {tabs.map((t) => {
           const active = tab === t.id;
           return (
@@ -593,16 +593,15 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3.5 py-2 rounded-md text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
                 active
-                  ? "border-brand text-brand"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
+                  ? "bg-white text-brand font-semibold shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              {t.icon}
               <span>{t.label}</span>
               {t.badge !== undefined && (
-                <span className="ml-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold inline-flex items-center justify-center tabular">
+                <span className="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 tabular">
                   {t.badge}
                 </span>
               )}
@@ -1534,8 +1533,8 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
       {/* ==================== TAB 4: OPERASIONAL & KEWAJIBAN ==================== */}
       {tab === "operasional" && (
         <div className="space-y-4">
-          {/* Sub-navigation */}
-          <div className="flex flex-wrap items-center gap-1.5 bg-white border border-slate-200 rounded-lg p-1.5 w-fit max-w-full overflow-x-auto">
+          {/* Sub-navigation (gaya segmented seragam UCC) */}
+          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg w-fit max-w-full overflow-x-auto">
             {(
               [
                 ["pengeluaran", `Pengeluaran & Approval${pendingApprovals.length ? ` (${pendingApprovals.length})` : ""}`],
@@ -1549,8 +1548,10 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                 key={id}
                 type="button"
                 onClick={() => setOpsSubTab(id)}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  opsSubTab === id ? "bg-brand text-white" : "text-slate-600 hover:bg-slate-100"
+                className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition ${
+                  opsSubTab === id
+                    ? "bg-white text-brand font-semibold shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 {label}
@@ -1851,7 +1852,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                     <Select
                       value={paySettleAccId}
                       onChange={(e) => setPaySettleAccId(e.target.value)}
-                      className="w-full h-9 rounded-md border border-slate-300 text-xs"
+                      className="w-full rounded-md border border-slate-300 text-xs"
                     >
                       {accounts.map((a) => (
                         <option key={a.id} value={a.id}>
@@ -1863,7 +1864,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                       type="date"
                       value={paySettleDate}
                       onChange={(e) => setPaySettleDate(e.target.value)}
-                      className="w-full h-9 px-2.5 rounded-md border border-slate-300 text-xs"
+                      className="w-full px-2.5 rounded-md border border-slate-300 text-xs"
                     />
                     <button
                       type="button"
@@ -1878,7 +1879,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                         if (!res.ok) flash("err", res.error || "Gagal membayar payroll.");
                         else flash("ok", "Pembayaran gaji bersih tercatat & status payroll diperbarui.");
                       }}
-                      className="w-full h-9 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                      className="btn-field w-full rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
                     >
                       Tandai Payroll Dibayar
                     </button>
@@ -1906,7 +1907,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                     <Select
                       value={bpjsSettleAccId}
                       onChange={(e) => setBpjsSettleAccId(e.target.value)}
-                      className="w-full h-9 rounded-md border border-slate-300 text-xs"
+                      className="w-full rounded-md border border-slate-300 text-xs"
                     >
                       {accounts.map((a) => (
                         <option key={a.id} value={a.id}>
@@ -1918,7 +1919,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                       type="date"
                       value={bpjsSettleDate}
                       onChange={(e) => setBpjsSettleDate(e.target.value)}
-                      className="w-full h-9 px-2.5 rounded-md border border-slate-300 text-xs"
+                      className="w-full px-2.5 rounded-md border border-slate-300 text-xs"
                     />
                     <button
                       type="button"
@@ -1933,7 +1934,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                         if (!res.ok) flash("err", res.error || "Gagal mencatat setor BPJS.");
                         else flash("ok", "Setoran iuran BPJS berhasil dicatat.");
                       }}
-                      className="w-full h-9 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                      className="btn-field w-full rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
                     >
                       Catat Setoran BPJS
                     </button>
@@ -1963,7 +1964,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                     <Select
                       value={ppnSettleAccId}
                       onChange={(e) => setPpnSettleAccId(e.target.value)}
-                      className="w-full h-9 rounded-md border border-slate-300 text-xs"
+                      className="w-full rounded-md border border-slate-300 text-xs"
                     >
                       {accounts.map((a) => (
                         <option key={a.id} value={a.id}>
@@ -1975,7 +1976,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                       type="date"
                       value={ppnSettleDate}
                       onChange={(e) => setPpnSettleDate(e.target.value)}
-                      className="w-full h-9 px-2.5 rounded-md border border-slate-300 text-xs"
+                      className="w-full px-2.5 rounded-md border border-slate-300 text-xs"
                     />
                     <button
                       type="button"
@@ -1990,7 +1991,7 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                         if (!res.ok) flash("err", res.error || "Gagal mencatat setor PPN.");
                         else flash("ok", "Setoran PPN Neto berhasil dicatat.");
                       }}
-                      className="w-full h-9 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                      className="btn-field w-full rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
                     >
                       Catat Setor PPN
                     </button>

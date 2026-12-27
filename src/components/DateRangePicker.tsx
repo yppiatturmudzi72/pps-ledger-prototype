@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, X, ArrowRight } from "lucide-react";
 import { TODAY_DATE, addDaysIso, fmtDateId, getWeekMondayIso } from "@/lib/seed";
 
@@ -560,7 +561,7 @@ export function DateRangePicker({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label="Pilih rentang tanggal kustom"
-        className={`w-full inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg border bg-white text-[13px] cursor-pointer transition min-w-0 ${
+        className={`w-full h-[var(--field-h)] inline-flex items-center justify-between gap-2 px-3 rounded-md border bg-white text-[13px] cursor-pointer transition min-w-0 ${
           open
             ? "border-brand ring-2 ring-brand/15 text-slate-900"
             : "border-slate-300 hover:border-brand/60 text-slate-800"
@@ -610,16 +611,28 @@ export function SingleDatePicker({
   value,
   onChange,
   ariaLabel = "Pilih tanggal",
+  placeholder = "Pilih Tanggal",
+  allowClear = false,
+  align = "left",
+  title = "Pilih Tanggal Absensi",
+  className = "w-full lg:w-48",
 }: {
   value: string;
   onChange: (iso: string) => void;
   ariaLabel?: string;
+  placeholder?: string;
+  allowClear?: boolean;
+  align?: "left" | "right";
+  title?: string;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const initialView = parseIso(value || TODAY_DATE);
   const [viewYear, setViewYear] = useState(initialView.year);
   const [viewMonth, setViewMonth] = useState(initialView.month);
+  const [popPos, setPopPos] = useState<{ top: number; left: number } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -631,25 +644,48 @@ export function SingleDatePicker({
 
   useEffect(() => {
     if (!open) return;
+    const updatePosition = () => {
+      if (!containerRef.current) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      const panelW = 320;
+      const panelH = 360;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      let left = align === "right" ? rect.right - panelW : rect.left;
+      left = Math.max(8, Math.min(left, vw - panelW - 8));
+      const spaceBelow = vh - rect.bottom;
+      const top =
+        spaceBelow < panelH && rect.top > spaceBelow
+          ? Math.max(8, rect.top - panelH - 8)
+          : Math.min(vh - panelH - 8, rect.bottom + 8);
+      setPopPos({ top, left });
+    };
+    updatePosition();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
     const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
       if (
         window.innerWidth >= 640 &&
         containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
+        !containerRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
       ) {
         setOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
     document.addEventListener("mousedown", onDown);
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
       document.removeEventListener("mousedown", onDown);
     };
-  }, [open]);
+  }, [open, align]);
 
   const cells = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
 
@@ -677,7 +713,7 @@ export function SingleDatePicker({
         <div className="w-10 h-1 rounded-full bg-slate-300" />
       </div>
       <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 sm:hidden">
-        <span className="text-sm font-semibold text-slate-900">Pilih Tanggal Absensi</span>
+        <span className="text-sm font-semibold text-slate-900">{title}</span>
         <button
           type="button"
           onClick={() => setOpen(false)}
@@ -707,7 +743,7 @@ export function SingleDatePicker({
         </div>
         <div className="grid grid-cols-7 gap-y-1">
           {cells.map((cell) => {
-            const isSelected = cell.iso === value;
+            const isSelected = Boolean(value) && cell.iso === value;
             const isToday = cell.iso === TODAY_DATE;
             return (
               <div key={cell.iso} className="h-10 sm:h-9 flex items-center justify-center">
@@ -736,16 +772,29 @@ export function SingleDatePicker({
           })}
         </div>
         <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              onChange(addDaysIso(TODAY_DATE, -1));
-              setOpen(false);
-            }}
-            className="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
-          >
-            Kemarin
-          </button>
+          {allowClear ? (
+            <button
+              type="button"
+              onClick={() => {
+                onChange("");
+                setOpen(false);
+              }}
+              className="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+            >
+              {placeholder}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onChange(addDaysIso(TODAY_DATE, -1));
+                setOpen(false);
+              }}
+              className="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+            >
+              Kemarin
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -768,7 +817,7 @@ export function SingleDatePicker({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={ariaLabel}
-        className={`w-full lg:w-48 inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg border bg-white text-[13px] cursor-pointer transition min-w-0 ${
+        className={`${className} h-[var(--field-h)] inline-flex items-center justify-between gap-2 px-3 rounded-md border bg-white text-[13px] cursor-pointer transition min-w-0 ${
           open
             ? "border-brand ring-2 ring-brand/15 text-slate-900"
             : "border-slate-300 hover:border-brand/60 text-slate-800"
@@ -776,28 +825,43 @@ export function SingleDatePicker({
       >
         <span className="inline-flex items-center gap-2 min-w-0">
           <Calendar className="w-4 h-4 text-brand shrink-0" />
-          <span className="font-medium tabular truncate">{fmtShortDate(value)}</span>
+          <span
+            className={`tabular truncate ${
+              value ? "font-medium text-slate-900" : "font-normal text-slate-500"
+            }`}
+          >
+            {value ? fmtShortDate(value) : placeholder}
+          </span>
         </span>
         <ChevronDown
           className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
         />
       </button>
 
-      {open && (
-        <>
-          <div
-            className="sm:hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] flex items-end justify-center overflow-hidden overscroll-none"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setOpen(false);
-            }}
-          >
-            {panelContent}
-          </div>
-          <div className="hidden sm:block absolute left-0 top-full mt-2 z-40">
-            {panelContent}
-          </div>
-        </>
-      )}
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <>
+            <div
+              className="sm:hidden fixed inset-0 z-[70] bg-slate-900/45 backdrop-blur-[2px] flex items-end justify-center overflow-hidden overscroll-none"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setOpen(false);
+              }}
+            >
+              {panelContent}
+            </div>
+            {popPos && (
+              <div
+                ref={popoverRef}
+                style={{ top: popPos.top, left: popPos.left }}
+                className="hidden sm:block fixed z-[70]"
+              >
+                {panelContent}
+              </div>
+            )}
+          </>,
+          document.body
+        )}
     </div>
   );
 }

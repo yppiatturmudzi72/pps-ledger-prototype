@@ -170,7 +170,7 @@ export function createDefaultStaffAccounts(): StaffAccount[] {
   return [
     {
       id: "usr-super",
-      username: "admin",
+      username: "3204990101850000",
       password: "54321",
       nama: "Yudi Pratama",
       jabatan: "Admin Perusahaan / Direktur",
@@ -181,7 +181,7 @@ export function createDefaultStaffAccounts(): StaffAccount[] {
     },
     {
       id: "usr-hr",
-      username: "hrd",
+      username: "3204990105940001",
       password: "12345",
       nama: "Siti Rahmawati",
       jabatan: "HRD / Personalia",
@@ -194,7 +194,7 @@ export function createDefaultStaffAccounts(): StaffAccount[] {
     },
     {
       id: "usr-korlap",
-      username: "korlap",
+      username: "3204990208910002",
       password: "12345",
       nama: "Asep Supriatna",
       jabatan: "Korlap Operasional",
@@ -209,7 +209,7 @@ export function createDefaultStaffAccounts(): StaffAccount[] {
     },
     {
       id: "usr-finance",
-      username: "keuangan",
+      username: "3204990311930003",
       password: "12345",
       nama: "Rina Marlina",
       jabatan: "Admin Keuangan",

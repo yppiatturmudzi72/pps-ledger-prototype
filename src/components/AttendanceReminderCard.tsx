@@ -84,6 +84,7 @@ export function AttendanceReminderCard({
   // Client-only clock to avoid SSR/static export hydration mismatches
   const [nowDate, setNowDate] = useState<Date | null>(null);
   const [showConfig, setShowConfig] = useState(false);
+  const [showList, setShowList] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [selectedLocFilter, setSelectedLocFilter] = useState<string>("");
 
@@ -308,18 +309,18 @@ export function AttendanceReminderCard({
   const configPanel = showConfig && canConfigure && (
     <form
       onSubmit={handleSaveConfig}
-      className="px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-col lg:flex-row lg:items-end justify-between gap-3 text-[13px]"
+      className="compact-controls px-4 sm:px-5 py-3.5 bg-slate-50 border-t border-b last:border-b-0 border-slate-200 flex flex-col lg:flex-row lg:items-end justify-between gap-3 text-[13px]"
     >
       <div className="flex flex-col sm:flex-row sm:items-end gap-3 flex-1 min-w-0">
-        <div className="min-w-0">
-          <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
+        <div className="w-full sm:w-auto min-w-0">
+          <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
             Aturan Batas Waktu
           </label>
-          <div className="inline-flex rounded-md border border-slate-300 bg-white overflow-hidden">
+          <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto h-[var(--field-h)] rounded-md border border-slate-300 bg-white overflow-hidden">
             <button
               type="button"
               onClick={() => setDraftMode("shift")}
-              className={`px-3 py-1.5 text-xs font-medium cursor-pointer transition whitespace-nowrap ${
+              className={`h-full px-2 sm:px-3 text-[11px] sm:text-xs font-medium cursor-pointer transition flex items-center justify-center whitespace-nowrap ${
                 draftMode === "shift"
                   ? "bg-brand text-white"
                   : "text-slate-700 hover:bg-slate-50"
@@ -330,7 +331,7 @@ export function AttendanceReminderCard({
             <button
               type="button"
               onClick={() => setDraftMode("custom")}
-              className={`px-3 py-1.5 text-xs font-medium cursor-pointer transition whitespace-nowrap border-l border-slate-300 ${
+              className={`h-full px-2 sm:px-3 text-[11px] sm:text-xs font-medium cursor-pointer transition flex items-center justify-center whitespace-nowrap border-l border-slate-300 ${
                 draftMode === "custom"
                   ? "bg-brand text-white"
                   : "text-slate-700 hover:bg-slate-50"
@@ -342,8 +343,8 @@ export function AttendanceReminderCard({
         </div>
 
         {draftMode === "shift" ? (
-          <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
+          <div className="w-full sm:w-48 shrink-0">
+            <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5 whitespace-nowrap">
               Tambahan Waktu (Menit)
             </label>
             <input
@@ -352,12 +353,12 @@ export function AttendanceReminderCard({
               max={240}
               value={draftBuffer}
               onChange={(e) => setDraftBuffer(e.target.value)}
-              className="w-28 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-sm tabular focus:outline-none focus:border-brand"
+              className="w-full rounded-md border border-slate-300 bg-white tabular focus:outline-none focus:border-brand"
             />
           </div>
         ) : (
-          <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
+          <div className="w-full sm:w-48 shrink-0">
+            <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5 whitespace-nowrap">
               Jam Batas Harian (WIB)
             </label>
             <input
@@ -365,13 +366,13 @@ export function AttendanceReminderCard({
               value={draftTime}
               onChange={(e) => setDraftTime(e.target.value)}
               required
-              className="w-32 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-sm tabular focus:outline-none focus:border-brand"
+              className="w-full rounded-md border border-slate-300 bg-white tabular focus:outline-none focus:border-brand"
             />
           </div>
         )}
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto shrink-0 pt-0.5 sm:pt-0">
         <button
           type="button"
           onClick={() => {
@@ -380,13 +381,13 @@ export function AttendanceReminderCard({
             setDraftBuffer(String(savedBuffer));
             setShowConfig(false);
           }}
-          className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+          className="btn-field px-3.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
         >
           Batal
         </button>
         <button
           type="submit"
-          className="px-3.5 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+          className="btn-field px-4 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
         >
           Simpan Batas
         </button>
@@ -398,16 +399,16 @@ export function AttendanceReminderCard({
   if (evaluation.overdue.length === 0) {
     return (
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+        <div className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
               <CheckCircle2 className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-[13px] font-semibold text-slate-900">
+              <div className="text-[13px] font-semibold text-slate-900 leading-snug">
                 Tidak ada karyawan yang terlambat absen
               </div>
-              <div className="text-xs text-slate-500 tabular">
+              <div className="text-xs text-slate-500 tabular mt-0.5">
                 Pukul {evaluation.nowLabel} WIB &middot; {ruleSummary}
                 {evaluation.upcomingCount > 0
                   ? ` · ${evaluation.upcomingCount} org shift berikutnya (belum lewat batas)`
@@ -423,7 +424,11 @@ export function AttendanceReminderCard({
             <button
               type="button"
               onClick={() => setShowConfig((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:border-brand hover:text-brand cursor-pointer shrink-0 whitespace-nowrap"
+              className={`inline-flex items-center justify-center gap-1.5 w-full sm:w-auto h-9 px-3 rounded-md border text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap transition ${
+                showConfig
+                  ? "border-brand bg-brand text-white"
+                  : "border-slate-200 bg-white text-slate-700 hover:border-brand hover:text-brand"
+              }`}
             >
               <Settings2 className="w-3.5 h-3.5" />
               Atur Batas
@@ -438,18 +443,18 @@ export function AttendanceReminderCard({
   return (
     <section className="bg-white border border-red-200 rounded-lg overflow-hidden">
       {/* Header Pengingat */}
-      <div className="px-4 sm:px-5 py-3.5 bg-red-50/60 border-b border-red-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-md bg-red-100 border border-red-200 text-red-700 flex items-center justify-center shrink-0 mt-0.5">
+      <div className={`px-4 sm:px-5 py-3 bg-red-50/60 ${showList || showConfig ? "border-b border-red-100" : ""} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5`}>
+        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-md bg-red-100 border border-red-200 text-red-700 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
             <BellRing className="w-4 h-4" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-semibold text-[15px] text-slate-900 tracking-tight">
+              <h2 className="font-semibold text-[14px] text-slate-900 tracking-tight">
                 Pengingat Belum Absen
               </h2>
               <span className="inline-flex items-center px-2 py-0.5 rounded bg-red-600 text-white text-xs font-bold tabular">
-                {evaluation.overdue.length} org melewati batas
+                {evaluation.overdue.length} orang
               </span>
             </div>
             <p className="text-xs text-slate-600 mt-0.5 tabular">
@@ -461,20 +466,12 @@ export function AttendanceReminderCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-          <button
-            type="button"
-            onClick={handleCopyReminder}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-brand hover:text-brand cursor-pointer whitespace-nowrap"
-          >
-            <Copy className="w-3.5 h-3.5" />
-            Salin Daftar
-          </button>
+        <div className={`grid ${canConfigure ? "grid-cols-2" : "grid-cols-1"} sm:flex items-center gap-2 w-full sm:w-auto shrink-0`}>
           {canConfigure && (
             <button
               type="button"
               onClick={() => setShowConfig((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap transition ${
                 showConfig
                   ? "border-brand bg-brand text-white"
                   : "border-slate-300 bg-white text-slate-700 hover:border-brand hover:text-brand"
@@ -484,44 +481,79 @@ export function AttendanceReminderCard({
               Atur Batas
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setShowList((v) => !v)}
+            className={`inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap transition ${
+              showList
+                ? "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                : "border-brand bg-brand text-white hover:bg-brand-hover"
+            }`}
+          >
+            {showList ? (
+              <>
+                Sembunyikan <ChevronUp className="w-3.5 h-3.5" />
+              </>
+            ) : (
+              <>
+                Tampilkan <ChevronDown className="w-3.5 h-3.5" />
+              </>
+            )}
+          </button>
         </div>
       </div>
 
       {configPanel}
 
-      {/* Filter Cepat Lokasi (hanya jika multi-lokasi) */}
-      {showLocationFilter && overdueByLoc.length > 1 && (
-        <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 bg-white flex items-center gap-1.5 overflow-x-auto">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mr-1 shrink-0">
-            Unit:
-          </span>
-          <button
-            type="button"
-            onClick={() => setSelectedLocFilter("")}
-            className={`px-2.5 py-1 rounded-md border text-xs font-medium shrink-0 cursor-pointer tabular ${
-              !effectiveLocFilter
-                ? "bg-brand text-white border-brand"
-                : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-            }`}
-          >
-            Semua ({evaluation.overdue.length})
-          </button>
-          {overdueByLoc.map((l) => (
+      {showList && (
+        <>
+          {/* Bar Filter Lokasi & Salin Daftar */}
+          <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 bg-white flex flex-wrap items-center justify-between gap-2">
+            {showLocationFilter && overdueByLoc.length > 1 ? (
+              <div className="flex items-center gap-1.5 overflow-x-auto min-w-0">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mr-1 shrink-0">
+                  Unit:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedLocFilter("")}
+                  className={`px-2.5 py-1 rounded-md border text-xs font-medium shrink-0 cursor-pointer tabular ${
+                    !effectiveLocFilter
+                      ? "bg-brand text-white border-brand"
+                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  Semua ({evaluation.overdue.length})
+                </button>
+                {overdueByLoc.map((l) => (
+                  <button
+                    key={l.id}
+                    type="button"
+                    onClick={() => setSelectedLocFilter((prev) => (prev === l.id ? "" : l.id))}
+                    className={`px-2.5 py-1 rounded-md border text-xs font-medium shrink-0 cursor-pointer tabular ${
+                      effectiveLocFilter === l.id
+                        ? "bg-brand text-white border-brand"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    {l.nama} ({l.count})
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="text-xs text-slate-500 tabular">
+                {filteredRows.length} karyawan melewati batas absen hari ini
+              </span>
+            )}
             <button
-              key={l.id}
               type="button"
-              onClick={() => setSelectedLocFilter((prev) => (prev === l.id ? "" : l.id))}
-              className={`px-2.5 py-1 rounded-md border text-xs font-medium shrink-0 cursor-pointer tabular ${
-                effectiveLocFilter === l.id
-                  ? "bg-brand text-white border-brand"
-                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-              }`}
+              onClick={handleCopyReminder}
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-brand hover:text-brand cursor-pointer whitespace-nowrap shrink-0"
             >
-              {l.nama} ({l.count})
+              <Copy className="w-3.5 h-3.5" />
+              Salin Daftar
             </button>
-          ))}
-        </div>
-      )}
+          </div>
 
       {/* Tampilan Mobile: Kartu Ringkas */}
       <div className="md:hidden divide-y divide-slate-100">
@@ -646,28 +678,30 @@ export function AttendanceReminderCard({
         </table>
       </div>
 
-      {/* Expand / Collapse Footer */}
-      {filteredRows.length > 6 && (
-        <div className="px-4 sm:px-5 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-          <span className="text-slate-500 tabular">
-            Menampilkan {visibleRows.length} dari {filteredRows.length} karyawan belum absen
-          </span>
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 font-semibold text-brand hover:underline cursor-pointer"
-          >
-            {expanded ? (
-              <>
-                Ringkas <ChevronUp className="w-3.5 h-3.5" />
-              </>
-            ) : (
-              <>
-                Tampilkan semua (+{hiddenCount}) <ChevronDown className="w-3.5 h-3.5" />
-              </>
-            )}
-          </button>
-        </div>
+          {/* Expand / Collapse Footer */}
+          {filteredRows.length > 6 && (
+            <div className="px-4 sm:px-5 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-500 tabular">
+                Menampilkan {visibleRows.length} dari {filteredRows.length} karyawan belum absen
+              </span>
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="inline-flex items-center gap-1 font-semibold text-brand hover:underline cursor-pointer"
+              >
+                {expanded ? (
+                  <>
+                    Ringkas <ChevronUp className="w-3.5 h-3.5" />
+                  </>
+                ) : (
+                  <>
+                    Tampilkan semua (+{hiddenCount}) <ChevronDown className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </>
       )}
     </section>
   );

@@ -80,12 +80,12 @@ export interface DemoAccountInfo {
 
 export const STAFF_ACCOUNTS: DemoAccountInfo[] = [
   {
-    username: "admin",
+    username: "3204990101850000",
     password: "54321",
     hint: "Akses penuh 8 lokasi, pengaturan & audit perusahaan",
     user: {
       id: "usr-super",
-      username: "admin",
+      username: "3204990101850000",
       name: "Yudi Pratama",
       role: "super_admin",
       roleLabel: "Admin Perusahaan",
@@ -93,12 +93,12 @@ export const STAFF_ACCOUNTS: DemoAccountInfo[] = [
     },
   },
   {
-    username: "korlap",
+    username: "3204990208910002",
     password: "12345",
     hint: "Kelola karyawan, absen & koreksi DC JNT",
     user: {
       id: "usr-korlap",
-      username: "korlap",
+      username: "3204990208910002",
       name: "Asep Supriatna",
       role: "korlap",
       roleLabel: "Korlap / Admin HR",
@@ -107,12 +107,12 @@ export const STAFF_ACCOUNTS: DemoAccountInfo[] = [
     },
   },
   {
-    username: "keuangan",
+    username: "3204990311930003",
     password: "12345",
     hint: "Proses/cairkan kasbon, potongan & payroll",
     user: {
       id: "usr-finance",
-      username: "keuangan",
+      username: "3204990311930003",
       name: "Rina Marlina",
       role: "finance",
       roleLabel: "Admin Keuangan",

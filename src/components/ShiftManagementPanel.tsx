@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   AlertCircle,
   Building2,
@@ -8,6 +8,7 @@ import {
   Clock,
   Pencil,
   Plus,
+  Search,
   Trash2,
   X,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import { useApp } from "@/lib/store";
 import type { ShiftDefinition } from "@/lib/types";
 import { getShiftsForLocation } from "@/lib/workRules";
 import { NumericInput } from "./NumericInput";
+import Select from "./Select";
 
 interface ShiftFormState {
   id: string | null;
@@ -53,6 +55,24 @@ export function ShiftManagementPanel() {
   const [shiftModal, setShiftModal] = useState<ShiftFormState | null>(null);
   const [shiftErr, setShiftErr] = useState<string | null>(null);
   const [mapErr, setMapErr] = useState<string | null>(null);
+  const [locSearch, setLocSearch] = useState("");
+  const [locFilter, setLocFilter] = useState<string>("all");
+
+  const filteredLocations = useMemo(() => {
+    const q = locSearch.trim().toLowerCase();
+    return scopedLocations.filter((loc) => {
+      if (q && !loc.nama.toLowerCase().includes(q) && !loc.kode.toLowerCase().includes(q)) {
+        return false;
+      }
+      if (locFilter === "internal") return (loc.unitType || "mitra") === "internal";
+      if (locFilter === "mitra") return (loc.unitType || "mitra") !== "internal";
+      if (locFilter.startsWith("shift:")) {
+        const targetShiftId = locFilter.slice(6);
+        return getShiftsForLocation(data.shifts, loc).some((s) => s.id === targetShiftId);
+      }
+      return true;
+    });
+  }, [scopedLocations, locSearch, locFilter, data.shifts]);
 
   const openNewShift = () => {
     setShiftErr(null);
@@ -135,7 +155,7 @@ export function ShiftManagementPanel() {
             <button
               type="button"
               onClick={openNewShift}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
+              className="btn-field inline-flex items-center justify-center gap-1.5 px-3.5 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" /> Tambah Shift
             </button>
@@ -198,14 +218,42 @@ export function ShiftManagementPanel() {
 
       {/* SECTION B: PENUGASAN SHIFT AKTIF PER PERUSAHAAN */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
-        <div className="pb-3 border-b border-slate-100">
-          <h3 className="font-semibold text-base text-slate-900 flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-brand shrink-0" />
-            Penugasan Shift Aktif per Perusahaan ({scopedLocations.length})
-          </h3>
-          <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-            Pilih shift apa saja yang berlaku di setiap lokasi/mitra. Pilihan ini otomatis memfilter daftar shift pada Jadwal Roster &amp; Absensi Harian.
-          </p>
+        <div className="pb-3 border-b border-slate-100 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+          <div>
+            <h3 className="font-semibold text-base text-slate-900 flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-brand shrink-0" />
+              Penugasan Shift Aktif per Perusahaan ({filteredLocations.length}/{scopedLocations.length})
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+              Pilih shift apa saja yang berlaku di setiap lokasi/mitra. Pilihan ini otomatis memfilter daftar shift pada Jadwal Roster &amp; Absensi Harian.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full lg:w-auto lg:min-w-[440px]">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={locSearch}
+                onChange={(e) => setLocSearch(e.target.value)}
+                placeholder="Cari perusahaan atau kode..."
+                className="w-full pl-9 pr-3 rounded-md border border-slate-300 text-sm"
+              />
+            </div>
+            <Select
+              value={locFilter}
+              onChange={(e) => setLocFilter(e.target.value)}
+              className="w-full px-3 rounded-md border border-slate-300 bg-white text-sm"
+            >
+              <option value="all">Semua Perusahaan ({scopedLocations.length})</option>
+              <option value="mitra">Mitra / Klien</option>
+              <option value="internal">Unit Internal</option>
+              {data.shifts.map((sh) => (
+                <option key={sh.id} value={`shift:${sh.id}`}>
+                  Aktif: {sh.kode} — {sh.nama}
+                </option>
+              ))}
+            </Select>
+          </div>
         </div>
 
         {mapErr && (
@@ -215,59 +263,78 @@ export function ShiftManagementPanel() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {scopedLocations.map((loc) => {
-            const activeShifts = getShiftsForLocation(data.shifts, loc);
-            const activeIds = new Set(activeShifts.map((s) => s.id));
-            return (
-              <div
-                key={loc.id}
-                className="p-3.5 rounded-lg border border-slate-200 space-y-2.5"
+        {filteredLocations.length === 0 ? (
+          <div className="p-6 rounded-lg border border-dashed border-slate-300 text-center text-xs text-slate-500 space-y-2">
+            <p>Tidak ada perusahaan yang cocok dengan pencarian atau filter shift yang dipilih.</p>
+            {(locSearch || locFilter !== "all") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLocSearch("");
+                  setLocFilter("all");
+                }}
+                className="text-brand font-semibold hover:underline cursor-pointer"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm text-slate-900 truncate">{loc.nama}</div>
-                    <div className="text-xs text-slate-500 tabular">
-                      {loc.kode} &middot; {activeShifts.length} shift aktif
+                Reset Filter
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {filteredLocations.map((loc) => {
+              const activeShifts = getShiftsForLocation(data.shifts, loc);
+              const activeIds = new Set(activeShifts.map((s) => s.id));
+              return (
+                <div
+                  key={loc.id}
+                  className="p-3.5 rounded-lg border border-slate-200 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-slate-900 truncate">{loc.nama}</div>
+                      <div className="text-xs text-slate-500 tabular">
+                        {loc.kode} &middot; {(loc.unitType || "mitra") === "internal" ? "Unit Internal" : "Mitra"} &middot;{" "}
+                        {activeShifts.length} shift aktif
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {data.shifts.map((sh) => {
-                    const checked = activeIds.has(sh.id);
-                    return (
-                      <button
-                        key={sh.id}
-                        type="button"
-                        disabled={!canMapLocation}
-                        onClick={() => handleToggleLocShift(loc.id, sh.id)}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap ${
-                          checked
-                            ? "border-brand bg-brand/5 text-brand font-semibold"
-                            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-                        }`}
-                      >
-                        <span
-                          className={`w-3.5 h-3.5 rounded flex items-center justify-center border ${
+                  <div className="flex flex-wrap gap-1.5">
+                    {data.shifts.map((sh) => {
+                      const checked = activeIds.has(sh.id);
+                      return (
+                        <button
+                          key={sh.id}
+                          type="button"
+                          disabled={!canMapLocation}
+                          onClick={() => handleToggleLocShift(loc.id, sh.id)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap ${
                             checked
-                              ? "bg-brand border-brand text-white"
-                              : "border-slate-300 bg-white"
+                              ? "border-brand bg-brand/5 text-brand font-semibold"
+                              : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                           }`}
                         >
-                          {checked && <Check className="w-2.5 h-2.5" />}
-                        </span>
-                        <span className="tabular">{sh.kode}</span>
-                        <span className="text-slate-500 font-normal tabular">
-                          ({sh.jamMasuk}–{sh.jamPulang})
-                        </span>
-                      </button>
-                    );
-                  })}
+                          <span
+                            className={`w-3.5 h-3.5 rounded flex items-center justify-center border ${
+                              checked
+                                ? "bg-brand border-brand text-white"
+                                : "border-slate-300 bg-white"
+                            }`}
+                          >
+                            {checked && <Check className="w-2.5 h-2.5" />}
+                          </span>
+                          <span className="tabular">{sh.kode}</span>
+                          <span className="text-slate-500 font-normal tabular">
+                            ({sh.jamMasuk}–{sh.jamPulang})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* MODAL TAMBAH / UBAH SHIFT */}

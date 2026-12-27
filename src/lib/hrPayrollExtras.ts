@@ -1,9 +1,14 @@
 import type {
   AppDataState,
+  BpjsKesStatus,
+  BpjsTkSegment,
   ContractType,
   Employee,
+  GenderCode,
   LoanInstallmentItem,
   PtkpStatus,
+  ReligionType,
+  ShirtSize,
 } from "./types";
 import { resolveEmployeeSalaryStructure } from "./payrollConfig";
 import { resolveEmployeeWorkRule } from "./workRules";
@@ -24,6 +29,67 @@ export const CONTRACT_TYPE_LABELS: Record<ContractType, string> = {
   PKWTT: "PKWTT (Tetap)",
   Harian: "Harian Lepas",
 };
+
+export const RELIGION_OPTIONS: ReligionType[] = [
+  "Islam",
+  "Kristen",
+  "Katolik",
+  "Hindu",
+  "Buddha",
+  "Konghucu",
+];
+
+export const GENDER_OPTIONS: { value: GenderCode; label: string }[] = [
+  { value: "L", label: "Laki-laki (L)" },
+  { value: "P", label: "Perempuan (P)" },
+];
+
+export const SHIRT_SIZE_OPTIONS: ShirtSize[] = ["S", "M", "L", "XL", "XXL", "XXXL"];
+
+export const BPJS_TK_SEGMENT_OPTIONS: { value: BpjsTkSegment; label: string; shortLabel: string }[] = [
+  { value: "none", label: "Belum Terdaftar", shortLabel: "Belum" },
+  { value: "PU", label: "PU — Penerima Upah (JKK, JKM, JHT, JP)", shortLabel: "PU" },
+  { value: "BPU", label: "BPU — Bukan Penerima Upah (JKK & JKM)", shortLabel: "BPU" },
+];
+
+export const BPJS_KES_STATUS_OPTIONS: { value: BpjsKesStatus; label: string; shortLabel: string }[] = [
+  { value: "none", label: "Belum Terdaftar", shortLabel: "Belum" },
+  { value: "PPU", label: "PPU — Ditanggung Perusahaan (4% + 1%)", shortLabel: "PPU" },
+  { value: "Mandiri/PBI", label: "Mandiri / PBI", shortLabel: "Mandiri/PBI" },
+];
+
+export function calcAgeYears(tglLahir?: string, refDateIso?: string): number | null {
+  if (!tglLahir || tglLahir.length < 10) return null;
+  const birth = new Date(`${tglLahir.slice(0, 10)}T00:00:00`);
+  const ref = refDateIso && refDateIso.length >= 10 ? new Date(`${refDateIso.slice(0, 10)}T00:00:00`) : new Date();
+  if (Number.isNaN(birth.getTime()) || Number.isNaN(ref.getTime()) || ref < birth) return null;
+  let years = ref.getFullYear() - birth.getFullYear();
+  const mDiff = ref.getMonth() - birth.getMonth();
+  if (mDiff < 0 || (mDiff === 0 && ref.getDate() < birth.getDate())) {
+    years -= 1;
+  }
+  return Math.max(0, years);
+}
+
+export function formatTenureText(tglJoin?: string, refDateIso?: string, tglKeluar?: string): string {
+  if (!tglJoin || tglJoin.length < 10) return "-";
+  const endRef = tglKeluar && tglKeluar.length >= 10 ? tglKeluar : refDateIso || new Date().toISOString().slice(0, 10);
+  const start = new Date(`${tglJoin.slice(0, 10)}T00:00:00`);
+  const end = new Date(`${endRef.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return "-";
+  let totalMonths = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth());
+  if (end.getDate() < start.getDate()) totalMonths -= 1;
+  totalMonths = Math.max(0, totalMonths);
+  const years = Math.floor(totalMonths / 12);
+  const months = totalMonths % 12;
+  if (years === 0 && months === 0) {
+    const days = Math.max(0, Math.round((end.getTime() - start.getTime()) / 86400000));
+    return `${days} hr`;
+  }
+  if (years === 0) return `${months} bln`;
+  if (months === 0) return `${years} thn`;
+  return `${years} thn ${months} bln`;
+}
 
 /** Tambah N bulan ke periode YYYY-MM -> YYYY-MM */
 export function addMonthsToPeriod(periodYYYYMM: string, offsetMonths: number): string {

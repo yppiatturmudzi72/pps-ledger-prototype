@@ -634,13 +634,13 @@ export function FinanceReportsTab({
           </div>
         </div>
         {st.ppnNetPayable > 0 && !locked && (
-          <div className="flex flex-wrap items-end gap-2 pt-2 border-t border-slate-100">
-            <div className="min-w-[180px]">
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(180px,1fr)_168px_auto] items-end gap-2 pt-3 border-t border-slate-100">
+            <div>
               <label className="block text-[11px] font-medium text-slate-500 mb-1">Bayar PPN dari Rekening</label>
               <Select
                 value={ppnAccId}
                 onChange={(e) => setPpnAccId(e.target.value)}
-                className="w-full h-9 rounded-md border border-slate-300 text-xs"
+                className="w-full rounded-md border border-slate-300 text-xs"
               >
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -655,26 +655,26 @@ export function FinanceReportsTab({
                 type="date"
                 value={ppnDate}
                 onChange={(e) => setPpnDate(e.target.value)}
-                className="h-9 px-2.5 rounded-md border border-slate-300 text-xs"
+                className="w-full px-2.5 rounded-md border border-slate-300 text-xs"
               />
             </div>
             <button
               type="button"
               onClick={handleSettlePpn}
-              className="h-9 px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+              className="btn-field px-4 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
             >
               Catat Setor PPN ({fmtRp(st.ppnNetPayable)})
             </button>
           </div>
         )}
         {st.bpjsOutstanding > 0 && !locked && (
-          <div className="flex flex-wrap items-end gap-2 pt-2 border-t border-slate-100">
-            <div className="min-w-[180px]">
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(180px,1fr)_168px_auto] items-end gap-2 pt-3 border-t border-slate-100">
+            <div>
               <label className="block text-[11px] font-medium text-slate-500 mb-1">Bayar BPJS dari Rekening</label>
               <Select
                 value={bpjsAccId}
                 onChange={(e) => setBpjsAccId(e.target.value)}
-                className="w-full h-9 rounded-md border border-slate-300 text-xs"
+                className="w-full rounded-md border border-slate-300 text-xs"
               >
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -689,13 +689,13 @@ export function FinanceReportsTab({
                 type="date"
                 value={bpjsDate}
                 onChange={(e) => setBpjsDate(e.target.value)}
-                className="h-9 px-2.5 rounded-md border border-slate-300 text-xs"
+                className="w-full px-2.5 rounded-md border border-slate-300 text-xs"
               />
             </div>
             <button
               type="button"
               onClick={handleSettleBpjs}
-              className="h-9 px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+              className="btn-field px-4 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
             >
               Catat Setoran BPJS ({fmtRp(st.bpjsOutstanding)})
             </button>

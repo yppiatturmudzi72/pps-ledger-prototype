@@ -479,7 +479,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="border-b border-slate-200 flex items-center gap-1 text-sm overflow-x-auto">
+      <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto">
         {(
           [
             { id: "rekap", label: "Rekap & Proses Gaji" },
@@ -494,10 +494,10 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
             key={t.id}
             type="button"
             onClick={() => setSubTab(t.id)}
-            className={`px-3.5 sm:px-4 py-3 font-medium border-b-2 cursor-pointer transition whitespace-nowrap shrink-0 ${
+            className={`px-3.5 py-2 rounded-md text-[13px] font-medium transition cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
               subTab === t.id
-                ? "border-brand text-brand font-semibold"
-                : "border-transparent text-slate-500 hover:text-slate-800"
+                ? "bg-white text-brand font-semibold shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             {t.label}
@@ -528,8 +528,8 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
       {subTab === "rekap" && (
         <div className="space-y-3.5">
           {canSeeInternal && internalEmpCount > 0 && (
-            <div className="bg-white border border-slate-200 rounded-lg px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="bg-white border border-slate-200 rounded-lg px-3.5 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-0.5 sm:pb-0">
                 {[
                   { id: "all" as const, label: `Semua (${locEmps.length})` },
                   { id: "internal" as const, label: `Staff Internal (${internalEmpCount})` },
@@ -539,7 +539,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                     key={seg.id}
                     type="button"
                     onClick={() => setStaffGroupFilter(seg.id)}
-                    className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition ${
+                    className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition whitespace-nowrap shrink-0 ${
                       staffGroupFilter === seg.id
                         ? "bg-brand text-white"
                         : "bg-slate-100 text-slate-600 hover:text-slate-900"
@@ -563,7 +563,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
             </div>
           )}
           <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 text-[13px]">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:flex xl:items-center gap-2 min-w-0 flex-1">
               {periods.length > 0 && (
                 <Select
                   value={currentPeriodObj?.id || ""}
@@ -572,7 +572,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                     const picked = periods.find((p) => p.id === e.target.value);
                     if (picked) setPotMonth(picked.periodeBulan);
                   }}
-                  className="sm:w-64 px-3 py-2 rounded-md border border-slate-300 bg-white font-medium text-slate-900"
+                  className="w-full xl:w-72 rounded-md border border-slate-300 bg-white font-medium text-slate-900"
                 >
                   {periods.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -585,18 +585,18 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 disabled={Boolean(currentPeriodObj?.lokasiId)}
                 value={effectiveLocFilter}
                 onChange={(e) => setLocFilter(e.target.value)}
-                className="sm:w-56 px-3 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50"
+                className="w-full xl:w-64 rounded-md border border-slate-300 bg-white disabled:bg-slate-50"
               >
                 <option value="">Semua Perusahaan ({rows.length} org)</option>
                 {data.locations.map((l) => <option key={l.id} value={l.id}>{l.nama}</option>)}
               </Select>
               {currentPeriodObj && (
-                <span className="text-xs text-slate-500 tabular whitespace-nowrap">
+                <span className="sm:col-span-2 xl:col-span-1 text-xs text-slate-500 tabular whitespace-nowrap">
                   Cut-off: {fmtDateId(currentPeriodObj.startDate)} – {fmtDateId(currentPeriodObj.endDate)}
                 </span>
               )}
             </div>
-            <div className="grid grid-cols-2 lg:flex items-center gap-2 shrink-0">
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
               <button
                 onClick={async () => {
                   try {
@@ -653,7 +653,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                     showToast("Gagal membuat file Excel. Coba ulangi.");
                   }
                 }}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                className="btn-field gap-1.5 px-3.5 rounded-md border border-slate-300 font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-4 h-4" /> Export Excel
               </button>
@@ -675,7 +675,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                     setFullReportBusy(false);
                   }
                 }}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 bg-white font-medium text-slate-800 hover:border-brand hover:text-brand disabled:opacity-55 cursor-pointer whitespace-nowrap"
+                className="btn-field gap-1.5 px-3.5 rounded-md border border-slate-300 bg-white font-medium text-slate-800 hover:border-brand hover:text-brand disabled:opacity-55 cursor-pointer whitespace-nowrap"
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
                 {fullReportBusy ? "Menyusun..." : "Laporan Lengkap"}
@@ -684,19 +684,19 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 <button
                   type="button"
                   onClick={() => setLockConfirmOpen(true)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+                  className="col-span-2 sm:col-span-1 btn-field gap-1.5 px-3.5 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
                 >
                   <Lock className="w-4 h-4" /> Kunci Periode
                 </button>
               ) : session.role === "super_admin" ? (
                 <button
                   onClick={() => togglePayrollLock(false)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md border border-red-200 text-red-700 font-medium hover:bg-red-50 cursor-pointer whitespace-nowrap"
+                  className="col-span-2 sm:col-span-1 btn-field gap-1.5 px-3.5 rounded-md border border-red-200 text-red-700 font-medium hover:bg-red-50 cursor-pointer whitespace-nowrap"
                 >
                   <Unlock className="w-4 h-4" /> Buka Kunci
                 </button>
               ) : (
-                <span className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-red-50 text-red-700 border border-red-200 font-medium whitespace-nowrap">
+                <span className="col-span-2 sm:col-span-1 btn-field gap-1.5 px-3 rounded-md bg-red-50 text-red-700 border border-red-200 font-medium whitespace-nowrap">
                   <Lock className="w-4 h-4" /> Terkunci
                 </span>
               )}

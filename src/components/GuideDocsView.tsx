@@ -4,12 +4,12 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   ChevronDown,
-  FileText,
   Printer,
   Search,
   CheckCircle2,
   Layers,
   ChevronsUpDown,
+  Lightbulb,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { TODAY_DATE, fmtDateId } from "@/lib/seed";
@@ -21,6 +21,10 @@ interface GuideModule {
   id: string;
   title: string;
   summary: string;
+  concept?: {
+    purpose: string;
+    terms?: { term: string; meaning: string }[];
+  };
   screenId: WireframeScreenId;
   screenCaption: string;
   steps: string[];
@@ -31,12 +35,12 @@ interface GuideModule {
 const ROLE_META: Record<Role, { label: string; subtitle: string; searchHint: string }> = {
   employee: {
     label: "Karyawan",
-    subtitle: "Panduan khusus Karyawan untuk absen foto & GPS, cek shift/riwayat, slip gaji, dan pengajuan kasbon.",
+    subtitle: "Panduan khusus Karyawan untuk absen foto & GPS, cek shift/riwayat, slip gaji, dan pengajuan kasbon — lengkap dengan penjelasan dasar tiap fitur.",
     searchHint: "Cari panduan karyawan (absen, shift, izin, slip gaji, kasbon)...",
   },
   hr_admin: {
     label: "Admin HR / Personalia",
-    subtitle: "Panduan khusus Admin HR untuk mengelola data karyawan & staff internal, absensi, jadwal shift, koreksi, dan UCC.",
+    subtitle: "Panduan khusus Admin HR untuk mengelola data karyawan & staff internal, absensi, jadwal shift, koreksi, dan UCC — disertai penjelasan konsep dasar.",
     searchHint: "Cari panduan HR (karyawan, staff internal, absensi, koreksi, shift, izin)...",
   },
   korlap: {
@@ -46,8 +50,8 @@ const ROLE_META: Record<Role, { label: string; subtitle: string; searchHint: str
   },
   finance: {
     label: "Admin Keuangan",
-    subtitle: "Panduan khusus Admin Keuangan untuk pencairan kasbon, penggajian, potongan anti-dobel BPJS, dan invoice.",
-    searchHint: "Cari panduan keuangan (kasbon, payroll, BPJS, transfer, invoice)...",
+    subtitle: "Panduan lengkap Admin Keuangan: Keuangan & Akuntansi (Kas/Bank, Piutang, Pengeluaran, Pajak, Laba Rugi, Neraca), Kasbon, Payroll, dan Invoice — lengkap dengan penjelasan dasar untuk belajar.",
+    searchHint: "Cari panduan keuangan (kas, bank, laba rugi, neraca, piutang, PPN, BPJS, kasbon, payroll)...",
   },
   mitra: {
     label: "PIC Mitra",
@@ -56,8 +60,8 @@ const ROLE_META: Record<Role, { label: string; subtitle: string; searchHint: str
   },
   super_admin: {
     label: "Admin Perusahaan",
-    subtitle: "Panduan khusus Admin Perusahaan untuk pengaturan logo/mode bisnis, struktur gaji, kontrol payroll, dan Dokumen Sistem.",
-    searchHint: "Cari panduan admin (logo, mode bisnis, geofence, struktur gaji, kunci payroll)...",
+    subtitle: "Panduan lengkap Admin Perusahaan: pengaturan perusahaan, SDM, Keuangan & Akuntansi dasar-hingga-mahir, kontrol payroll, dan Dokumen Sistem.",
+    searchHint: "Cari panduan admin (keuangan, kas, laba rugi, neraca, pajak, logo, geofence, payroll)...",
   },
 };
 
@@ -67,6 +71,12 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       id: "emp-login-profil",
       title: "Masuk Portal Karyawan & Cek Profil Akun",
       summary: "Cara masuk menggunakan NIK 16 digit, memeriksa data pribadi, rekening pencairan, serta mengganti kata sandi.",
+      concept: {
+        purpose: "Bagian ini adalah pintu masuk pribadi setiap karyawan agar data absensi, gaji, dan kasbon hanya bisa diakses oleh pemilik akun yang sah.",
+        terms: [
+          { term: "NIK (16 Digit)", meaning: "Nomor Induk Kependudukan pada KTP yang digunakan sebagai identitas login unik di aplikasi." },
+        ],
+      },
       screenId: "login",
       screenCaption: "Pratinjau Halaman Masuk — Pilih tab Karyawan (NIK) lalu masukkan 16 digit NIK dan kata sandi Anda.",
       steps: [
@@ -84,6 +94,13 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       id: "emp-absen-gps",
       title: "Absensi Foto Selfie & Geofence GPS",
       summary: "Langkah Check-In saat mulai kerja dan Check-Out saat pulang dengan verifikasi lokasi serta kamera depan.",
+      concept: {
+        purpose: "Mencatat bukti kehadiran nyata di lokasi kerja secara transparan agar perhitungan hari kerja, keterlambatan, dan lembur di slip gaji tidak keliru.",
+        terms: [
+          { term: "Geofence GPS", meaning: "Batas radius jarak (misal 150 meter) di sekitar titik lokasi kerja tempat absensi diizinkan." },
+          { term: "Check-In / Check-Out", meaning: "Absen masuk saat mulai shift dan absen pulang saat shift berakhir." },
+        ],
+      },
       screenId: "absen_hp",
       screenCaption: "Pratinjau Absensi Foto GPS — Pastikan berada di dalam radius lokasi sebelum menekan tombol absen.",
       steps: [
@@ -101,6 +118,9 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       id: "emp-dashboard-riwayat-izin",
       title: "Dashboard Ringkas, Pengingat Shift & Pengajuan Izin / Lembur",
       summary: "Memantau jam masuk/pulang hari ini, jadwal shift besok, 5 riwayat terakhir, serta mengajukan izin, sakit, cuti, atau lembur.",
+      concept: {
+        purpose: "Memudahkan karyawan mengetahui jadwal shift aktif dan mengajukan ketidakhadiran/lembur secara tertulis agar tercatat resmi di sistem HR.",
+      },
       screenId: "shift",
       screenCaption: "Pratinjau Jadwal & Riwayat — Ketuk baris riwayat di Dashboard untuk membuka seluruh riwayat absensi Anda.",
       steps: [
@@ -117,6 +137,13 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       id: "emp-slip-gaji",
       title: "Melihat & Mencetak Slip Gaji PDF",
       summary: "Memeriksa estimasi maupun slip gaji resmi periode berjalan, riwayat slip bulan sebelumnya, rincian tunjangan, dan cetak PDF.",
+      concept: {
+        purpose: "Memberikan transparansi penuh atas komponen pendapatan (gaji pokok, tunjangan, lembur) dan potongan (BPJS, kasbon, denda telat) sebelum dan sesudah gajian.",
+        terms: [
+          { term: "Estimasi Berjalan", meaning: "Perhitungan gaji sementara sebelum akhir periode — angka masih dapat berubah mengikuti absensi/koreksi." },
+          { term: "Final / Resmi", meaning: "Slip gaji yang sudah dikunci oleh Admin Keuangan/Perusahaan dan siap dibayarkan." },
+        ],
+      },
       screenId: "payroll",
       screenCaption: "Pratinjau Slip Gaji — Rincian hari hadir, upah pokok, lembur, tunjangan, potongan kasbon, dan gaji bersih.",
       steps: [
@@ -132,17 +159,24 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
     {
       id: "emp-kasbon",
       title: "Mengajukan Kasbon Koperasi & Cetak Surat",
-      summary: "Mengecek jadwal buka-tutup Koperasi, sisa limit otomatis dari gaji berjalan, hingga memantau riwayat pencairan dana.",
+      summary: "Mengecek jadwal buka-tutup Koperasi, sisa limit otomatis dari gaji berjalan, bunga/tenor, hingga memantau riwayat pencairan dana.",
+      concept: {
+        purpose: "Fasilitas pinjaman talangan resmi karyawan sebelum tanggal gajian dengan batas limit otomatis agar cicilan tidak memberatkan gaji bulanan.",
+        terms: [
+          { term: "Plafon / Sisa Limit", meaning: "Batas maksimum nominal yang masih bisa diajukan karyawan berdasarkan persentase gaji berjalan." },
+          { term: "Tenor & Bunga Flat", meaning: "Jangka waktu cicilan (bulan) serta biaya jasa/bunga tetap per bulan jika diberlakukan perusahaan." },
+        ],
+      },
       screenId: "kasbon",
       screenCaption: "Pratinjau Pengajuan Kasbon — Limit dihitung otomatis dari gaji berjalan dan langsung terhubung ke potongan slip.",
       steps: [
         "Buka menu Koperasi Kasbon (di HP lewat tab Kasbon pada navigasi bawah, di laptop/tablet lewat menu Koperasi Kasbon di sidebar).",
+        "Perhatikan kotak informasi nominal maksimum yang dapat Anda ajukan saat ini beserta simulasi cicilan dan bunga (jika berlaku).",
         "Masukkan nominal kasbon sesuai batas minimal dan kelipatan yang berlaku, tambahkan catatan keperluan, lalu kirim pengajuan.",
         "Pantau riwayat dan status ajuan Anda mulai dari Menunggu, Diproses, hingga Dicairkan beserta bukti transfer dari Admin Keuangan.",
-        "Untuk mengakses Profil Saya atau Keluar akun, klik foto/nama profil Anda di pojok kanan atas header.",
       ],
       tips: [
-        "Kasbon yang sudah berstatus Dicairkan akan otomatis terpotong di slip gaji bulan berjalan sesuai nominal kewajiban.",
+        "Kasbon yang sudah berstatus Dicairkan akan otomatis terpotong di slip gaji sesuai jadwal cicilan bulan berjalan.",
       ],
     },
   ],
@@ -281,26 +315,134 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
     {
       id: "fin-dashboard",
       title: "Dashboard Keuangan & Prioritas Harian",
-      summary: "Memantau antrean kasbon, total gaji bersih, status kunci periode payroll, serta kesiapan penagihan mitra.",
+      summary: "Memantau ringkasan kas/bank, laba rugi bulan berjalan, antrean kasbon, beban payroll, serta kesiapan penagihan mitra.",
+      concept: {
+        purpose: "Menjadi papan kontrol harian agar bagian keuangan langsung mengetahui kondisi uang kas, profitabilitas bulan ini, kewajiban yang perlu dibayar, dan antrean kasbon tanpa membuka banyak menu.",
+        terms: [
+          { term: "Saldo Kas & Bank", meaning: "Total uang tunai/rekening riil yang saat ini tersedia di seluruh akun keuangan perusahaan." },
+          { term: "Laba / Rugi Bersih", meaning: "Selisih antara total pendapatan diakui bulan ini dikurangi seluruh biaya langsung (HPP) dan biaya operasional (OPEX)." },
+        ],
+      },
       screenId: "dashboard",
-      screenCaption: "Pratinjau Dashboard Keuangan — Antrean kasbon langsung bisa diproses dan rekap payroll per lokasi tersedia dalam satu tampilan.",
+      screenCaption: "Pratinjau Dashboard Keuangan — Ringkasan keuangan, antrean kasbon, dan beban payroll per lokasi dalam satu layar.",
       steps: [
-        "Periksa 4 kartu utama di bagian atas: Antrean Kasbon, Gaji Bersih & status kunci periode, Kasbon Cair, serta kesiapan UCC/Potongan.",
+        "Periksa blok Ringkasan Keuangan & Laba Rugi untuk mengecek Saldo Kas & Bank, Pendapatan, Beban, Laba Bersih, dan Kewajiban Menunggu Bayar.",
         "Proses atau cairkan antrean kasbon langsung dari blok Antrean Kasbon tanpa harus berpindah banyak halaman.",
-        "Tinjau tabel Ringkasan Payroll per Lokasi dan ketuk baris lokasi untuk langsung membuka rincian penggajian atau penagihannya.",
+        "Tinjau blok Ringkasan Payroll per Lokasi (maksimal 3 lokasi utama ditampilkan, klik Lihat Selengkapnya untuk seluruh lokasi).",
+        "Jika perusahaan memiliki mitra aktif, pantau blok Progress dengan Mitra untuk melihat UCC yang sudah di-ACC dan siap dibuatkan invoice.",
       ],
       tips: [
-        "Jika perusahaan memiliki mitra aktif, pantau juga blok Progress dengan Mitra untuk melihat UCC yang sudah di-ACC dan siap dibuatkan invoice.",
+        "Klik tombol Buka Menu Keuangan pada blok Ringkasan Keuangan untuk langsung masuk ke pembukuan detail.",
+      ],
+    },
+    {
+      id: "fin-keuangan-ringkasan-kas",
+      title: "Keuangan: Ringkasan, Buku Kas/Bank & Rekonsiliasi",
+      summary: "Memahami dasar pencatatan kas masuk/keluar, transfer antar rekening, dan mencocokkan saldo sistem dengan rekening koran bank.",
+      concept: {
+        purpose: "Bagian ini berfungsi sebagai buku kas dan rekening bank perusahaan. Semua uang yang benar-benar masuk dan keluar tercatat di sini agar saldo uang riil selalu terkontrol dan tidak bocor.",
+        terms: [
+          { term: "Kas & Bank", meaning: "Tempat menyimpan uang perusahaan, misalnya Kas Kecil (Petty Cash) kantor dan Rekening Bank Operasional (BCA/Mandiri)." },
+          { term: "Transfer Antar Rekening", meaning: "Memindahkan uang dari satu rekening perusahaan ke rekening perusahaan lainnya — bukan pendapatan dan bukan biaya sehingga tidak mengganggu Laba Rugi." },
+          { term: "Rekonsiliasi Bank", meaning: "Mencocokkan saldo di aplikasi dengan saldo asli di m-banking / rekening koran bank agar setiap selisih langsung terdeteksi." },
+        ],
+      },
+      screenId: "dashboard",
+      screenCaption: "Pratinjau Menu Keuangan — Pilih bulan pembukuan di kanan atas, lalu kelola Ringkasan dan Buku Kas/Bank.",
+      steps: [
+        "Buka menu Keuangan & Akuntansi lalu pilih periode bulan yang ingin dipantau pada pemilih bulan di kanan atas.",
+        "Pada tab Ringkasan, baca kartu Saldo Kas & Bank, Pendapatan, Total Beban, dan Laba/Rugi Bersih beserta rasio marginnya.",
+        "Buka tab Kas & Bank untuk melihat saldo setiap akun, menambah rekening/kas baru, mencatat Transfer Antar Rekening, atau melihat mutasi keluar-masuk.",
+        "Lakukan Rekonsiliasi secara rutin (misal tiap minggu/akhir bulan) dengan memasukkan saldo asli dari m-banking untuk memverifikasi kesesuaian catatan.",
+      ],
+      tips: [
+        "Catat transaksi menggunakan tombol + Catat Transaksi di pojok kanan atas untuk pemasukan non-invoice, pengeluaran operasional, atau transfer antar akun.",
+      ],
+    },
+    {
+      id: "fin-keuangan-pemasukan-piutang",
+      title: "Keuangan: Pemasukan & Piutang Mitra (AR)",
+      summary: "Memantau tagihan invoice yang belum dibayar klien (Accounts Receivable), mencatat pelunasan bertahap/lunas, dan potongan PPh 23.",
+      concept: {
+        purpose: "Mencatat uang yang seharusnya diterima perusahaan dari klien/mitra. Invoice yang sudah terbit tetapi belum ditransfer klien dicatat sebagai Piutang agar tim keuangan tahu siapa yang harus ditagih.",
+        terms: [
+          { term: "Piutang Usaha (AR / Accounts Receivable)", meaning: "Hak tagih perusahaan kepada klien atas invoice yang sudah diterbitkan namun pembayarannya belum diterima." },
+          { term: "Aging / Umur Piutang", meaning: "Pengelompokan invoice yang belum lunas berdasarkan lamanya keterlambatan jatuh tempo (TOP)." },
+          { term: "Bukti Potong PPh 23", meaning: "Pajak penghasilan (umumnya 2% dari jasa/Management Fee) yang dipotong oleh klien saat membayar invoice." },
+        ],
+      },
+      screenId: "ucc_mitra",
+      screenCaption: "Pratinjau Pemasukan & Piutang — Lacak invoice tertagih, status jatuh tempo, dan catat pelunasan ke rekening bank.",
+      steps: [
+        "Buka menu Keuangan → tab Pemasukan & Piutang untuk melihat seluruh invoice mitra yang sudah diterbitkan beserta status lunas/belum lunasnya.",
+        "Perhatikan status Jatuh Tempo (Overdue) untuk memprioritaskan penagihan ke klien.",
+        "Saat klien mentransfer pembayaran, klik Catat Pembayaran pada invoice terkait, pilih rekening bank tujuan, masukkan nominal diterima serta potongan PPh 23 (jika ada), lalu simpan.",
+        "Saldo rekening bank tujuan dan Laporan Arus Kas otomatis bertambah saat pelunasan dicatat.",
+      ],
+      tips: [
+        "Pembayaran bertahap (termin/parsial) didukung penuh — status invoice otomatis berubah dari Belum Lunas → Sebagian → Lunas saat total bayar mencukupi.",
+      ],
+    },
+    {
+      id: "fin-keuangan-pengeluaran-kewajiban",
+      title: "Keuangan: Pengeluaran, Approval, Kewajiban & Aset/Hutang",
+      summary: "Mengelola biaya operasional, persetujuan pengeluaran, pembayaran kewajiban (Payroll, BPJS, PPN), biaya rutin, aset tetap, dan hutang.",
+      concept: {
+        purpose: "Mengontrol seluruh arus keluar uang perusahaan agar setiap pengeluaran tercatat kategorinya, disetujui sebelum dibayar, dan kewajiban pemerintah/karyawan (Gaji, BPJS, PPN) tidak pernah terlewat.",
+        terms: [
+          { term: "HPP (Direct Cost) vs OPEX", meaning: "HPP adalah biaya langsung tenaga kerja/proyek klien (gaji lapangan, seragam site), sedangkan OPEX adalah biaya rutin kantor (listrik, sewa, internet, ATK)." },
+          { term: "Titipan BPJS & PPN Neto", meaning: "Uang potongan BPJS karyawan + iuran perusahaan serta selisih PPN Keluaran dikurangi PPN Masukan yang wajib disetorkan ke negara/BPJS." },
+          { term: "Aset Tetap & Penyusutan", meaning: "Barang bernilai jangka panjang (laptop, motor, mesin) yang nilainya turun bertahap tiap bulan (depresiasi) sebagai beban non-kas." },
+        ],
+      },
+      screenId: "payroll",
+      screenCaption: "Pratinjau Pengeluaran & Kewajiban — Pisahkan Pengajuan/Approval, Kewajiban Payroll/BPJS/PPN, Beban Rutin, serta Aset & Hutang.",
+      steps: [
+        "Buka menu Keuangan → tab Pengeluaran & Aset untuk melihat sub-tab Pengeluaran & Approval, Kewajiban & Pajak, Beban Rutin, serta Aset & Hutang.",
+        "Gunakan Kewajiban & Pajak untuk mencatat pembayaran Gaji (Payroll), Setoran BPJS, dan Setoran PPN Neto langsung dari rekening bank terpilih.",
+        "Pada Pengeluaran & Approval, setujui (ACC) transaksi yang diajukan tim lalu klik Tandai Dibayar setelah transfer dilakukan agar saldo kas berkurang.",
+        "Catat tagihan bulanan tetap (sewa kantor, internet) pada Beban Rutin agar bisa dibuatkan transaksi tiap bulan dalam 1 klik, serta pantau nilai buku barang pada Aset & Hutang.",
+      ],
+      tips: [
+        "Setoran BPJS dan PPN menggunakan tanggal setor dan rekening bank pilihan sehingga langsung tercatat rapi di mutasi Kas & Bank.",
+      ],
+    },
+    {
+      id: "fin-keuangan-laporan-tutup-buku",
+      title: "Keuangan: Laporan Keuangan (Laba Rugi, Neraca, Arus Kas) & Tutup Buku",
+      summary: "Membaca 3 laporan akuntansi utama perusahaan, Buku Besar (COA), mengekspor laporan, dan mengunci buku bulanan.",
+      concept: {
+        purpose: "Menyusun seluruh transaksi menjadi laporan keuangan standar akuntansi agar pemilik usaha, akuntan, maupun perbankan dapat menilai kesehatan perusahaan secara objektif.",
+        terms: [
+          { term: "Laba Rugi (Income Statement)", meaning: "Laporan kinerja bulan berjalan: Pendapatan dikurangi HPP & OPEX = Laba/Rugi Bersih." },
+          { term: "Neraca (Balance Sheet)", meaning: "Potret posisi kekayaan perusahaan pada satu waktu: Total Aset harus selalu seimbang dengan Kewajiban (Hutang) + Ekuitas (Modal)." },
+          { term: "Arus Kas (Cash Flow)", meaning: "Rincian aliran uang tunai riil dari aktivitas Operasional, Investasi (beli aset), dan Pendanaan (hutang/modal)." },
+          { term: "Tutup Buku (Period Lock)", meaning: "Mengunci pembukuan bulan yang sudah selesai diaudit agar transaksi bulan tersebut tidak berubah lagi." },
+        ],
+      },
+      screenId: "dashboard",
+      screenCaption: "Pratinjau Laporan Keuangan — Laba Rugi, Neraca seimbang otomatis, Arus Kas, Buku Besar, dan tombol Tutup Buku.",
+      steps: [
+        "Buka menu Keuangan → tab Laporan & Tutup Buku untuk melihat Laba Rugi, Neraca (Balance Sheet), Arus Kas, serta Buku Besar per akun (COA).",
+        "Pastikan indikator Neraca menampilkan status Seimbang (Aset = Kewajiban + Ekuitas).",
+        "Unduh laporan ke Excel atau cetak untuk keperluan arsip manajemen dan pelaporan pajak.",
+        "Jika seluruh transaksi bulan tersebut sudah lengkap dan direkonsiliasi, klik Tutup Buku Periode agar data bulan tersebut aman dari perubahan tidak sengaja.",
+      ],
+      tips: [
+        "Jika perlu merevisi transaksi pada bulan yang sudah ditutup, Admin Perusahaan dapat membuka kembali kunci periode sementara lalu menguncinya lagi.",
       ],
     },
     {
       id: "fin-kasbon",
       title: "Verifikasi, Pencairan Kasbon & Surat Perjanjian",
-      summary: "Memproses pengajuan kasbon karyawan, mengunggah bukti transfer pencairan, dan mencetak surat resmi.",
+      summary: "Memproses pengajuan kasbon karyawan, mengatur bunga/plafon, mengunggah bukti transfer pencairan, dan mencetak surat resmi.",
+      concept: {
+        purpose: "Mengelola pinjaman karyawan secara tertib mulai dari pengecekan plafon maksimal hingga pemotongan cicilan otomatis di slip gaji.",
+      },
       screenId: "kasbon",
       screenCaption: "Pratinjau Koperasi Kasbon — Verifikasi ajuan, cairkan dana dengan bukti transfer, dan sinkron otomatis ke slip gaji.",
       steps: [
-        "Buka menu Koperasi Kasbon lalu filter status Menunggu untuk memeriksa ajuan baru beserta sisa limit karyawan.",
+        "Buka menu Koperasi Kasbon lalu filter status Menunggu untuk memeriksa ajuan baru beserta sisa limit, tenor, dan simulasi bunga karyawan.",
         "Klik Proses untuk menandai ajuan sedang diverifikasi/disiapkan, atau Tolak dengan catatan alasan bila tidak memenuhi syarat.",
         "Setelah transfer dilakukan, klik Cairkan dan unggah bukti transfer. Sistem otomatis memasukkan baris potongan Kasbon ke Payroll periode berjalan.",
         "Cetak Surat Pengajuan (arsip) dan Surat Perjanjian Pinjaman (berkop resmi & kolom meterai) untuk ditandatangani kedua pihak.",
@@ -313,6 +455,9 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       id: "fin-payroll",
       title: "Penggajian (Payroll), Anti-Dobel BPJS & Excel Bank",
       summary: "Memverifikasi gaji kotor/bersih seluruh lokasi, mengelola potongan rutin tanpa dobel BPJS, dan menyiapkan transfer gaji.",
+      concept: {
+        purpose: "Menghitung hak gaji seluruh karyawan (lapangan maupun staff internal) secara akurat dari data absensi, tunjangan, lembur, denda telat, BPJS, dan kasbon.",
+      },
       screenId: "payroll",
       screenCaption: "Pratinjau Payroll & Potongan — Cek gaji bersih, kelola potongan rutin, cetak slip PDF, dan unduh Excel transfer bank.",
       steps: [
@@ -329,6 +474,13 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       id: "fin-ucc-invoice",
       title: "Penerbitan Proforma Invoice & Surat Tanda Terima Mitra",
       summary: "Menerbitkan invoice dari UCC yang telah di-ACC Mitra, memastikan urutan PPN & PPh 23, serta mencetak paket dokumen A4.",
+      concept: {
+        purpose: "Mengubah rekap kehadiran personel yang telah disetujui klien (UCC) menjadi dokumen penagihan resmi (Invoice) yang langsung terhubung ke Piutang (AR) di menu Keuangan.",
+        terms: [
+          { term: "UCC (Unit Cost Calculation)", meaning: "Berita acara perhitungan biaya per personel (upah billing, lembur, tunjangan/BPJS, Management Fee, PPN, PPh 23)." },
+          { term: "DPP (Dasar Pengenaan Pajak)", meaning: "Nilai dasar yang dikalikan tarif PPN sesuai ketentuan kontrak (seluruh tagihan atau khusus Management Fee)." },
+        ],
+      },
       screenId: "ucc_mitra",
       screenCaption: "Pratinjau Invoice & Tanda Terima Mitra — Urutan DPP, PPN, potongan PPh 23, hingga Grand Total siap cetak A4.",
       requiresMitra: true,
@@ -414,6 +566,13 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       id: "adm-branding-mode",
       title: "Identitas Perusahaan, Logo & Mode Operasional",
       summary: "Mengganti logo, nama perusahaan, kop surat, status PKP/NPWP, rekening invoice, serta memilih mode Internal / Outsourcing / Hybrid.",
+      concept: {
+        purpose: "Menyesuaikan identitas visual dan model bisnis aplikasi agar seluruh dokumen cetak (Slip Gaji, Invoice, Berita Acara) tampil profesional atas nama perusahaan Anda.",
+        terms: [
+          { term: "PKP (Pengusaha Kena Pajak)", meaning: "Status perusahaan yang wajib memungut PPN (mis. 11%) dan menerbitkan Faktur Pajak pada setiap invoice." },
+          { term: "Mode Bisnis (Direct / Outsourcing / Hybrid)", meaning: "Pengaturan apakah perusahaan hanya mengelola karyawan internal, khusus alih daya mitra, atau gabungan keduanya." },
+        ],
+      },
       screenId: "login",
       screenCaption: "Pratinjau Halaman Masuk — Logo dan profil perusahaan di Pengaturan otomatis diterapkan ke Login, Sidebar, dan seluruh cetakan PDF.",
       steps: [
@@ -429,14 +588,21 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
     },
     {
       id: "adm-lokasi-struktur",
-      title: "Lokasi Geofence, Aturan Kerja & Struktur Gaji Anti-Dobel",
-      summary: "Menentukan titik koordinat radius GPS, tipe unit (Internal/Mitra), aturan keterlambatan, dan paket komponen gaji.",
+      title: "Lokasi Geofence, Aturan Kerja, Staff Internal (NIK) & Struktur Gaji",
+      summary: "Menentukan titik koordinat radius GPS, tipe unit (Internal/Mitra), akun Staff Internal berbasis NIK 16 digit, dan paket komponen gaji.",
+      concept: {
+        purpose: "Membangun fondasi operasional SDM agar setiap lokasi memiliki aturan jam kerja, radius absen GPS, dan struktur upah yang jelas tanpa hitung manual.",
+        terms: [
+          { term: "Login Staff Internal (NIK 16 Digit)", meaning: "Seluruh staff internal (Admin, HR, Korlap, Keuangan) masuk menggunakan NIK 16 digit agar identitas terhubung langsung ke profil karyawan/absensinya; khusus PIC Mitra tetap menggunakan username." },
+          { term: "Struktur Gaji", meaning: "Template aturan upah harian/bulanan, tunjangan, dan potongan BPJS per lokasi agar perhitungan payroll konsisten." },
+        ],
+      },
       screenId: "karyawan",
       screenCaption: "Pratinjau Master Penempatan & Struktur Gaji — Satukan tarif harian, lembur, denda telat, dan komponen BPJS secara konsisten.",
       steps: [
         "Buka menu Pengaturan → Lokasi & Geofence untuk menambah lokasi kerja, mengatur koordinat latitude/longitude, radius meter, dan tipe unit (Internal atau Mitra).",
-        "Atur definisi Shift (termasuk shift malam lintas hari) serta Skema Upah (Blok Harian atau Per Jam) berikut toleransi dan denda keterlambatan.",
-        "Buka menu Payroll & Gaji → Struktur Gaji untuk menyusun paket tunjangan dan potongan BPJS agar sistem otomatis mencegah pemotongan BPJS ganda.",
+        "Kelola akun Staff Internal pada Pengaturan → Akun Staff & Role menggunakan NIK 16 digit sebagai ID login (tersedia juga fitur Import Excel Cepat & Lengkap).",
+        "Atur definisi Shift dan penugasan shift per perusahaan pada Absensi & Shift, lalu susun Struktur Gaji pada menu Payroll & Gaji.",
         "Hubungkan setiap karyawan ke lokasi penempatan dan struktur gaji yang sesuai di menu Data Karyawan.",
       ],
       tips: [
@@ -444,31 +610,68 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       ],
     },
     {
-      id: "adm-koperasi-mitra-sla",
-      title: "Pengaturan Koperasi Kasbon, Akun PIC Mitra & Formula UCC/SLA",
-      summary: "Mengatur jadwal buka-tutup dan limit kasbon, mengelola akun PIC Mitra, serta menyusun komponen billing dan klausul SLA per kontrak.",
-      screenId: "ucc_mitra",
-      screenCaption: "Pratinjau Pengaturan UCC & SLA Mitra — Kustom tarif billing, Management Fee, PPN, PPh 23, dan klausul SLA tiap mitra.",
+      id: "adm-keuangan-dasar",
+      title: "Keuangan & Akuntansi: Panduan Lengkap dari Dasar (Kas, Piutang, Beban & Laporan)",
+      summary: "Memahami cara kerja modul Keuangan & Akuntansi secara menyeluruh — mulai dari pencatatan Kas/Bank, Piutang Mitra, Kewajiban BPJS/Pajak, hingga membaca Laba Rugi & Neraca.",
+      concept: {
+        purpose: "Modul Keuangan & Akuntansi adalah pusat pembukuan perusahaan. Fitur ini dirancang dengan istilah akuntansi profesional namun tetap mudah dipahami pemula agar pemilik usaha tahu persis berapa uang kas yang tersedia, berapa tagihan belum dibayar klien, dan apakah perusahaan untung atau rugi tiap bulan.",
+        terms: [
+          { term: "Kas & Bank vs Laba Rugi", meaning: "Kas & Bank adalah uang tunai nyata di rekening hari ini; Laba Rugi adalah keuntungan/kerugian berdasarkan pendapatan & beban bulan berjalan (bisa berbeda jika ada invoice yang belum dibayar klien)." },
+          { term: "Piutang (AR) & Kewajiban (AP)", meaning: "Piutang adalah uang milik perusahaan yang masih di tangan klien (invoice belum lunas); Kewajiban adalah uang yang harus dibayar perusahaan (gaji, BPJS, PPN, hutang)." },
+          { term: "HPP (Biaya Langsung) vs OPEX", meaning: "HPP adalah biaya langsung personel/proyek; OPEX adalah biaya operasional kantor seperti sewa, listrik, internet, dan ATK." },
+          { term: "Neraca (Aset = Kewajiban + Ekuitas)", meaning: "Laporan posisi keuangan yang selalu seimbang: total harta perusahaan (kas, piutang, aset tetap) sama dengan total hutang ditambah modal/laba ditahan." },
+        ],
+      },
+      screenId: "dashboard",
+      screenCaption: "Pratinjau Menu Keuangan & Akuntansi — 5 tab terstruktur: Ringkasan, Kas & Bank, Pemasukan & Piutang, Pengeluaran & Aset, dan Laporan & Tutup Buku.",
       steps: [
-        "Buka menu Pengaturan → Koperasi & Bank untuk menetapkan tanggal buka–tutup pengajuan kasbon, batas persentase limit gaji, kelipatan nominal, biaya admin, atau override buka/tutup manual.",
-        "Pada mode Outsourcing/Hybrid, klik Atur UCC & SLA pada masing-masing lokasi mitra untuk menetapkan tarif harian billing, lembur, komponen biaya, Management Fee, PPN, PPh 23, nomor kontrak, TOP, dan klausul SLA.",
-        "Kelola akun login PIC Mitra pada Pengaturan → Akun PIC Mitra agar setiap klien hanya dapat mengakses unit miliknya.",
+        "Ringkasan: Pantau 4 angka utama (Saldo Kas & Bank, Pendapatan, Beban, Laba/Rugi Bersih) plus grafik arus keuangan dan kewajiban berjalan.",
+        "Kas & Bank: Kelola akun kas/rekening bank perusahaan, catat mutasi atau Transfer Antar Rekening, dan lakukan Rekonsiliasi dengan m-banking.",
+        "Pemasukan & Piutang (AR): Pantau invoice mitra yang belum lunas, cek jatuh tempo (TOP), lalu klik Catat Pembayaran saat klien mentransfer (termasuk potongan PPh 23).",
+        "Pengeluaran & Aset: Setujui (ACC) pengeluaran operasional, bayarkan Kewajiban Payroll/BPJS/PPN Neto, kelola Beban Rutin bulanan, serta catat Aset Tetap (otomatis terhitung penyusutannya) & Hutang.",
+        "Laporan & Tutup Buku: Baca Laba Rugi, Neraca, Arus Kas, dan Buku Besar (COA), lalu klik Tutup Buku di akhir bulan agar pembukuan aman terkunci.",
       ],
       tips: [
-        "Gunakan panel simulasi di jendela UCC Builder untuk memverifikasi urutan DPP, PPN, potongan PPh 23, hingga Grand Total sebelum disimpan.",
+        "Ringkasan Keuangan & Laba Rugi juga tampil langsung di Dashboard utama sehingga Anda tidak perlu membuka banyak menu untuk memantau kondisi kas dan profit bulan ini.",
+        "Jika ada transaksi pengeluaran yang dibuat oleh staff, gunakan alur Approval terlebih dahulu sebelum menandainya sebagai Dibayar.",
+      ],
+    },
+    {
+      id: "adm-koperasi-mitra-sla",
+      title: "Pengaturan Koperasi Kasbon, Akun PIC Mitra & Builder UCC 5 Tahap",
+      summary: "Mengatur jadwal buka-tutup, batas plafon % dan bunga flat kasbon, mengelola akun PIC Mitra, serta menyusun UCC & SLA dalam 5 tahap ringkas.",
+      concept: {
+        purpose: "Mengendalikan kebijakan pinjaman koperasi karyawan dan kontrak penagihan ke klien mitra agar seluruh hitungan bunga, limit, Management Fee, PPN, dan PPh 23 berjalan otomatis.",
+        terms: [
+          { term: "Plafon % Gaji & Bunga Flat", meaning: "Persentase batas maksimal pinjaman dari gaji karyawan dan suku bunga tetap per bulan (opsional, bisa 0%) yang otomatis dihitung dan diinformasikan ke karyawan." },
+          { term: "SLA (Service Level Agreement)", meaning: "Standar layanan yang disepakati dengan klien mitra seperti kuota personel dan target minimal kehadiran (%)." },
+        ],
+      },
+      screenId: "ucc_mitra",
+      screenCaption: "Pratinjau Pengaturan UCC & SLA Mitra — Builder 5 tahap dengan Simulasi Unit Cost langsung di sebelah kanan.",
+      steps: [
+        "Buka menu Pengaturan → Koperasi & Bank untuk menetapkan jadwal buka–tutup kasbon, batas maksimum (% dari gaji), bunga flat (%/bulan), kelipatan nominal, biaya admin, atau override manual.",
+        "Pada mode Outsourcing/Hybrid, klik Atur UCC & SLA pada masing-masing lokasi mitra lalu ikuti 5 tahap wizard: (1) Tarif & Privasi, (2) Komponen Biaya, (3) Fee & Pajak, (4) Format Dokumen, dan (5) Kontrak & SLA.",
+        "Kelola akun login PIC Mitra pada Pengaturan → Akun PIC Mitra (khusus PIC Mitra menggunakan username, bukan NIK) agar tiap klien hanya melihat unit miliknya.",
+      ],
+      tips: [
+        "Gunakan panel Simulasi Unit Cost di sebelah kanan jendela UCC Builder untuk memverifikasi urutan DPP, PPN, potongan PPh 23, hingga Grand Total sebelum disimpan.",
       ],
     },
     {
       id: "adm-monitoring-audit",
-      title: "Dashboard Eksekutif, Kunci Periode Payroll & Audit Log",
-      summary: "Memantau analitik kehadiran dan upah lintas lokasi, progress seluruh mitra, membuka/mengunci periode gaji, dan memeriksa Audit Log.",
+      title: "Dashboard Eksekutif, Kunci Periode Payroll, Backup & Audit Log",
+      summary: "Memantau analitik kehadiran, keuangan, payroll, progress mitra, mengunci periode gaji, cadangan ZIP, dan Audit Log.",
+      concept: {
+        purpose: "Menjaga akuntabilitas dan keamanan data perusahaan melalui kontrol kunci periode, cadangan data (Backup/Restore), serta pencatatan riwayat aktivitas pengguna (Audit Log).",
+      },
       screenId: "dashboard",
-      screenCaption: "Pratinjau Dashboard Eksekutif — Grafik tren harian, komposisi payroll, progress mitra, dan antrean tindakan cepat.",
+      screenCaption: "Pratinjau Dashboard Eksekutif — Grafik tren harian, ringkasan keuangan, beban payroll, progress mitra, dan antrean tindakan cepat.",
       steps: [
-        "Pantau Dashboard untuk melihat grafik tren kehadiran/upah harian, komposisi payroll (Gaji Bersih vs Kasbon vs Potongan), beban per lokasi, dan blok Progress dengan Mitra, serta unduh Laporan Lengkap Excel Multi-Sheet (.xlsx) langsung dari Dashboard atau Payroll.",
+        "Pantau Dashboard untuk melihat grafik tren kehadiran/upah harian, Ringkasan Keuangan & Laba Rugi, beban payroll per lokasi, dan blok Progress dengan Mitra (klik Lihat Selengkapnya bila lebih dari 3 item).",
         "Gunakan tombol filter Lokasi di atas Dashboard untuk cross-filter data ke satu unit tertentu (blok Progress Mitra otomatis tersembunyi bila memilih unit internal).",
         "Di akhir periode, lakukan Kunci Periode pada menu Payroll & Gaji (tersedia opsi Backup ZIP & Kunci Periode sekaligus) agar seluruh slip gaji berubah menjadi Final / Resmi dan arsip cadangan tersimpan aman.",
-        "Buka menu Pengaturan → Backup & Restore untuk mengunduh paket cadangan ZIP lengkap (termasuk Laporan Excel multi-sheet berumus) atau memulihkan data secara manual dari file ZIP terverifikasi, serta pantau Audit Log untuk seluruh riwayat tindakan.",
+        "Buka menu Pengaturan → Backup & Restore untuk mengunduh paket cadangan ZIP lengkap atau memulihkan data dari file ZIP terverifikasi, serta pantau Audit Log untuk seluruh riwayat tindakan.",
       ],
       tips: [
         "Hanya Admin Perusahaan yang berwenang membuka kembali kunci periode payroll maupun menjalankan Restore manual dari file Backup ZIP.",
@@ -640,6 +843,10 @@ export function GuideDocsView() {
       (m) =>
         m.title.toLowerCase().includes(q) ||
         m.summary.toLowerCase().includes(q) ||
+        (m.concept?.purpose || "").toLowerCase().includes(q) ||
+        (m.concept?.terms || []).some(
+          (t) => t.term.toLowerCase().includes(q) || t.meaning.toLowerCase().includes(q)
+        ) ||
         m.steps.some((s) => s.toLowerCase().includes(q)) ||
         m.tips.some((t) => t.toLowerCase().includes(q))
     );
@@ -689,7 +896,7 @@ export function GuideDocsView() {
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white text-[13px] font-medium hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
+              className="btn-field inline-flex items-center justify-center gap-1.5 px-3.5 rounded-md bg-brand text-white text-[13px] font-medium hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Printer className="w-4 h-4" />
               Cetak / Simpan PDF
@@ -698,31 +905,31 @@ export function GuideDocsView() {
         </div>
 
         {isCompanyAdmin && (
-          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-2 overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => setActiveTab("panduan")}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-[13px] font-medium transition cursor-pointer whitespace-nowrap ${
-                effectiveTab === "panduan"
-                  ? "bg-brand text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200/80"
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              Panduan Admin ({baseRoleModules.length} Topik)
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("dokumen")}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-[13px] font-medium transition cursor-pointer whitespace-nowrap ${
-                effectiveTab === "dokumen"
-                  ? "bg-brand text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200/80"
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              Dokumen Sistem (Blueprint, ERD &amp; SS Layar)
-            </button>
+          <div className="mt-4 pt-3 border-t border-slate-100">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto max-w-full">
+              <button
+                type="button"
+                onClick={() => setActiveTab("panduan")}
+                className={`px-3.5 py-1.5 rounded-md text-[13px] transition cursor-pointer whitespace-nowrap ${
+                  effectiveTab === "panduan"
+                    ? "bg-white text-brand font-semibold shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Panduan Admin ({baseRoleModules.length} Topik)
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("dokumen")}
+                className={`px-3.5 py-1.5 rounded-md text-[13px] transition cursor-pointer whitespace-nowrap ${
+                  effectiveTab === "dokumen"
+                    ? "bg-white text-brand font-semibold shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Dokumen Sistem (Blueprint, ERD &amp; SS Layar)
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -739,13 +946,13 @@ export function GuideDocsView() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={roleMeta.searchHint}
-                className="w-full pl-9 pr-3 py-2 rounded-md border border-slate-200 bg-white text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-brand"
+                className="w-full pl-9 pr-3 rounded-md border border-slate-200 bg-white text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-brand"
               />
             </div>
             <button
               type="button"
               onClick={toggleAll}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
+              className="btn-field inline-flex items-center justify-center gap-1.5 px-3.5 rounded-md border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0 whitespace-nowrap"
             >
               <ChevronsUpDown className="w-4 h-4 text-slate-500" />
               {allExpanded ? "Tutup Semua" : "Buka Semua"}
@@ -805,6 +1012,35 @@ export function GuideDocsView() {
 
                     {isOpen && (
                       <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-slate-100 bg-slate-50/40 space-y-5">
+                        {mod.concept && (
+                          <div className="p-3.5 sm:p-4 rounded-lg bg-sky-50/70 border border-sky-200/80 space-y-2.5">
+                            <div className="flex items-start gap-2">
+                              <Lightbulb className="w-4 h-4 text-brand shrink-0 mt-0.5" />
+                              <div className="space-y-1 min-w-0">
+                                <h4 className="text-xs font-bold uppercase tracking-wider text-brand">
+                                  Penjelasan Dasar — Untuk Apa Bagian Ini?
+                                </h4>
+                                <p className="text-[13px] text-slate-700 leading-relaxed">
+                                  {mod.concept.purpose}
+                                </p>
+                              </div>
+                            </div>
+                            {mod.concept.terms && mod.concept.terms.length > 0 && (
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-2 border-t border-sky-200/70">
+                                {mod.concept.terms.map((t, idx) => (
+                                  <div
+                                    key={idx}
+                                    className="bg-white/90 border border-sky-100 rounded-md p-2.5 text-xs leading-relaxed"
+                                  >
+                                    <div className="font-semibold text-slate-900">{t.term}</div>
+                                    <div className="text-slate-600 mt-0.5">{t.meaning}</div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                           <div className="lg:col-span-6 space-y-4">
                             <div>
