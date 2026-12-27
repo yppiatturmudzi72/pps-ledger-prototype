@@ -6,10 +6,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Archive,
+  BarChart3,
+  Check,
   CheckSquare,
   Copy,
   Download,
   FileSpreadsheet,
+  FileText,
   Info,
   Lock,
   Pencil,
@@ -46,8 +49,9 @@ import {
   SalaryStructuresPanel,
 } from "./PayrollConfigPanels";
 import { PayrollThrPphPanel } from "./PayrollThrPphPanel";
+import { PayrollReportModal } from "./PayrollReportModal";
 
-type PayrollSubTab = "rekap" | "potongan" | "thr_pph21" | "periode" | "komponen" | "struktur";
+type PayrollSubTab = "rekap" | "potongan" | "thr" | "pph21" | "periode" | "komponen" | "struktur";
 
 export function PayrollView({ initialTab }: { initialTab?: string }) {
   const {
@@ -66,7 +70,35 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   const [lockConfirmOpen, setLockConfirmOpen] = useState(false);
   const [lockBackupBusy, setLockBackupBusy] = useState(false);
   const [fullReportBusy, setFullReportBusy] = useState(false);
+  const [payMenuOpen, setPayMenuOpen] = useState(false);
+  const [payReportOpen, setPayReportOpen] = useState(false);
+  const [payReportMode, setPayReportMode] = useState<"interactive" | "pdf">("interactive");
+  const [payDlState, setPayDlState] = useState<"idle" | "downloading" | "done">("idle");
+  const payTimersRef = useRef<number[]>([]);
   const session = data.session!;
+
+  useEffect(() => {
+    return () => {
+      payTimersRef.current.forEach((id) => window.clearTimeout(id));
+      payTimersRef.current = [];
+    };
+  }, []);
+
+  const triggerPayReportDownload = () => {
+    if (payDlState !== "idle") return;
+    payTimersRef.current.forEach((id) => window.clearTimeout(id));
+    payTimersRef.current = [];
+    setPayDlState("downloading");
+    const t1 = window.setTimeout(() => {
+      setPayDlState("done");
+      const t2 = window.setTimeout(() => {
+        setPayMenuOpen(true);
+        setPayDlState("idle");
+      }, 550);
+      payTimersRef.current.push(t2);
+    }, 850);
+    payTimersRef.current.push(t1);
+  };
   const periods = data.payrollPeriods || [];
   const activePeriod = resolveActivePayrollPeriod(data);
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>(() => activePeriod?.id || "");
@@ -78,7 +110,9 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
       : data.settings.payrollLocked;
 
   const parseInitialTab = (t?: string): PayrollSubTab =>
-    t === "potongan" || t === "thr_pph21" || t === "periode" || t === "komponen" || t === "struktur"
+    t === "thr_pph21"
+      ? "thr"
+      : t === "potongan" || t === "thr" || t === "pph21" || t === "periode" || t === "komponen" || t === "struktur"
       ? t
       : "rekap";
 
@@ -118,10 +152,15 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
   const [formErr, setFormErr] = useState<string | null>(null);
 
   useEffect(() => {
+    if (initialTab === "thr_pph21") {
+      setSubTab("thr");
+      return;
+    }
     if (
       initialTab === "rekap" ||
       initialTab === "potongan" ||
-      initialTab === "thr_pph21" ||
+      initialTab === "thr" ||
+      initialTab === "pph21" ||
       initialTab === "periode" ||
       initialTab === "komponen" ||
       initialTab === "struktur"
@@ -484,7 +523,8 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
           [
             { id: "rekap", label: "Rekap & Proses Gaji" },
             { id: "potongan", label: "Potongan Gaji" },
-            { id: "thr_pph21", label: "THR & PPh 21" },
+            { id: "thr", label: "THR" },
+            { id: "pph21", label: "PPh 21" },
             { id: "periode", label: `Periode Penggajian (${periods.length})` },
             { id: "komponen", label: `Komponen Gaji (${(data.salaryComponents || []).length})` },
             { id: "struktur", label: `Struktur Gaji (${(data.salaryStructures || []).length})` },
@@ -505,8 +545,17 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
         ))}
       </div>
 
-      {subTab === "thr_pph21" && (
+      {subTab === "thr" && (
         <PayrollThrPphPanel
+          mode="thr"
+          periodeBulan={currentPeriodObj?.periodeBulan || CURRENT_PERIOD}
+          periodId={currentPeriodObj?.id}
+        />
+      )}
+
+      {subTab === "pph21" && (
+        <PayrollThrPphPanel
+          mode="pph21"
           periodeBulan={currentPeriodObj?.periodeBulan || CURRENT_PERIOD}
           periodId={currentPeriodObj?.id}
         />
@@ -528,36 +577,46 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
       {subTab === "rekap" && (
         <div className="space-y-3.5">
           {canSeeInternal && internalEmpCount > 0 && (
-            <div className="bg-white border border-slate-200 rounded-lg px-3.5 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-0.5 sm:pb-0">
+            <div className="bg-white border border-slate-200 rounded-lg p-2.5 sm:px-4 sm:py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5 w-full lg:w-auto">
                 {[
-                  { id: "all" as const, label: `Semua (${locEmps.length})` },
-                  { id: "internal" as const, label: `Staff Internal (${internalEmpCount})` },
-                  { id: "mitra" as const, label: `Karyawan Lapangan / Mitra (${mitraEmpCount})` },
+                  { id: "all" as const, short: `Semua (${locEmps.length})`, full: `Semua (${locEmps.length})` },
+                  { id: "internal" as const, short: `Staff Internal (${internalEmpCount})`, full: `Staff Internal (${internalEmpCount})` },
+                  { id: "mitra" as const, short: `Mitra (${mitraEmpCount})`, full: `Karyawan Mitra (${mitraEmpCount})` },
                 ].map((seg) => (
                   <button
                     key={seg.id}
                     type="button"
                     onClick={() => setStaffGroupFilter(seg.id)}
-                    className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition whitespace-nowrap shrink-0 ${
+                    className={`flex-auto lg:flex-none text-center px-2 sm:px-3 py-1.5 rounded-md text-[11px] sm:text-xs font-medium cursor-pointer transition whitespace-nowrap ${
                       staffGroupFilter === seg.id
                         ? "bg-brand text-white"
                         : "bg-slate-100 text-slate-600 hover:text-slate-900"
                     }`}
                   >
-                    {seg.label}
+                    <span className="sm:hidden">{seg.short}</span>
+                    <span className="hidden sm:inline">{seg.full}</span>
                   </button>
                 ))}
               </div>
               {staffGroupFilter === "all" && (
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 tabular">
-                  <span>
-                    Staff Internal: <strong className="text-brand">{fmtRp(totBersihInternal)}</strong>
-                  </span>
-                  <span className="text-slate-300">|</span>
-                  <span>
-                    Karyawan Mitra: <strong className="text-slate-900">{fmtRp(totBersihMitra)}</strong>
-                  </span>
+                <div className="grid grid-cols-2 divide-x divide-slate-200 rounded-md bg-slate-50 border border-slate-200/80 py-1.5 lg:flex lg:items-center lg:bg-transparent lg:border-0 lg:py-0 text-[11px] text-slate-600 tabular">
+                  <div className="px-2.5 lg:px-0 lg:pr-3 flex flex-col lg:flex-row lg:items-center lg:gap-1 min-w-0">
+                    <span className="text-[10.5px] lg:text-[11px] text-slate-500 lg:text-slate-600 truncate">
+                      Staff Internal<span className="hidden lg:inline">:</span>
+                    </span>
+                    <strong className="text-xs lg:text-[11px] text-brand font-bold truncate">
+                      {fmtRp(totBersihInternal)}
+                    </strong>
+                  </div>
+                  <div className="px-2.5 lg:px-0 lg:pl-3 flex flex-col lg:flex-row lg:items-center lg:gap-1 min-w-0">
+                    <span className="text-[10.5px] lg:text-[11px] text-slate-500 lg:text-slate-600 truncate">
+                      Karyawan Mitra<span className="hidden lg:inline">:</span>
+                    </span>
+                    <strong className="text-xs lg:text-[11px] text-slate-900 font-bold truncate">
+                      {fmtRp(totBersihMitra)}
+                    </strong>
+                  </div>
                 </div>
               )}
             </div>
@@ -596,7 +655,7 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 </span>
               )}
             </div>
-            <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
               <button
                 onClick={async () => {
                   try {
@@ -680,23 +739,50 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
                 {fullReportBusy ? "Menyusun..." : "Laporan Lengkap"}
               </button>
+              <button
+                type="button"
+                disabled={payDlState !== "idle"}
+                onClick={triggerPayReportDownload}
+                className={`btn-field gap-1.5 px-3.5 rounded-md font-semibold cursor-pointer whitespace-nowrap transition ${
+                  payDlState === "done"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-brand text-white hover:bg-brand-hover"
+                }`}
+              >
+                {payDlState === "done" ? (
+                  <Check className="w-4 h-4 shrink-0 animate-check-pop" />
+                ) : (
+                  <Download
+                    className={`w-4 h-4 shrink-0 ${
+                      payDlState === "downloading" ? "animate-download-bob" : ""
+                    }`}
+                  />
+                )}
+                <span>
+                  {payDlState === "done"
+                    ? "Siap Diunduh"
+                    : payDlState === "downloading"
+                    ? "Menyiapkan..."
+                    : "Unduh Laporan"}
+                </span>
+              </button>
               {!locked ? (
                 <button
                   type="button"
                   onClick={() => setLockConfirmOpen(true)}
-                  className="col-span-2 sm:col-span-1 btn-field gap-1.5 px-3.5 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+                  className="btn-field gap-1.5 px-3.5 rounded-md border border-slate-300 bg-white text-slate-800 font-semibold hover:border-brand hover:text-brand cursor-pointer whitespace-nowrap"
                 >
                   <Lock className="w-4 h-4" /> Kunci Periode
                 </button>
               ) : session.role === "super_admin" ? (
                 <button
                   onClick={() => togglePayrollLock(false)}
-                  className="col-span-2 sm:col-span-1 btn-field gap-1.5 px-3.5 rounded-md border border-red-200 text-red-700 font-medium hover:bg-red-50 cursor-pointer whitespace-nowrap"
+                  className="btn-field gap-1.5 px-3.5 rounded-md border border-red-200 text-red-700 font-medium hover:bg-red-50 cursor-pointer whitespace-nowrap"
                 >
                   <Unlock className="w-4 h-4" /> Buka Kunci
                 </button>
               ) : (
-                <span className="col-span-2 sm:col-span-1 btn-field gap-1.5 px-3 rounded-md bg-red-50 text-red-700 border border-red-200 font-medium whitespace-nowrap">
+                <span className="btn-field gap-1.5 px-3 rounded-md bg-red-50 text-red-700 border border-red-200 font-medium whitespace-nowrap">
                   <Lock className="w-4 h-4" /> Terkunci
                 </span>
               )}
@@ -948,6 +1034,70 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
             </div>
           )}
 
+          {/* KARTU HASIL POTONGAN: KOMPAK DI HP (2+2+1 penuh), DITUKAR KE ATAS */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3">
+            {orderedSummary.map((info, idx) => {
+              const isActiveCard =
+                potJenisFilter.trim().toLowerCase() === info.jenis.trim().toLowerCase();
+              const isOddLast =
+                orderedSummary.length % 2 === 1 && idx === orderedSummary.length - 1;
+              return (
+                <button
+                  key={info.jenis}
+                  type="button"
+                  onClick={() =>
+                    setPotJenisFilter((prev) =>
+                      prev.trim().toLowerCase() === info.jenis.trim().toLowerCase()
+                        ? ""
+                        : info.jenis
+                    )
+                  }
+                  className={`text-left bg-white rounded-lg px-3 py-2.5 sm:p-4 transition cursor-pointer border ${
+                    isOddLast ? "col-span-2 sm:col-span-1 flex sm:block items-center justify-between gap-2" : ""
+                  } ${
+                    isActiveCard
+                      ? "border-brand ring-1 ring-brand bg-brand/5"
+                      : "border-slate-200 hover:border-slate-300"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] sm:text-xs text-slate-600 font-semibold truncate">
+                        {info.jenis}
+                      </span>
+                      {info.isSystem && (
+                        <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-semibold shrink-0">
+                          Auto
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] sm:text-xs text-slate-500 tabular mt-0.5 truncate sm:hidden">
+                      {selectedFilterEmp
+                        ? info.total > 0
+                          ? info.sampleKet || "Tercatat"
+                          : "Tidak ada"
+                        : `${info.count} karyawan`}
+                    </div>
+                  </div>
+                  <div
+                    className={`text-sm sm:text-lg font-bold tabular sm:mt-1 shrink-0 ${
+                      info.total > 0 ? "text-slate-900" : "text-slate-400"
+                    }`}
+                  >
+                    {fmtRp(info.total)}
+                  </div>
+                  <div className="hidden sm:block text-xs text-slate-500 tabular mt-0.5 truncate">
+                    {selectedFilterEmp
+                      ? info.total > 0
+                        ? info.sampleKet || "Tercatat"
+                        : "Tidak ada potongan"
+                      : `${info.count} karyawan`}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
           {/* BAR FILTER BULANAN, LOKASI & PERORANGAN */}
           <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1035,55 +1185,6 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                 </Select>
               </div>
             </div>
-          </div>
-
-          {/* KARTU HASIL POTONGAN: KLIK UNTUK MEMFILTER DAFTAR RINCIAN DI BAWAH */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {orderedSummary.map((info) => {
-              const isActiveCard =
-                potJenisFilter.trim().toLowerCase() === info.jenis.trim().toLowerCase();
-              return (
-                <button
-                  key={info.jenis}
-                  type="button"
-                  onClick={() =>
-                    setPotJenisFilter((prev) =>
-                      prev.trim().toLowerCase() === info.jenis.trim().toLowerCase()
-                        ? ""
-                        : info.jenis
-                    )
-                  }
-                  className={`text-left bg-white rounded-lg p-4 transition cursor-pointer border ${
-                    isActiveCard
-                      ? "border-brand ring-1 ring-brand bg-brand/5"
-                      : "border-slate-200 hover:border-slate-300"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs text-slate-600 font-semibold truncate">{info.jenis}</span>
-                    {info.isSystem && (
-                      <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[11px] font-semibold shrink-0">
-                        Auto
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    className={`text-base sm:text-lg font-bold tabular mt-1 ${
-                      info.total > 0 ? "text-slate-900" : "text-slate-400"
-                    }`}
-                  >
-                    {fmtRp(info.total)}
-                  </div>
-                  <div className="text-xs text-slate-500 tabular mt-0.5 truncate">
-                    {selectedFilterEmp
-                      ? info.total > 0
-                        ? info.sampleKet || "Tercatat"
-                        : "Tidak ada potongan"
-                      : `${info.count} karyawan`}
-                  </div>
-                </button>
-              );
-            })}
           </div>
 
           {/* SATU KOTAK TERPADU: INPUT POTONGAN MASSAL & KOREKSI 1 KARYAWAN (SISTEM CEKLIS) */}
@@ -1449,8 +1550,8 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
                           Peringatan potensi dobel dengan Struktur Gaji:
                         </div>
                         <div className="mt-0.5 text-[11px] leading-relaxed">
-                          {duplicateStructureWarnings.slice(0, 3).map((w) => (
-                            <span key={w.empName} className="block">
+                          {duplicateStructureWarnings.slice(0, 3).map((w, idx) => (
+                            <span key={`${w.empName}-${idx}`} className="block">
                               • <strong>{w.empName}</strong> sudah memiliki komponen{" "}
                               <em>{w.labels.join(", ")}</em> di {w.structureName}.
                             </span>
@@ -1898,6 +1999,110 @@ export function PayrollView({ initialTab }: { initialTab?: string }) {
           </div>
         </div>
       )}
+
+      {payMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setPayMenuOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-2xl p-4 sm:p-5 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                  Pilih Format Laporan Payroll &amp; Gaji
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Pilih tampilan interaktif modern atau dokumen PDF resmi ber-kop surat.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup"
+                onClick={() => setPayMenuOpen(false)}
+                className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setPayMenuOpen(false);
+                  setPayReportMode("interactive");
+                  setPayReportOpen(true);
+                }}
+                className="w-full text-left rounded-xl border border-slate-200 hover:border-brand hover:bg-slate-50 p-3.5 flex items-start gap-3 transition cursor-pointer"
+              >
+                <div className="w-9 h-9 rounded-lg bg-brand text-white flex items-center justify-center shrink-0">
+                  <BarChart3 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-[13px] font-bold text-slate-900">
+                    Laporan Interaktif Modern
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Grafik komposisi gaji &amp; potongan, distribusi unit, kesiapan transfer, rincian per karyawan &amp; unduh file HTML offline.
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPayMenuOpen(false);
+                  setPayReportMode("pdf");
+                  setPayReportOpen(true);
+                }}
+                className="w-full text-left rounded-xl border border-slate-200 hover:border-brand hover:bg-slate-50 p-3.5 flex items-start gap-3 transition cursor-pointer"
+              >
+                <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 text-brand flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-[13px] font-bold text-slate-900">
+                    Laporan PDF Resmi
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Rekapitulasi payroll lengkap per karyawan beserta rekening, total potongan, kesiapan transfer &amp; tanda tangan ber-kop surat.
+                  </div>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <PayrollReportModal
+        open={payReportOpen}
+        mode={payReportMode}
+        onModeChange={setPayReportMode}
+        onClose={() => setPayReportOpen(false)}
+        data={data}
+        rows={rows}
+        periodKode={currentPeriodObj?.kode || CURRENT_PERIOD}
+        periodLabel={
+          currentPeriodObj?.nama ||
+          fmtMonthId(currentPeriodObj?.periodeBulan || CURRENT_PERIOD)
+        }
+        filterLabel={`${
+          effectiveLocFilter
+            ? data.locations.find((l) => l.id === effectiveLocFilter)?.nama || "Unit Terpilih"
+            : "Semua Perusahaan"
+        }${
+          canSeeInternal && staffGroupFilter !== "all"
+            ? staffGroupFilter === "internal"
+              ? " • Karyawan Internal"
+              : " • Personel Mitra"
+            : ""
+        }`}
+        locked={locked}
+        preparedBy={session.name || "HR & Payroll"}
+      />
     </div>
   );
 }

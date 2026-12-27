@@ -65,7 +65,7 @@ export function FinancePrintModal({
           </div>
         </div>
 
-        <div className="p-5 sm:p-8 overflow-y-auto space-y-6 text-xs text-slate-800 print-sheet">
+        <div id="print-slip-area" className="p-5 sm:p-8 overflow-y-auto space-y-5 text-xs text-slate-800 print-sheet">
           <FormalLetterhead settings={settings} />
 
           <div className="text-center space-y-0.5">
@@ -75,7 +75,59 @@ export function FinancePrintModal({
             <div className="text-xs text-slate-600">Periode: {periodLabel}</div>
           </div>
 
-          <section className="space-y-1.5">
+          <section className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 space-y-3 break-inside-avoid">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]">
+              <div className="bg-white border border-slate-200 rounded-md p-2.5">
+                <div className="text-slate-500">Total Pendapatan</div>
+                <div className="font-bold text-slate-900 tabular text-[13px] mt-0.5">{fmtRp(s.totalRevenue)}</div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-md p-2.5">
+                <div className="text-slate-500">Total Biaya (HPP+OPEX)</div>
+                <div className="font-bold text-slate-900 tabular text-[13px] mt-0.5">{fmtRp(s.totalCogs + s.totalOpex)}</div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-md p-2.5">
+                <div className="text-slate-500">Laba / (Rugi) Bersih</div>
+                <div className={`font-bold tabular text-[13px] mt-0.5 ${s.netProfit >= 0 ? "text-emerald-700" : "text-red-700"}`}>
+                  {fmtRp(s.netProfit)}
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-md p-2.5">
+                <div className="text-slate-500">Kas &amp; Bank</div>
+                <div className="font-bold text-brand tabular text-[13px] mt-0.5">{fmtRp(s.balanceCashTotal)}</div>
+              </div>
+            </div>
+            {(() => {
+              const totalCost = s.totalCogs + s.totalOpex;
+              const mx = Math.max(s.totalRevenue, totalCost, Math.abs(s.netProfit), 1);
+              const barRows = [
+                { label: "Pendapatan", pct: (s.totalRevenue / mx) * 100, color: "#0f2942", right: fmtRp(s.totalRevenue), rightCls: "text-slate-800" },
+                { label: "Total Biaya", pct: (totalCost / mx) * 100, color: "#f59e0b", right: fmtRp(totalCost), rightCls: "text-slate-800" },
+                {
+                  label: "Laba Bersih",
+                  pct: (Math.abs(s.netProfit) / mx) * 100,
+                  color: s.netProfit >= 0 ? "#059669" : "#dc2626",
+                  right: `${s.netMarginPct.toFixed(1)}%`,
+                  rightCls: s.netProfit >= 0 ? "text-emerald-700" : "text-red-700",
+                },
+              ];
+              return (
+                <div className="space-y-1.5 text-[10px]">
+                  {barRows.map((b) => (
+                    <div key={b.label} className="flex items-center gap-2">
+                      <span className="w-20 text-slate-600 font-medium shrink-0">{b.label}</span>
+                      <svg viewBox="0 0 100 4" preserveAspectRatio="none" className="flex-1 h-2 rounded-full overflow-hidden">
+                        <rect x="0" y="0" width="100" height="4" fill="#e2e8f0" />
+                        <rect x="0" y="0" width={Math.max(1.5, Math.min(100, b.pct))} height="4" fill={b.color} />
+                      </svg>
+                      <span className={`w-24 text-right tabular font-semibold ${b.rightCls}`}>{b.right}</span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+          </section>
+
+          <section className="space-y-1.5 break-inside-avoid">
             <h4 className="font-bold text-[13px] text-brand border-b border-slate-300 pb-1">
               1. Laporan Laba Rugi (Akrual)
             </h4>
@@ -101,7 +153,7 @@ export function FinancePrintModal({
             </table>
           </section>
 
-          <section className="space-y-1.5">
+          <section className="space-y-1.5 break-inside-avoid">
             <h4 className="font-bold text-[13px] text-brand border-b border-slate-300 pb-1">
               2. Laporan Arus Kas (Cash Flow Riil)
             </h4>
@@ -115,7 +167,7 @@ export function FinancePrintModal({
             </table>
           </section>
 
-          <section className="space-y-1.5">
+          <section className="space-y-1.5 break-inside-avoid">
             <h4 className="font-bold text-[13px] text-brand border-b border-slate-300 pb-1">
               3. Ringkasan Posisi Keuangan (Neraca Sederhana)
             </h4>
@@ -141,15 +193,114 @@ export function FinancePrintModal({
             </table>
           </section>
 
-          <div className="pt-6 grid grid-cols-2 gap-8 text-center text-xs">
-            <div className="space-y-14">
+          {(() => {
+            const totalCost = s.totalCogs + s.totalOpex;
+            const costRatio = s.totalRevenue > 0 ? (totalCost / s.totalRevenue) * 100 : 0;
+            const cashCoverRatio = s.totalLiabilities > 0 ? s.balanceCashTotal / s.totalLiabilities : 99;
+            const evalItems: { tone: string; title: string; body: string }[] = [];
+
+            if (s.netProfit >= 0) {
+              evalItems.push({
+                tone: "border-emerald-300 border-l-emerald-600 bg-emerald-50/70",
+                title: "Kinerja Laba Positif",
+                body: `Periode ${periodLabel} mencatat laba bersih ${fmtRp(s.netProfit)} dengan margin bersih ${s.netMarginPct.toFixed(1)}%.`,
+              });
+            } else {
+              evalItems.push({
+                tone: "border-red-300 border-l-red-600 bg-red-50/70",
+                title: "Perlu Evaluasi Defisit",
+                body: `Periode ${periodLabel} mencatat rugi bersih ${fmtRp(s.netProfit)}. Total biaya melebihi pendapatan sebesar ${fmtRp(Math.abs(s.netProfit))}.`,
+              });
+            }
+
+            if (s.netCashFlow >= 0) {
+              evalItems.push({
+                tone: "border-emerald-300 border-l-emerald-600 bg-emerald-50/70",
+                title: "Arus Kas Sehat",
+                body: `Kas bertambah bersih ${fmtRp(s.netCashFlow)} bulan ini (arus kas operasional ${fmtRp(s.cashFlowOperating)}).`,
+              });
+            } else {
+              evalItems.push({
+                tone: "border-amber-300 border-l-amber-600 bg-amber-50/70",
+                title: "Tekanan Arus Kas Keluar",
+                body: `Kas bersih turun ${fmtRp(Math.abs(s.netCashFlow))}. Pastikan penagihan piutang mitra (${fmtRp(s.balanceArOutstanding)}) dipercepat.`,
+              });
+            }
+
+            if (s.bpjsOutstanding > 0 || s.ppnNetPayable > 0) {
+              evalItems.push({
+                tone: "border-amber-300 border-l-amber-600 bg-amber-50/70",
+                title: "Kewajiban Pajak & BPJS Menunggu Setor",
+                body: `Sisa PPN Neto belum disetor: ${fmtRp(s.ppnNetPayable)} dan sisa kewajiban BPJS: ${fmtRp(s.bpjsOutstanding)}.`,
+              });
+            } else {
+              evalItems.push({
+                tone: "border-slate-300 border-l-brand bg-slate-50",
+                title: "Kewajiban Pajak & BPJS Terkendali",
+                body: "Tidak ada tunggakan PPN kurang bayar maupun iuran BPJS pada periode ini.",
+              });
+            }
+
+            if (s.totalLiabilities > 0) {
+              evalItems.push({
+                tone:
+                  cashCoverRatio >= 1
+                    ? "border-emerald-300 border-l-emerald-600 bg-emerald-50/70"
+                    : "border-amber-300 border-l-amber-600 bg-amber-50/70",
+                title: `Rasio Likuiditas Kas: ${cashCoverRatio >= 90 ? "Sangat Tinggi" : `${cashCoverRatio.toFixed(2)}x`}`,
+                body: `Total kas & bank (${fmtRp(s.balanceCashTotal)}) dibandingkan total kewajiban (${fmtRp(s.totalLiabilities)}).`,
+              });
+            }
+
+            return (
+              <section className="space-y-2.5 break-inside-avoid">
+                <h4 className="font-bold text-[13px] text-brand border-b border-slate-300 pb-1">
+                  4. Ringkasan Evaluasi Kinerja Keuangan
+                </h4>
+                <div className="grid grid-cols-3 gap-2 text-[11px]">
+                  <div className="rounded-md border border-slate-200 bg-slate-50 p-2">
+                    <div className="text-slate-500">Margin Kotor</div>
+                    <div className="font-bold tabular text-[13px] text-slate-900 mt-0.5">
+                      {s.grossMarginPct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-slate-200 bg-slate-50 p-2">
+                    <div className="text-slate-500">Margin Bersih</div>
+                    <div className={`font-bold tabular text-[13px] mt-0.5 ${s.netMarginPct >= 0 ? "text-emerald-700" : "text-red-700"}`}>
+                      {s.netMarginPct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-slate-200 bg-slate-50 p-2">
+                    <div className="text-slate-500">Rasio Biaya / Pendapatan</div>
+                    <div className="font-bold tabular text-[13px] text-slate-900 mt-0.5">
+                      {costRatio.toFixed(1)}%
+                    </div>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  {evalItems.map((it) => (
+                    <div
+                      key={it.title}
+                      className={`rounded-md border border-l-4 px-3 py-2 text-[11px] leading-snug ${it.tone}`}
+                    >
+                      <div className="font-bold text-slate-900">{it.title}</div>
+                      <div className="text-slate-700 mt-0.5">{it.body}</div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
+          })()}
+
+          <div className="pt-5 grid grid-cols-2 gap-8 text-center text-xs break-inside-avoid">
+            <div className="space-y-12">
               <div>Disusun Oleh,</div>
               <div>
                 <div className="font-semibold text-slate-900 underline">{preparedBy}</div>
                 <div className="text-slate-500">Bagian Keuangan</div>
               </div>
             </div>
-            <div className="space-y-14">
+            <div className="space-y-12">
               <div>
                 {settings.companyCity || "Bandung"}, {fmtDateId(TODAY_DATE)}
                 <br />

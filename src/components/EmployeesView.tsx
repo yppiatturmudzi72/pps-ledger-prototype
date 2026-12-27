@@ -404,12 +404,24 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
 
   return (
     <div className="space-y-4">
-      {/* KPI */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-        <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500 uppercase tracking-wide">Total</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{base.length}</div></div>
-        <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500 uppercase tracking-wide">Aktif</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{aktif}</div></div>
-        <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500 uppercase tracking-wide">Cuti</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{cuti}</div></div>
-        <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4"><div className="text-xs font-medium text-slate-500 uppercase tracking-wide">Nonaktif / Resign</div><div className="text-xl sm:text-2xl font-bold tabular text-slate-900 mt-0.5">{nonaktif}</div></div>
+      {/* Ringkasan Status Karyawan (ramping, bukan kotak besar) */}
+      <div className="bg-white border border-slate-200 rounded-lg px-3.5 sm:px-4 py-2.5 grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-x-5 gap-y-1.5 sm:gap-x-0 text-[13px]">
+        <div className="flex items-center justify-between sm:justify-start gap-2 sm:pr-4 sm:border-r sm:border-slate-200">
+          <span className="text-xs font-medium text-slate-500">Total</span>
+          <span className="font-bold tabular text-slate-900">{base.length}</span>
+        </div>
+        <div className="flex items-center justify-between sm:justify-start gap-2 sm:px-4 sm:border-r sm:border-slate-200">
+          <span className="text-xs font-medium text-slate-500">Aktif</span>
+          <span className="font-bold tabular text-emerald-700">{aktif}</span>
+        </div>
+        <div className="flex items-center justify-between sm:justify-start gap-2 sm:px-4 sm:border-r sm:border-slate-200">
+          <span className="text-xs font-medium text-slate-500">Cuti</span>
+          <span className="font-bold tabular text-amber-700">{cuti}</span>
+        </div>
+        <div className="flex items-center justify-between sm:justify-start gap-2 sm:pl-4">
+          <span className="text-xs font-medium text-slate-500">Nonaktif / Resign</span>
+          <span className="font-bold tabular text-slate-700">{nonaktif}</span>
+        </div>
       </div>
 
       {/* Sub-tab: Data Karyawan (A-Z) | Menunggu ACC Pendaftaran */}

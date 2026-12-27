@@ -22,8 +22,10 @@ import {
   EyeOff,
   ClipboardCheck,
   Plus,
+  Search,
 } from "lucide-react";
 import Select from "./Select";
+import Pager, { usePaged } from "./Pager";
 import { SingleDatePicker } from "./DateRangePicker";
 import { BottomSheet } from "./BottomSheet";
 import { StatusBadge } from "./ui";
@@ -94,6 +96,8 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
 
   // Attendance tab filters
   const [filterEmpId, setFilterEmpId] = useState("");
+  const [filterEmpQuery, setFilterEmpQuery] = useState("");
+  const [empSuggestOpen, setEmpSuggestOpen] = useState(false);
   const [filterDate, setFilterDate] = useState("");
   const [photoModalRec, setPhotoModalRec] = useState<{ rec: AttendanceRecord; empName: string } | null>(null);
 
@@ -141,13 +145,34 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
   const showPricing = !isMitra || Boolean(uccConfig?.showPricingToMitra);
   const showPhotoGps = !isMitra || Boolean(uccConfig?.showPhotoGpsToMitra);
 
+  // Prefix-only autocomplete suggestions ("kata kunci awal saja")
+  const empSuggestions = useMemo(() => {
+    if (!liveCalc) return [];
+    const q = filterEmpQuery.trim().toLowerCase();
+    if (!q) return [];
+    return liveCalc.lines.filter((l) => l.nama.toLowerCase().startsWith(q));
+  }, [liveCalc, filterEmpQuery]);
+
   const locAttendance = useMemo(() => {
     if (!activeLoc) return [];
+    const q = filterEmpQuery.trim().toLowerCase();
+    const empMap = new Map(data.employees.map((e) => [e.id, e]));
     return data.attendance
       .filter((a) => a.lokasiId === activeLoc.id && a.tanggal.startsWith(periode))
-      .filter((a) => (!filterEmpId || a.karyawanId === filterEmpId) && (!filterDate || a.tanggal === filterDate))
+      .filter((a) => {
+        if (filterDate && a.tanggal !== filterDate) return false;
+        if (filterEmpId) return a.karyawanId === filterEmpId;
+        if (q) {
+          const empName = (empMap.get(a.karyawanId)?.nama || "").toLowerCase();
+          return empName.startsWith(q);
+        }
+        return true;
+      })
       .sort((a, b) => (a.tanggal < b.tanggal ? 1 : a.tanggal > b.tanggal ? -1 : a.karyawanId.localeCompare(b.karyawanId)));
-  }, [data.attendance, activeLoc, periode, filterEmpId, filterDate]);
+  }, [data.attendance, data.employees, activeLoc, periode, filterEmpId, filterEmpQuery, filterDate]);
+
+  const pgAtt = usePaged(locAttendance, 10);
+  const pgUccLines = usePaged(liveCalc?.lines || [], 10);
 
   const openDisputes = (uccRecord?.disputes || []).filter((d) => !d.resolved);
 
@@ -665,19 +690,64 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-nowrap items-center gap-2 w-full lg:w-auto shrink-0">
-              <div className="w-full lg:w-56">
-                <Select
-                  value={filterEmpId}
-                  onChange={(e) => setFilterEmpId(e.target.value)}
-                  className="w-full px-3 rounded-md border border-slate-300 bg-white text-[13px]"
-                >
-                  <option value="">Semua Personel ({liveCalc.headcount})</option>
-                  {liveCalc.lines.map((l) => (
-                    <option key={l.karyawanId} value={l.karyawanId}>
-                      {l.nama}
-                    </option>
-                  ))}
-                </Select>
+              <div className="relative w-full lg:w-60">
+                <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={filterEmpQuery}
+                  onFocus={() => setEmpSuggestOpen(true)}
+                  onBlur={() => window.setTimeout(() => setEmpSuggestOpen(false), 150)}
+                  onChange={(e) => {
+                    setFilterEmpQuery(e.target.value);
+                    setFilterEmpId("");
+                    setEmpSuggestOpen(true);
+                  }}
+                  placeholder="Ketik awal nama personel..."
+                  aria-label="Cari awal nama personel"
+                  className="w-full pl-9 pr-8 rounded-md border border-slate-300 bg-white text-[13px]"
+                />
+                {filterEmpQuery && (
+                  <button
+                    type="button"
+                    aria-label="Hapus pencarian nama"
+                    onClick={() => {
+                      setFilterEmpQuery("");
+                      setFilterEmpId("");
+                      setEmpSuggestOpen(false);
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {empSuggestOpen && filterEmpQuery.trim() !== "" && !filterEmpId && (
+                  <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-slate-200 rounded-lg shadow-lg max-h-52 overflow-y-auto py-1">
+                    {empSuggestions.length === 0 ? (
+                      <div className="px-3 py-2 text-xs text-slate-500">
+                        Tidak ada nama berawalan &ldquo;{filterEmpQuery.trim()}&rdquo;
+                      </div>
+                    ) : (
+                      empSuggestions.map((l) => (
+                        <button
+                          key={l.karyawanId}
+                          type="button"
+                          onMouseDown={(ev) => {
+                            ev.preventDefault();
+                            setFilterEmpId(l.karyawanId);
+                            setFilterEmpQuery(l.nama);
+                            setEmpSuggestOpen(false);
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center justify-between gap-2 text-xs sm:text-[13px] cursor-pointer"
+                        >
+                          <span className="font-medium text-slate-900 truncate">{l.nama}</span>
+                          <span className="text-[11px] text-slate-400 tabular shrink-0">
+                            {isMitra ? maskNikForMitra(l.nik) : l.nik}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
               </div>
               <div className="w-full lg:w-48">
                 <SingleDatePicker
@@ -691,12 +761,14 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                   className="w-full"
                 />
               </div>
-              {(filterEmpId || filterDate) && (
+              {(filterEmpId || filterEmpQuery || filterDate) && (
                 <button
                   type="button"
                   onClick={() => {
                     setFilterEmpId("");
+                    setFilterEmpQuery("");
                     setFilterDate("");
+                    setEmpSuggestOpen(false);
                   }}
                   className="sm:col-span-2 lg:col-span-1 btn-field px-3 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
                 >
@@ -706,93 +778,175 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-[13px]">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
-                  <th className="py-2.5 px-3 font-semibold">Tanggal</th>
-                  <th className="py-2.5 px-3 font-semibold">Personel</th>
-                  <th className="py-2.5 px-3 font-semibold">Shift &amp; Jam</th>
-                  <th className="py-2.5 px-3 font-semibold">Status</th>
-                  <th className="py-2.5 px-3 font-semibold text-right">Durasi</th>
-                  <th className="py-2.5 px-3 font-semibold text-right">Lembur</th>
-                  <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {locAttendance.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-xs text-slate-500">
-                      Tidak ada catatan kehadiran untuk filter yang dipilih.
-                    </td>
-                  </tr>
-                ) : (
-                  locAttendance.slice(0, 60).map((rec) => {
-                    const emp = data.employees.find((e) => e.id === rec.karyawanId);
-                    const empName = emp?.nama || rec.karyawanId;
-                    const hasPhoto = Boolean(rec.photoIn || rec.photoOut);
-                    return (
-                      <tr key={rec.id} className="hover:bg-slate-50/70">
-                        <td className="py-2.5 px-3 tabular text-slate-700 whitespace-nowrap">
-                          {fmtDateId(rec.tanggal)}
-                        </td>
-                        <td className="py-2.5 px-3 min-w-0">
-                          <div className="font-medium text-slate-900 truncate">{empName}</div>
-                          {rec.catatan && (
-                            <div className="text-[11px] text-slate-500 truncate max-w-[260px]">
-                              {rec.catatan}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 text-xs text-slate-600 tabular whitespace-nowrap">
-                          <div>{rec.shiftName || "-"}</div>
-                          <div className="text-slate-500">
-                            {rec.jamMasuk} – {rec.jamPulang}
+          {locAttendance.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
+              Tidak ada catatan kehadiran untuk filter yang dipilih.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {/* Mobile Card Layout (< md) */}
+              <div className="md:hidden space-y-2.5">
+                {pgAtt.rows.map((rec) => {
+                  const emp = data.employees.find((e) => e.id === rec.karyawanId);
+                  const empName = emp?.nama || rec.karyawanId;
+                  const hasPhoto = Boolean(rec.photoIn || rec.photoOut);
+                  const canAct = (showPhotoGps && hasPhoto) || (isMitra && statusUcc !== "Disetujui");
+                  return (
+                    <div
+                      key={rec.id}
+                      className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm text-slate-900 truncate">
+                            {empName}
                           </div>
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div className="text-[11px] text-slate-500 tabular mt-0.5">
+                            {fmtDateId(rec.tanggal)} &middot; {rec.shiftName || "-"}
+                          </div>
+                        </div>
+                        <div className="shrink-0">
                           <StatusBadge status={rec.status} />
-                        </td>
-                        <td className="py-2.5 px-3 text-right tabular font-medium text-slate-800 whitespace-nowrap">
-                          {rec.durasiJam > 0 ? `${rec.durasiJam} jam` : "-"}
-                        </td>
-                        <td className="py-2.5 px-3 text-right tabular text-slate-700 whitespace-nowrap">
-                          {rec.overtimeApproved && (rec.overtimeHours || 0) > 0
-                            ? `${rec.overtimeHours} jam`
-                            : "-"}
-                        </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            {showPhotoGps && hasPhoto && (
-                              <button
-                                type="button"
-                                onClick={() => setPhotoModalRec({ rec, empName })}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-xs text-slate-700 hover:border-brand hover:text-brand cursor-pointer"
-                              >
-                                <Camera className="w-3 h-3" /> Bukti
-                              </button>
-                            )}
-                            {isMitra && statusUcc !== "Disetujui" && (
-                              <button
-                                type="button"
-                                onClick={() => quickDisputeFromRow(rec, empName)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-amber-200 bg-amber-50 text-xs text-amber-800 font-medium hover:bg-amber-100 cursor-pointer"
-                              >
-                                Sanggah
-                              </button>
-                            )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 rounded-md bg-slate-50 border border-slate-100 p-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="text-[10px] text-slate-500">Jam Kerja</div>
+                          <div className="font-medium text-slate-800 tabular truncate">
+                            {rec.jamMasuk}–{rec.jamPulang}
                           </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-          {locAttendance.length > 60 && (
-            <div className="text-xs text-slate-500 text-center">
-              Menampilkan 60 baris terbaru dari {locAttendance.length} catatan. Gunakan filter personel/tanggal atau unduh Excel untuk daftar lengkap.
+                        </div>
+                        <div className="text-center">
+                          <div className="text-[10px] text-slate-500">Durasi</div>
+                          <div className="font-semibold text-slate-900 tabular">
+                            {rec.durasiJam > 0 ? `${rec.durasiJam} jam` : "-"}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-[10px] text-slate-500">Lembur</div>
+                          <div className="font-semibold text-slate-900 tabular">
+                            {rec.overtimeApproved && (rec.overtimeHours || 0) > 0
+                              ? `${rec.overtimeHours} jam`
+                              : "-"}
+                          </div>
+                        </div>
+                      </div>
+
+                      {rec.catatan && (
+                        <div className="text-[11px] text-slate-600 leading-relaxed">
+                          {rec.catatan}
+                        </div>
+                      )}
+
+                      {canAct && (
+                        <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
+                          {showPhotoGps && hasPhoto && (
+                            <button
+                              type="button"
+                              onClick={() => setPhotoModalRec({ rec, empName })}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:border-brand hover:text-brand cursor-pointer"
+                            >
+                              <Camera className="w-3.5 h-3.5" /> Bukti Foto
+                            </button>
+                          )}
+                          {isMitra && statusUcc !== "Disetujui" && (
+                            <button
+                              type="button"
+                              onClick={() => quickDisputeFromRow(rec, empName)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-amber-200 bg-amber-50 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                            >
+                              Sanggah
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop / Tablet Table (md+) */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse text-[13px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
+                      <th className="py-2.5 px-3 font-semibold">Tanggal</th>
+                      <th className="py-2.5 px-3 font-semibold">Personel</th>
+                      <th className="py-2.5 px-3 font-semibold">Shift &amp; Jam</th>
+                      <th className="py-2.5 px-3 font-semibold">Status</th>
+                      <th className="py-2.5 px-3 font-semibold text-right">Durasi</th>
+                      <th className="py-2.5 px-3 font-semibold text-right">Lembur</th>
+                      <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pgAtt.rows.map((rec) => {
+                      const emp = data.employees.find((e) => e.id === rec.karyawanId);
+                      const empName = emp?.nama || rec.karyawanId;
+                      const hasPhoto = Boolean(rec.photoIn || rec.photoOut);
+                      return (
+                        <tr key={rec.id} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-3 tabular text-slate-700 whitespace-nowrap">
+                            {fmtDateId(rec.tanggal)}
+                          </td>
+                          <td className="py-2.5 px-3 min-w-0">
+                            <div className="font-medium text-slate-900 truncate">{empName}</div>
+                            {rec.catatan && (
+                              <div className="text-[11px] text-slate-500 truncate max-w-[260px]">
+                                {rec.catatan}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-xs text-slate-600 tabular whitespace-nowrap">
+                            <div>{rec.shiftName || "-"}</div>
+                            <div className="text-slate-500">
+                              {rec.jamMasuk} – {rec.jamPulang}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            <StatusBadge status={rec.status} />
+                          </td>
+                          <td className="py-2.5 px-3 text-right tabular font-medium text-slate-800 whitespace-nowrap">
+                            {rec.durasiJam > 0 ? `${rec.durasiJam} jam` : "-"}
+                          </td>
+                          <td className="py-2.5 px-3 text-right tabular text-slate-700 whitespace-nowrap">
+                            {rec.overtimeApproved && (rec.overtimeHours || 0) > 0
+                              ? `${rec.overtimeHours} jam`
+                              : "-"}
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              {showPhotoGps && hasPhoto && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPhotoModalRec({ rec, empName })}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-xs text-slate-700 hover:border-brand hover:text-brand cursor-pointer"
+                                >
+                                  <Camera className="w-3 h-3" /> Bukti
+                                </button>
+                              )}
+                              {isMitra && statusUcc !== "Disetujui" && (
+                                <button
+                                  type="button"
+                                  onClick={() => quickDisputeFromRow(rec, empName)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-amber-200 bg-amber-50 text-xs text-amber-800 font-medium hover:bg-amber-100 cursor-pointer"
+                                >
+                                  Sanggah
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100">
+                <Pager p={pgAtt.pager} compact />
+              </div>
             </div>
           )}
         </div>
@@ -821,7 +975,78 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Card Layout (< md) */}
+            <div className="md:hidden space-y-2.5">
+              {pgUccLines.rows.map((l) => (
+                <div
+                  key={l.karyawanId}
+                  className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-slate-900 truncate">{l.nama}</div>
+                      <div className="text-[11px] text-slate-500 tabular">
+                        {isMitra ? maskNikForMitra(l.nik) : l.nik}
+                      </div>
+                    </div>
+                    {showPricing && (
+                      <div className="text-right shrink-0">
+                        <div className="text-[10px] text-slate-500">Subtotal</div>
+                        <div className="font-bold text-sm text-brand tabular whitespace-nowrap">
+                          {fmtRp(l.totalPersonelBilling)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 rounded-md bg-slate-50 border border-slate-100 p-2 text-center text-xs tabular">
+                    <div>
+                      <div className="text-[10px] text-slate-500">Penuh</div>
+                      <div className="font-semibold text-slate-800">{l.hariPenuh}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-500">1/2 Hr</div>
+                      <div className="font-semibold text-slate-800">{l.hariSetengah}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-500">Efektif</div>
+                      <div className="font-bold text-slate-900">{l.hariEfektif}</div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs tabular px-0.5">
+                    <div className="flex items-center justify-between gap-1 text-slate-600">
+                      <span>Jam Kerja</span>
+                      <span className="font-semibold text-slate-900">{l.totalJamKerja} jam</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-1 text-slate-600">
+                      <span>Lembur</span>
+                      <span className="font-semibold text-slate-900">{l.totalJamLembur} jam</span>
+                    </div>
+                  </div>
+
+                  {showPricing && (
+                    <div className="pt-2 border-t border-slate-100 space-y-1 text-xs tabular">
+                      <div className="flex justify-between text-slate-600">
+                        <span>Tarif / Hari</span>
+                        <span>{fmtRp(uccConfig.billingDailyRate)}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Dasar Billing</span>
+                        <span>{fmtRp(l.baseBilling + l.otBilling)}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Komponen Kustom</span>
+                        <span>{fmtRp(l.customComponentsTotal)}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop / Tablet Table (md+) */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
@@ -842,7 +1067,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {liveCalc.lines.map((l) => (
+                  {pgUccLines.rows.map((l) => (
                     <tr key={l.karyawanId} className="hover:bg-slate-50/70">
                       <td className="py-2.5 px-3">
                         <div className="font-medium text-slate-900">{l.nama}</div>
@@ -877,6 +1102,10 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
                   ))}
                 </tbody>
               </table>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100">
+              <Pager p={pgUccLines.pager} compact />
             </div>
           </div>
 
@@ -1364,21 +1593,21 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
           </div>
         }
       >
-        <form id="ucc-dispute-sheet-form" onSubmit={handleSubmitDispute} className="space-y-4">
+        <form id="ucc-dispute-sheet-form" onSubmit={handleSubmitDispute} className="space-y-3">
           {disputeErr && (
-            <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
+            <div className="p-2 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
               {disputeErr}
             </div>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-1 gap-2.5">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Personel Terkait</label>
+              <label className="block text-[11px] font-medium text-slate-700 mb-1">Personel Terkait</label>
               <Select
                 value={disputeEmpId}
                 onChange={(e) => setDisputeEmpId(e.target.value)}
-                className="w-full px-3 rounded-md border border-slate-300 bg-white text-[13px]"
+                className="w-full px-2.5 rounded-md border border-slate-300 bg-white text-xs sm:text-[13px]"
               >
-                <option value="">Umum / Seluruh Tim</option>
+                <option value="">Umum / Tim</option>
                 {liveCalc.lines.map((l) => (
                   <option key={l.karyawanId} value={l.karyawanId}>
                     {l.nama}
@@ -1387,7 +1616,7 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
               </Select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Tanggal Kejadian</label>
+              <label className="block text-[11px] font-medium text-slate-700 mb-1">Tanggal Kejadian</label>
               <SingleDatePicker
                 value={disputeDate}
                 onChange={setDisputeDate}
@@ -1399,16 +1628,16 @@ export function UccInvoiceView({ activeTab, onChangeTab }: UccInvoiceViewProps) 
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-[11px] font-medium text-slate-700 mb-1">
               Catatan Ketidaksesuaian*
             </label>
             <textarea
               required
-              rows={5}
+              rows={2}
               value={disputeNote}
               onChange={(e) => setDisputeNote(e.target.value)}
-              placeholder="Contoh: Tanggal 12 Des personel hadir penuh sampai pukul 20:00, mohon koreksi data absensi."
-              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px] min-h-[120px]"
+              placeholder="Contoh: Tgl 12 Des hadir penuh sampai 20:00, mohon koreksi."
+              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px] min-h-[68px]"
             />
           </div>
         </form>

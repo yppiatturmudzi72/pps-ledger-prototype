@@ -42,7 +42,7 @@ const REG_STEPS = [
 
 export function LoginView() {
   const { login, registerEmployee, data } = useApp();
-  const [loginMode, setLoginMode] = useState<"employee" | "staff">("employee");
+  const [loginMode, setLoginMode] = useState<"nik" | "mitra">("nik");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
@@ -91,6 +91,7 @@ export function LoginView() {
 
   const businessMode = data.settings.businessMode || "hybrid";
   const outsourcingEnabled = businessMode !== "direct";
+  const effectiveLoginMode: "nik" | "mitra" = outsourcingEnabled ? loginMode : "nik";
   const demoStaffAccounts = (
     data.staffAccounts && data.staffAccounts.length > 0
       ? data.staffAccounts
@@ -222,19 +223,20 @@ export function LoginView() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (loginMode === "employee" && identifier.length !== 16) {
-      setError("NIK Karyawan wajib tepat 16 digit angka.");
+    if (effectiveLoginMode === "nik" && identifier.length !== 16) {
+      setError("NIK Karyawan / Staff Pusat wajib tepat 16 digit angka.");
       return;
     }
-    const res = login(identifier, password);
+    const res = login(identifier, password, effectiveLoginMode);
     if (!res.ok) setError(res.error || "Gagal masuk.");
   };
 
-  const quickLogin = (u: string, p: string) => {
+  const quickLogin = (u: string, p: string, mode: "nik" | "mitra" = "nik") => {
+    setLoginMode(mode);
     setIdentifier(u);
     setPassword(p);
     setError(null);
-    const res = login(u, p);
+    const res = login(u, p, mode);
     if (!res.ok) setError(res.error || "Gagal masuk dengan akun demo.");
   };
 
@@ -244,8 +246,7 @@ export function LoginView() {
       data.employees.find((e) => e.status === "Aktif");
     const nik = demoEmp ? demoEmp.nik : DEMO_EMPLOYEE_LOGIN.username;
     const pw = demoEmp ? demoEmp.password : DEMO_EMPLOYEE_LOGIN.password;
-    setLoginMode("employee");
-    quickLogin(nik, pw);
+    quickLogin(nik, pw, "nik");
   };
 
   return (
@@ -272,45 +273,45 @@ export function LoginView() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 p-1 rounded-md bg-slate-100 border border-slate-200 text-sm font-medium">
-            <button
-              type="button"
-              onClick={() => {
-                setLoginMode("employee");
-                setIdentifier("");
-                setError(null);
-              }}
-              className={`py-2 rounded transition cursor-pointer ${
-                loginMode === "employee" ? "bg-white text-brand font-semibold shadow-xs" : "text-slate-600"
-              }`}
-            >
-              Karyawan (NIK)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setLoginMode("staff");
-                setIdentifier("");
-                setError(null);
-              }}
-              className={`py-2 rounded transition cursor-pointer ${
-                loginMode === "staff" ? "bg-white text-brand font-semibold shadow-xs" : "text-slate-600"
-              }`}
-            >
-              {outsourcingEnabled ? "Admin / PIC Mitra" : "Admin / Korlap"}
-            </button>
-          </div>
+          {outsourcingEnabled && (
+            <div className="grid grid-cols-2 p-1 rounded-md bg-slate-100 border border-slate-200 text-sm font-medium">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode("nik");
+                  setIdentifier("");
+                  setError(null);
+                }}
+                className={`py-2 rounded transition cursor-pointer ${
+                  effectiveLoginMode === "nik" ? "bg-white text-brand font-semibold shadow-xs" : "text-slate-600"
+                }`}
+              >
+                Karyawan &amp; Staff (NIK)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode("mitra");
+                  setIdentifier("");
+                  setError(null);
+                }}
+                className={`py-2 rounded transition cursor-pointer ${
+                  effectiveLoginMode === "mitra" ? "bg-white text-brand font-semibold shadow-xs" : "text-slate-600"
+                }`}
+              >
+                PIC Mitra
+              </button>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4" autoComplete="off">
             <div>
               <label htmlFor="login-id" className="block text-[13px] font-medium text-slate-700 mb-1.5">
-                {loginMode === "employee"
-                  ? "NIK Karyawan (16 Digit)"
-                  : outsourcingEnabled
-                    ? "NIK Staff Internal (16 Digit) / Username PIC Mitra"
-                    : "NIK Staff Internal (16 Digit)"}
+                {effectiveLoginMode === "nik"
+                  ? "NIK Karyawan / Staff Pusat (16 Digit)"
+                  : "Username PIC Mitra"}
               </label>
-              {loginMode === "employee" ? (
+              {effectiveLoginMode === "nik" ? (
                 <NumericInput
                   id="login-id"
                   value={identifier}
@@ -330,7 +331,7 @@ export function LoginView() {
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder={outsourcingEnabled ? "3204990101850000 atau mitra_jnt" : "3204990101850000"}
+                    placeholder="mitra_jnt"
                     className="w-full pl-9 pr-3 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-brand tabular"
                   />
                 </div>
@@ -376,7 +377,7 @@ export function LoginView() {
               Masuk
             </button>
 
-            {loginMode === "employee" && (
+            {effectiveLoginMode === "nik" && (
               <div className="text-center text-[13px] text-slate-600 pt-0.5">
                 Belum punya akun karyawan?{" "}
                 <button
@@ -423,7 +424,7 @@ export function LoginView() {
                     <button
                       key={acc.id}
                       type="button"
-                      onClick={() => quickLogin(acc.username, pw)}
+                      onClick={() => quickLogin(acc.username, pw, "nik")}
                       className="w-full text-left p-3 rounded-md border border-slate-200 hover:border-brand hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
                     >
                       <div className="min-w-0">
@@ -449,10 +450,7 @@ export function LoginView() {
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() => {
-                        setLoginMode("staff");
-                        quickLogin(m.username, m.password);
-                      }}
+                      onClick={() => quickLogin(m.username, m.password, "mitra")}
                       className="w-full text-left p-3 rounded-md border border-brand/30 bg-brand/[0.02] hover:border-brand hover:bg-brand/5 transition flex items-center justify-between gap-2 cursor-pointer"
                     >
                       <div className="min-w-0">
@@ -464,7 +462,7 @@ export function LoginView() {
                         </div>
                       </div>
                       <div className="text-right shrink-0 tabular text-xs text-slate-600">
-                        <div>ID: <strong className="text-slate-900">{m.username}</strong></div>
+                        <div>User: <strong className="text-slate-900">{m.username}</strong></div>
                         <div>PW: <strong className="text-slate-900">{m.password}</strong></div>
                       </div>
                     </button>
@@ -568,7 +566,7 @@ export function LoginView() {
                   type="button"
                   onClick={() => {
                     setShowRegister(false);
-                    setLoginMode("employee");
+                    setLoginMode("nik");
                     setIdentifier(regNik);
                     setPassword("");
                   }}

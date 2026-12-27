@@ -95,6 +95,8 @@
   #print-slip-area,
   #print-slip-area * {
     visibility: visible !important;
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
   }
 
   #print-slip-area {
@@ -345,4 +347,36 @@ input[type="time"]::-webkit-date-and-time-value {
   overflow-x: hidden;
   overscroll-behavior: contain;
   touch-action: pan-y;
+}
+
+@keyframes download-bob {
+  0%, 100% {
+    transform: translateY(-2px);
+  }
+  50% {
+    transform: translateY(2.5px);
+  }
+}
+
+@keyframes check-pop {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-download-bob {
+  animation: download-bob 0.45s ease-in-out infinite;
+}
+
+.animate-check-pop {
+  animation: check-pop 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

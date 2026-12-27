@@ -12,6 +12,7 @@ import { ProofModal, StatusBadge, WhatsAppModal } from "./ui";
 import { KasbonDocumentPrintModal, type KasbonDocMode } from "./KasbonDocumentPrintModal";
 import { NumericInput } from "./NumericInput";
 import { buildLoanInstallmentSchedule } from "@/lib/hrPayrollExtras";
+import { BottomSheet } from "./BottomSheet";
 
 export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?: string; initialLokasi?: string }) {
   const { data, processLoan, disburseLoan, rejectLoan, createLoan, showToast } = useApp();
@@ -412,94 +413,153 @@ export function KoperasiView({ initialStatus, initialLokasi }: { initialStatus?:
         </div>
       )}
 
-      {/* Manual Admin Loan Modal */}
-      {showManual && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onClick={(e) => e.target === e.currentTarget && setShowManual(false)}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const res = createLoan(manualEmpId, manualNom, manualNote, true, manualTenor);
-              if (!res.ok) setManualErr(res.error || "Gagal");
-              else { setManualNote(""); setManualTenor(1); setShowManual(false); }
-            }}
-            className="bg-white border border-slate-200 rounded-lg w-full max-w-md p-5 space-y-3.5 text-sm"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-base text-slate-900">Catat Kasbon Manual</h3>
-              <button type="button" onClick={() => setShowManual(false)} aria-label="Tutup" className="p-2 -m-1 rounded-md border border-slate-200 cursor-pointer hover:bg-slate-50"><X className="w-4 h-4" /></button>
+      {/* Manual Admin Loan Drawer / Bottom Sheet (seragam dengan Tambah Sanggahan) */}
+      <BottomSheet
+        open={showManual}
+        onClose={() => setShowManual(false)}
+        title={
+          <>
+            <Plus className="w-4 h-4 text-brand shrink-0" />
+            <span>Catat Kasbon Manual</span>
+          </>
+        }
+        subtitle={`Periode ${fmtMonthId(CURRENT_PERIOD)} · Input langsung admin`}
+        footer={
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowManual(false)}
+              className="btn-field px-4 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="manual-kasbon-sheet-form"
+              className="btn-field px-4 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+            >
+              Simpan Kasbon
+            </button>
+          </div>
+        }
+      >
+        <form
+          id="manual-kasbon-sheet-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const res = createLoan(manualEmpId, manualNom, manualNote, true, manualTenor);
+            if (!res.ok) setManualErr(res.error || "Gagal");
+            else {
+              setManualErr(null);
+              setManualNote("");
+              setManualTenor(1);
+              setShowManual(false);
+            }
+          }}
+          className="space-y-3 text-sm"
+        >
+          {manualErr && (
+            <div className="p-2 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs">
+              {manualErr}
             </div>
-            {manualErr && <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-[13px]">{manualErr}</div>}
-            <div>
-              <label className="block text-[13px] font-medium text-slate-700 mb-1">Karyawan</label>
-              <Select value={manualEmpId} onChange={(e) => setManualEmpId(e.target.value)} className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white">
-                {data.employees.filter((e) => e.status === "Aktif").map((e) => <option key={e.id} value={e.id}>{e.nama}</option>)}
-              </Select>
-              <div className="text-xs text-slate-500 tabular mt-1.5">
-                Basis ({manualSum.limitBasis === "net_before_kasbon" ? "Gaji Bersih" : "Gaji Kotor"}): {fmtRp(manualSum.basisGajiLimit)} &bull; Sisa limit:{" "}
-                <strong className="text-slate-900">{fmtRp(manualSum.sisaLimit)}</strong>
-              </div>
+          )}
+          <div>
+            <label className="block text-[11px] font-medium text-slate-700 mb-1">Karyawan</label>
+            <Select
+              value={manualEmpId}
+              onChange={(e) => setManualEmpId(e.target.value)}
+              className="w-full px-2.5 rounded-md border border-slate-300 bg-white text-xs sm:text-[13px]"
+            >
+              {data.employees
+                .filter((e) => e.status === "Aktif")
+                .map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.nama}
+                  </option>
+                ))}
+            </Select>
+            <div className="text-[11px] text-slate-500 tabular mt-1">
+              Basis ({manualSum.limitBasis === "net_before_kasbon" ? "Gaji Bersih" : "Gaji Kotor"}):{" "}
+              {fmtRp(manualSum.basisGajiLimit)} &middot; Sisa limit:{" "}
+              <strong className="text-slate-900">{fmtRp(manualSum.sisaLimit)}</strong>
             </div>
-            <div>
-              <label className="block text-[13px] font-medium text-slate-700 mb-1">Nominal Pinjaman*</label>
-              <NumericInput
-                value={manualNom ? String(manualNom) : ""}
-                onValueChange={(digits) => setManualNom(digits ? Number(digits) : 0)}
-                maxLength={8}
-                formatThousands
-                prefix="Rp"
-                required
-                placeholder="200.000"
-                className="w-full px-3 py-2 rounded-md border border-slate-300"
-              />
-              {manualNom > 0 && (() => {
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-slate-700 mb-1">
+              Nominal Pinjaman*
+            </label>
+            <NumericInput
+              value={manualNom ? String(manualNom) : ""}
+              onValueChange={(digits) => setManualNom(digits ? Number(digits) : 0)}
+              maxLength={8}
+              formatThousands
+              prefix="Rp"
+              required
+              placeholder="200.000"
+              className="w-full px-2.5 rounded-md border border-slate-300"
+            />
+            {manualNom > 0 &&
+              (() => {
                 const bp = Math.max(0, Number(data.settings.loanInterestPercent) || 0);
                 const bn = Math.round((manualNom * bp) / 100);
                 const totPot = manualNom + bn;
                 const sc = buildLoanInstallmentSchedule(CURRENT_PERIOD, totPot, manualTenor);
                 return (
                   <div className="text-[11px] text-slate-500 tabular mt-1">
-                    Transfer: <strong className="text-slate-800">{fmtRp(Math.max(0, manualNom - data.settings.flatAdminFee))}</strong>
-                    {bp > 0 ? <> &bull; Bunga {bp}%: <strong className="text-slate-800">{fmtRp(bn)}</strong></> : null}
-                    {" "}&bull; Potong:{" "}
+                    Transfer:{" "}
+                    <strong className="text-slate-800">
+                      {fmtRp(Math.max(0, manualNom - data.settings.flatAdminFee))}
+                    </strong>
+                    {bp > 0 ? (
+                      <>
+                        {" "}
+                        &middot; Bunga {bp}%: <strong className="text-slate-800">{fmtRp(bn)}</strong>
+                      </>
+                    ) : null}{" "}
+                    &middot; Potong:{" "}
                     <strong className="text-brand">
                       {sc.tenor > 1 ? `${fmtRp(sc.installmentPerMonth)}/bln × ${sc.tenor}` : fmtRp(totPot)}
                     </strong>
                   </div>
                 );
               })()}
-            </div>
-            {maxLoanTenor > 1 && (
-              <div>
-                <label className="block text-[13px] font-medium text-slate-700 mb-1">Tenor Cicilan Payroll</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {Array.from({ length: maxLoanTenor }, (_, idx) => idx + 1).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setManualTenor(t)}
-                      className={`px-3 py-1.5 rounded-md border text-xs font-semibold tabular cursor-pointer transition ${
-                        manualTenor === t
-                          ? "border-brand bg-brand text-white"
-                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                      }`}
-                    >
-                      {t === 1 ? "1 Bln (Lunas)" : `${t} Bln`}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+          </div>
+          {maxLoanTenor > 1 && (
             <div>
-              <label className="block text-[13px] font-medium text-slate-700 mb-1">Catatan</label>
-              <input type="text" required value={manualNote} onChange={(e) => setManualNote(e.target.value)} placeholder="Alasan input manual..." className="w-full px-3 py-2 rounded-md border border-slate-300" />
+              <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                Tenor Cicilan Payroll
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {Array.from({ length: maxLoanTenor }, (_, idx) => idx + 1).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setManualTenor(t)}
+                    className={`px-2.5 py-1.5 rounded-md border text-[11px] font-semibold tabular cursor-pointer transition ${
+                      manualTenor === t
+                        ? "border-brand bg-brand text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {t === 1 ? "1 Bln (Lunas)" : `${t} Bln`}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setShowManual(false)} className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium hover:bg-slate-50 cursor-pointer">Batal</button>
-              <button type="submit" className="px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer">Simpan</button>
-            </div>
-          </form>
-        </div>
-      )}
+          )}
+          <div>
+            <label className="block text-[11px] font-medium text-slate-700 mb-1">Catatan</label>
+            <input
+              type="text"
+              required
+              value={manualNote}
+              onChange={(e) => setManualNote(e.target.value)}
+              placeholder="Alasan input manual..."
+              className="w-full px-2.5 rounded-md border border-slate-300 text-xs sm:text-[13px]"
+            />
+          </div>
+        </form>
+      </BottomSheet>
 
       {viewProof && (
         <ProofModal loan={viewProof} empName={data.employees.find((e) => e.id === viewProof.karyawanId)?.nama || "-"} onClose={() => setViewProof(null)} />

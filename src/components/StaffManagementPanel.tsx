@@ -52,6 +52,7 @@ import {
 } from "@/lib/payrollConfig";
 import Select from "./Select";
 import { NumericInput } from "./NumericInput";
+import Pager, { usePaged } from "./Pager";
 
 interface AllowanceDraft {
   id: string;
@@ -173,6 +174,8 @@ export function StaffManagementPanel() {
   const [staffImportRows, setStaffImportRows] = useState<StaffExcelImportRow[]>([]);
   const [staffImportParseErr, setStaffImportParseErr] = useState<string | null>(null);
   const [staffImportResultErrors, setStaffImportResultErrors] = useState<string[]>([]);
+  const [staffStep, setStaffStep] = useState<1 | 2 | 3>(1);
+  const pgStaff = usePaged(staffList, 8);
 
   // Panel terpusat: Kebijakan Potongan Staff Internal (atur sekali, berlaku ke semua staff)
   const [policyOpen, setPolicyOpen] = useState(false);
@@ -244,6 +247,7 @@ export function StaffManagementPanel() {
   const openAddModal = () => {
     setFormError(null);
     setShowCustomPerms(false);
+    setStaffStep(1);
     setForm({
       nama: "",
       jabatan: "",
@@ -278,6 +282,7 @@ export function StaffManagementPanel() {
     const hasCustom = Boolean(acc.customPermissions && acc.customPermissions.length > 0);
     setFormError(null);
     setShowCustomPerms(hasCustom);
+    setStaffStep(1);
     setForm({
       id: acc.id,
       nama: acc.nama,
@@ -931,7 +936,7 @@ export function StaffManagementPanel() {
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {/* Mobile Cards */}
         <div className="divide-y divide-slate-100 md:hidden">
-          {staffList.map((acc) => {
+          {pgStaff.rows.map((acc) => {
             const meta = getStaffRoleMeta(acc.role, businessMode);
             const linkedEmp = acc.linkedEmployeeId ? empMap.get(acc.linkedEmployeeId) : undefined;
             const pkg = linkedEmp?.staffSalaryPackage;
@@ -1052,7 +1057,7 @@ export function StaffManagementPanel() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {staffList.map((acc) => {
+              {pgStaff.rows.map((acc) => {
                 const meta = getStaffRoleMeta(acc.role, businessMode);
                 const linkedEmp = acc.linkedEmployeeId ? empMap.get(acc.linkedEmployeeId) : undefined;
                 const pkg = linkedEmp?.staffSalaryPackage;
@@ -1184,6 +1189,7 @@ export function StaffManagementPanel() {
           </table>
         </div>
       </div>
+      <Pager p={pgStaff.pager} />
 
       {/* Modal Tambah / Edit Staff */}
       {modalOpen && form && (
@@ -1210,6 +1216,52 @@ export function StaffManagementPanel() {
               </button>
             </div>
 
+            {/* Progress Bar Wizard */}
+            <div className="px-5 py-3 border-b border-slate-200 bg-white space-y-2 shrink-0">
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  { step: 1 as const, label: "Identitas & Login" },
+                  { step: 2 as const, label: "Role & Akses" },
+                  { step: 3 as const, label: "Absensi & Gaji" },
+                ]).map((item) => {
+                  const active = staffStep === item.step;
+                  const done = staffStep > item.step;
+                  return (
+                    <button
+                      key={item.step}
+                      type="button"
+                      onClick={() => {
+                        setFormError(null);
+                        setStaffStep(item.step);
+                      }}
+                      className={`flex items-center gap-1.5 text-left text-xs font-semibold cursor-pointer transition ${
+                        active ? "text-brand" : done ? "text-emerald-700" : "text-slate-400 hover:text-slate-600"
+                      }`}
+                    >
+                      <span
+                        className={`w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${
+                          active
+                            ? "bg-brand text-white"
+                            : done
+                            ? "bg-emerald-600 text-white"
+                            : "bg-slate-200 text-slate-600"
+                        }`}
+                      >
+                        {item.step}
+                      </span>
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-brand transition-all duration-300"
+                  style={{ width: `${(staffStep / 3) * 100}%` }}
+                />
+              </div>
+            </div>
+
             <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-5 text-sm">
               {formError && (
                 <div className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 text-xs flex items-center gap-1.5">
@@ -1219,7 +1271,7 @@ export function StaffManagementPanel() {
               )}
 
               {/* Bagian 1: Identitas & Login */}
-              <div className="space-y-3">
+              <div className={`space-y-3 ${staffStep === 1 ? "block" : "hidden"}`}>
                 <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                   <Briefcase className="w-3.5 h-3.5 text-brand" />
                   1. Identitas &amp; Akun Login
@@ -1291,6 +1343,9 @@ export function StaffManagementPanel() {
                       placeholder="3204990105940001"
                       className="w-full px-3 rounded-md border border-slate-300 text-sm font-mono tabular focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
                     />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Login otomatis menggunakan NIK 16 digit (tanpa membuat username).
+                    </p>
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -1308,7 +1363,7 @@ export function StaffManagementPanel() {
               </div>
 
               {/* Bagian 2: Template Role & Hak Akses */}
-              <div className="space-y-3 pt-4 border-t border-slate-200">
+              <div className={`space-y-3 ${staffStep === 2 ? "block" : "hidden"}`}>
                 <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-brand" />
                   2. Template Role &amp; Cakupan Lokasi
@@ -1435,7 +1490,7 @@ export function StaffManagementPanel() {
               </div>
 
               {/* Bagian 3: Absensi & Payroll Internal */}
-              <div className="space-y-3 pt-4 border-t border-slate-200">
+              <div className={`space-y-3 ${staffStep === 3 ? "block" : "hidden"}`}>
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
@@ -1837,23 +1892,73 @@ export function StaffManagementPanel() {
                 })()}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setModalOpen(false);
-                    setForm(null);
-                  }}
-                  className="px-4 py-2 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-md bg-brand text-white hover:bg-brand-hover text-xs font-semibold cursor-pointer"
-                >
-                  {form.id ? "Simpan Perubahan" : "Buat Akun Staff"}
-                </button>
+              <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-200">
+                <div className="text-[11px] font-medium text-slate-500 tabular">
+                  Langkah {staffStep} dari 3
+                </div>
+                <div className="flex items-center gap-2">
+                  {staffStep > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormError(null);
+                        setStaffStep((prev) => (prev === 3 ? 2 : 1));
+                      }}
+                      className="px-4 py-2 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer"
+                    >
+                      Sebelumnya
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModalOpen(false);
+                        setForm(null);
+                      }}
+                      className="px-4 py-2 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                  )}
+
+                  {staffStep < 3 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormError(null);
+                        if (staffStep === 1) {
+                          if (!form.nama.trim()) {
+                            setFormError("Nama Lengkap wajib diisi sebelum melanjutkan.");
+                            return;
+                          }
+                          if (!form.jabatan.trim()) {
+                            setFormError("Jabatan / Posisi wajib diisi sebelum melanjutkan.");
+                            return;
+                          }
+                          if (form.username.replace(/\D/g, "").length !== 16) {
+                            setFormError("NIK (ID Login) harus 16 digit sebelum melanjutkan.");
+                            return;
+                          }
+                          if (form.password.trim().length < 4) {
+                            setFormError("Password login minimal 4 karakter.");
+                            return;
+                          }
+                        }
+                        setStaffStep((prev) => (prev === 1 ? 2 : 3));
+                      }}
+                      className="px-4 py-2 rounded-md bg-brand text-white hover:bg-brand-hover text-xs font-semibold cursor-pointer"
+                    >
+                      Lanjut
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-md bg-brand text-white hover:bg-brand-hover text-xs font-semibold cursor-pointer"
+                    >
+                      {form.id ? "Simpan Perubahan" : "Buat Akun Staff"}
+                    </button>
+                  )}
+                </div>
               </div>
             </form>
           </div>
@@ -2071,7 +2176,7 @@ export function StaffManagementPanel() {
                             return {
                               nama: r.nama || r.nama_lengkap || "",
                               jabatan: r.jabatan || r.posisi || r.jabatan_posisi || "",
-                              username: r.nik || r.nik_login || r.nik_16_digit || r.username || r.username_login || r.user || "",
+                              username: r.nik || r.nik_login || r.nik_16_digit || "",
                               password: r.password || r.password_login || r.sandi || "",
                               role: r.role || r.template_role || r.hak_akses || "",
                               noHp: r.no_hp || r.nohp || r.hp || r.telepon || r.no_hp_wa || "",

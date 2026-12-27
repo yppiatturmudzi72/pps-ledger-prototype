@@ -174,7 +174,7 @@ export default function Select({
           >
             {options.map((o, i) => (
               <div
-                key={o.value + i}
+                key={`${i}:${o.value}`}
                 role="option"
                 aria-selected={o.value === cur}
                 onMouseEnter={() => setHi(i)}

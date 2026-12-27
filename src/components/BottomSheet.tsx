@@ -21,8 +21,8 @@ export function BottomSheet({
   subtitle,
   children,
   footer,
-  maxWidthClass = "max-w-2xl",
-  sideWidthClass = "max-w-lg",
+  maxWidthClass = "max-w-xl",
+  sideWidthClass = "w-[clamp(300px,25vw,380px)]",
 }: BottomSheetProps) {
   const [mounted, setMounted] = useState(open);
   const [visible, setVisible] = useState(false);
@@ -34,6 +34,7 @@ export function BottomSheet({
   const dragStartYRef = useRef<number | null>(null);
   const dragMovedRef = useRef(false);
   const closeTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(open);
 
   // Detect PC/Laptop (>= 1024px) for right side-drawer vs mobile/tablet bottom-sheet
   useEffect(() => {
@@ -52,6 +53,7 @@ export function BottomSheet({
       closeTimerRef.current = null;
     }
     if (open) {
+      mountedRef.current = true;
       setMounted(true);
       setExpanded(false);
       setDragDeltaY(0);
@@ -64,15 +66,16 @@ export function BottomSheet({
         window.cancelAnimationFrame(raf1);
         if (raf2) window.cancelAnimationFrame(raf2);
       };
-    } else if (mounted) {
+    } else if (mountedRef.current) {
       setVisible(false);
       closeTimerRef.current = window.setTimeout(() => {
+        mountedRef.current = false;
         setMounted(false);
         setExpanded(false);
         setDragDeltaY(0);
       }, 280);
     }
-  }, [open, mounted]);
+  }, [open]);
 
   const requestClose = useCallback(() => {
     onClose();
@@ -89,14 +92,14 @@ export function BottomSheet({
 
   if (!mounted) return null;
 
-  // PC / Laptop: Slide-over Side Drawer from the right
+  // PC / Laptop: Compact ~1/4-width slide-over Side Drawer from the right
   if (isDesktop) {
     return (
       <div
         role="dialog"
         aria-modal="true"
         className={`fixed inset-0 z-50 flex items-stretch justify-end transition-colors duration-300 ${
-          visible ? "bg-slate-900/45 backdrop-blur-[1.5px]" : "bg-slate-900/0 pointer-events-none"
+          visible ? "bg-slate-900/15" : "bg-slate-900/0 pointer-events-none"
         }`}
         onClick={(e) => {
           if (e.target === e.currentTarget) requestClose();
@@ -106,16 +109,16 @@ export function BottomSheet({
           style={{
             transform: visible ? "translateX(0)" : "translateX(100%)",
           }}
-          className={`w-full ${sideWidthClass} h-full bg-white border-l border-slate-200 shadow-2xl flex flex-col transition-transform duration-300 ease-out`}
+          className={`${sideWidthClass} max-w-[92vw] h-full bg-white border-l border-slate-200 shadow-2xl flex flex-col transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]`}
         >
           {/* Drawer Header */}
-          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
-              <h3 className="font-semibold text-[15px] text-slate-900 flex items-center gap-2">
+              <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
                 {title}
               </h3>
               {subtitle && (
-                <p className="text-xs text-slate-500 mt-0.5 truncate">{subtitle}</p>
+                <p className="text-[11px] text-slate-500 mt-0.5 truncate">{subtitle}</p>
               )}
             </div>
             <button
@@ -129,11 +132,11 @@ export function BottomSheet({
           </div>
 
           {/* Scrollable Body */}
-          <div className="flex-1 overflow-y-auto px-5 py-5 min-h-0">{children}</div>
+          <div className="flex-1 overflow-y-auto px-4 py-4 min-h-0">{children}</div>
 
           {/* Sticky Footer */}
           {footer && (
-            <div className="px-5 py-4 border-t border-slate-200 bg-white shrink-0">
+            <div className="px-4 py-3 border-t border-slate-200 bg-white shrink-0">
               {footer}
             </div>
           )}
@@ -142,26 +145,26 @@ export function BottomSheet({
     );
   }
 
-  // Mobile / Tablet: Draggable Bottom Sheet
-  const baseVh = expanded ? 90 : 60;
+  // Mobile / Tablet: Compact ~1/4–1/3 Bottom Sheet (drag up to expand to 80%)
+  const baseVh = expanded ? 78 : 34;
   const vhPx = typeof window !== "undefined" ? window.innerHeight : 800;
 
-  let liveHeightStyle: string = `${baseVh}dvh`;
+  let liveHeightStyle: string | undefined = expanded ? "78dvh" : undefined;
   let liveTranslateY = 0;
 
   if (dragging) {
     if (dragDeltaY < 0) {
       const extraVh = (Math.abs(dragDeltaY) / vhPx) * 100;
-      liveHeightStyle = `${Math.min(94, baseVh + extraVh)}dvh`;
+      liveHeightStyle = `${Math.min(86, baseVh + extraVh)}dvh`;
     } else if (dragDeltaY > 0) {
       if (expanded) {
         const reducedVh = (dragDeltaY / vhPx) * 100;
         const targetVh = baseVh - reducedVh;
-        if (targetVh >= 56) {
+        if (targetVh >= 32) {
           liveHeightStyle = `${targetVh}dvh`;
         } else {
-          liveHeightStyle = "56dvh";
-          liveTranslateY = ((56 - targetVh) / 100) * vhPx;
+          liveHeightStyle = "32dvh";
+          liveTranslateY = ((32 - targetVh) / 100) * vhPx;
         }
       } else {
         liveTranslateY = dragDeltaY;
@@ -207,13 +210,13 @@ export function BottomSheet({
       return;
     }
 
-    if (delta < -48) {
+    if (delta < -44) {
       setExpanded(true);
-    } else if (delta > 110 && !expanded) {
+    } else if (delta > 85 && !expanded) {
       requestClose();
-    } else if (expanded && delta > 220) {
+    } else if (expanded && delta > 180) {
       requestClose();
-    } else if (expanded && delta > 55) {
+    } else if (expanded && delta > 48) {
       setExpanded(false);
     }
   };
@@ -223,7 +226,7 @@ export function BottomSheet({
       role="dialog"
       aria-modal="true"
       className={`fixed inset-0 z-50 flex items-end justify-center transition-colors duration-300 ${
-        visible ? "bg-slate-900/45 backdrop-blur-[1.5px]" : "bg-slate-900/0 pointer-events-none"
+        visible ? "bg-slate-900/15" : "bg-slate-900/0 pointer-events-none"
       }`}
       onClick={(e) => {
         if (e.target === e.currentTarget) requestClose();
@@ -234,8 +237,12 @@ export function BottomSheet({
           height: liveHeightStyle,
           transform: visible ? `translateY(${liveTranslateY}px)` : "translateY(100%)",
         }}
-        className={`w-full ${maxWidthClass} bg-white rounded-t-2xl border-t border-x border-slate-200 shadow-2xl flex flex-col max-h-[94dvh] min-h-[340px] ${
-          dragging ? "transition-none" : "transition-[transform,height] duration-300 ease-out"
+        className={`w-full ${maxWidthClass} bg-white rounded-t-2xl border-t border-x border-slate-200 shadow-2xl flex flex-col ${
+          expanded ? "max-h-[86dvh]" : "max-h-[44dvh]"
+        } ${
+          dragging
+            ? "transition-none"
+            : "transition-[transform,max-height,height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
         }`}
       >
         {/* Draggable Top Region (Handle + Header) */}
@@ -250,30 +257,30 @@ export function BottomSheet({
           {/* Drag Handle Pill */}
           <div
             title={expanded ? "Tarik ke bawah untuk memperkecil" : "Tarik ke atas untuk memperluas"}
-            className="pt-3 pb-2 px-4 flex flex-col items-center justify-center gap-1"
+            className="pt-2.5 pb-1.5 px-4 flex flex-col items-center justify-center"
           >
-            <div className="w-12 h-1.5 rounded-full bg-slate-300 hover:bg-slate-400 transition" />
+            <div className="w-10 h-1 rounded-full bg-slate-300 hover:bg-slate-400 transition" />
           </div>
 
           {/* Sheet Header */}
-          <div className="px-5 pb-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div className="px-4 pb-2.5 border-b border-slate-200 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="font-semibold text-[15px] text-slate-900 flex items-center gap-2">
+              <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
                 {title}
               </h3>
               {subtitle && (
-                <p className="text-xs text-slate-500 mt-0.5 truncate">{subtitle}</p>
+                <p className="text-[11px] text-slate-500 mt-0.5 truncate">{subtitle}</p>
               )}
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
-                aria-label={expanded ? "Perkecil tampilan" : "Tarik penuh ke atas"}
+                aria-label={expanded ? "Perkecil tampilan" : "Perluas ke atas"}
                 title={expanded ? "Perkecil" : "Perluas ke atas"}
                 className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-800 cursor-pointer"
               >
-                {expanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+                {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
               </button>
               <button
                 type="button"
@@ -281,18 +288,18 @@ export function BottomSheet({
                 aria-label="Tutup panel"
                 className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-800 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 min-h-0">{children}</div>
+        <div className="flex-1 overflow-y-auto px-4 py-3 min-h-0">{children}</div>
 
         {/* Optional Sticky Footer */}
         {footer && (
-          <div className="px-5 py-3.5 border-t border-slate-200 bg-white shrink-0 safe-pb">
+          <div className="px-4 py-2.5 border-t border-slate-200 bg-white shrink-0 safe-pb">
             {footer}
           </div>
         )}

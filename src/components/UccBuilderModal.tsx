@@ -936,37 +936,37 @@ export function UccBuilderModal({ location, onClose, onSave }: UccBuilderModalPr
         </div>
 
         {/* Footer */}
-        <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5 shrink-0 bg-white">
-          <div className="flex items-center gap-2">
+        <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shrink-0 bg-white">
+          <div className={`grid gap-2 w-full sm:w-auto sm:flex sm:items-center ${step < 5 ? "grid-cols-2" : "grid-cols-1"}`}>
             <button
               type="button"
               disabled={step === 1}
               onClick={() => setStep((s) => Math.max(1, s - 1) as BuilderStep)}
-              className="btn-field inline-flex items-center gap-1 px-3.5 rounded-md border border-slate-300 text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+              className="btn-field w-full sm:w-auto inline-flex items-center justify-center gap-1 px-3.5 rounded-md border border-slate-300 text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
             >
-              <ChevronLeft className="w-4 h-4" /> Sebelumnya
+              <ChevronLeft className="w-4 h-4 shrink-0" /> Sebelumnya
             </button>
             {step < 5 && (
               <button
                 type="button"
                 onClick={() => setStep((s) => Math.min(5, s + 1) as BuilderStep)}
-                className="btn-field inline-flex items-center gap-1 px-3.5 rounded-md border border-brand bg-brand/5 text-brand text-[13px] font-semibold hover:bg-brand/10 cursor-pointer whitespace-nowrap"
+                className="btn-field w-full sm:w-auto inline-flex items-center justify-center gap-1 px-3.5 rounded-md border border-brand bg-brand/5 text-brand text-[13px] font-semibold hover:bg-brand/10 cursor-pointer whitespace-nowrap"
               >
-                Lanjut <ChevronRight className="w-4 h-4" />
+                Lanjut <ChevronRight className="w-4 h-4 shrink-0" />
               </button>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={onClose}
-              className="btn-field px-4 rounded-md border border-slate-300 text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+              className="btn-field px-4 rounded-md border border-slate-300 text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="btn-field px-4 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+              className="btn-field flex-1 sm:flex-initial px-4 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
             >
               Simpan Konfigurasi UCC
             </button>

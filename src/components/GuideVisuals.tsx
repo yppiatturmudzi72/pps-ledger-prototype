@@ -702,12 +702,12 @@ export function WireframeScreenPreview({
             <div className="text-[9.5px] text-slate-500">Sistem HRIS (Human Resource Information System)</div>
           </div>
           <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-100 rounded border border-slate-200 text-center text-[10px]">
-            <div className="bg-white text-brand font-semibold py-1 rounded">Karyawan (NIK)</div>
-            <div className="text-slate-500 py-1">Admin / PIC Mitra</div>
+            <div className="bg-white text-brand font-semibold py-1 rounded">Karyawan &amp; Staff (NIK)</div>
+            <div className="text-slate-500 py-1">PIC Mitra</div>
           </div>
           <div className="space-y-1.5">
             <div>
-              <div className="text-[9.5px] text-slate-600 mb-0.5">NIK 16 Digit / Username</div>
+              <div className="text-[9.5px] text-slate-600 mb-0.5">NIK Karyawan / Staff Pusat (16 Digit)</div>
               <div className="px-2 py-1.5 rounded border border-slate-300 bg-slate-50 text-slate-700 tabular">
                 3204011205960001
               </div>

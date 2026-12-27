@@ -49,6 +49,8 @@ import {
 import { NumericInput } from "./NumericInput";
 import { UccBuilderModal } from "./UccBuilderModal";
 import { StaffManagementPanel } from "./StaffManagementPanel";
+import Pager, { usePaged } from "./Pager";
+import { BottomSheet } from "./BottomSheet";
 
 interface LocationFormState {
   id: string | null;
@@ -224,6 +226,10 @@ export function SettingsView() {
     () => mitraLocations[0]?.id || data.locations[0]?.id || ""
   );
   const [mitraErr, setMitraErr] = useState<string | null>(null);
+  const [mitraDrawerOpen, setMitraDrawerOpen] = useState(false);
+
+  const pgLocs = usePaged(data.locations, 6);
+  const pgMitra = usePaged(data.mitraAccounts || [], 8);
 
   // Location & Geofence Modal State (ramping: fokus pada profil fisik, tipe unit & GPS)
   const [locModal, setLocModal] = useState<LocationFormState | null>(null);
@@ -824,7 +830,7 @@ export function SettingsView() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {data.locations.map((l) => {
+            {pgLocs.rows.map((l) => {
               const empCount = data.employees.filter((e) => e.lokasiId === l.id && e.status === "Aktif").length;
               const locShifts = getShiftsForLocation(data.shifts, l);
               const defRule = resolveLocationDefaultWorkRule(data.workRules, l);
@@ -936,6 +942,7 @@ export function SettingsView() {
               );
             })}
           </div>
+          <Pager p={pgLocs.pager} />
         </div>
       )}
 
@@ -945,50 +952,72 @@ export function SettingsView() {
       {/* TAB 3: AKSES PIC MITRA / KLIEN */}
       {effectiveTab === "mitra" && outsourcingEnabled && (
         <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4 text-sm">
-          <div className="pb-3 border-b border-slate-100">
-            <h2 className="font-semibold text-base tracking-tight text-slate-900">
-              Akun Login PIC Mitra / Klien ({(data.mitraAccounts || []).length})
-            </h2>
-            <p className="text-[13px] text-slate-500 mt-0.5 leading-relaxed">
-              Setiap akun PIC Mitra terisolasi pada satu perusahaan saja untuk verifikasi kehadiran, sanggahan, dan persetujuan UCC tanpa akses gaji atau koperasi internal.
-            </p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
+            <div>
+              <h2 className="font-semibold text-base tracking-tight text-slate-900">
+                Akun Login PIC Mitra / Klien ({(data.mitraAccounts || []).length})
+              </h2>
+              <p className="text-[13px] text-slate-500 mt-0.5 leading-relaxed">
+                Setiap akun PIC Mitra terisolasi pada satu perusahaan saja untuk verifikasi kehadiran, sanggahan, dan persetujuan UCC tanpa akses gaji atau koperasi internal.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMitraErr(null);
+                setMitraDrawerOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" /> Tambah PIC Mitra
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-            <div className="lg:col-span-3 space-y-2.5">
-              {(data.mitraAccounts || []).length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
-                  Belum ada akun PIC Mitra terdaftar.
-                </div>
-              ) : (
-                (data.mitraAccounts || []).map((acc) => {
+          {(data.mitraAccounts || []).length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
+              Belum ada akun PIC Mitra terdaftar.
+            </div>
+          ) : (
+            <div className="border border-slate-200 rounded-lg overflow-hidden">
+              {/* Mobile Cards */}
+              <div className="md:hidden divide-y divide-slate-100">
+                {pgMitra.rows.map((acc) => {
                   const loc = data.locations.find((l) => l.id === acc.lokasiId);
                   return (
-                    <div
-                      key={acc.id}
-                      className="p-3.5 rounded-lg border border-slate-200 flex flex-wrap items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="font-semibold text-slate-900">
-                          {acc.namaPic}{" "}
-                          <span className="text-xs font-normal text-slate-500">({acc.jabatan})</span>
+                    <div key={acc.id} className="p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 truncate">{acc.namaPic}</div>
+                          <div className="text-xs text-slate-500">{acc.jabatan}</div>
                         </div>
-                        <div className="text-xs text-slate-600 tabular">
-                          Username: <strong className="text-slate-900">{acc.username}</strong> &middot; Sandi:{" "}
-                          <span className="font-mono">{acc.password}</span> &middot;{" "}
-                          <span className={acc.active ? "text-emerald-700 font-semibold" : "text-slate-400"}>
-                            {acc.active ? "Aktif" : "Nonaktif"}
-                          </span>
+                        <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded border shrink-0 ${
+                            acc.active
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-slate-100 text-slate-500 border-slate-200"
+                          }`}
+                        >
+                          {acc.active ? "Aktif" : "Nonaktif"}
+                        </span>
+                      </div>
+                      <div className="rounded-md bg-slate-50 border border-slate-100 p-2.5 text-xs space-y-1">
+                        <div>
+                          <span className="text-slate-500">Perusahaan:</span>{" "}
+                          <strong className="text-slate-800">{loc?.nama || acc.lokasiId}</strong>
                         </div>
-                        <div className="text-xs text-slate-500">
-                          Lingkup: <strong className="text-slate-700">{loc?.nama || acc.lokasiId}</strong>
+                        <div className="tabular">
+                          <span className="text-slate-500">Username:</span>{" "}
+                          <strong className="text-slate-900 font-mono">{acc.username}</strong>
+                          {" · "}
+                          <span className="text-slate-500">Sandi:</span>{" "}
+                          <span className="font-mono text-slate-800">{acc.password}</span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-2 pt-0.5">
                         <button
                           type="button"
                           onClick={() => toggleMitraAccount(acc.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                         >
                           {acc.active ? (
                             <>
@@ -1004,18 +1033,101 @@ export function SettingsView() {
                           type="button"
                           onClick={() => deleteMitraAccount(acc.id)}
                           aria-label={`Hapus ${acc.namaPic}`}
-                          className="p-2 rounded-md border border-slate-200 text-slate-500 hover:border-red-300 hover:text-red-600 cursor-pointer"
+                          className="p-2 rounded-md border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
                   );
-                })
-              )}
-            </div>
+                })}
+              </div>
 
+              {/* Desktop / Tablet Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                      <th className="py-2.5 px-4 font-semibold">Nama PIC &amp; Jabatan</th>
+                      <th className="py-2.5 px-4 font-semibold">Perusahaan Mitra</th>
+                      <th className="py-2.5 px-4 font-semibold">Username</th>
+                      <th className="py-2.5 px-4 font-semibold">Kata Sandi</th>
+                      <th className="py-2.5 px-4 font-semibold">Status</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pgMitra.rows.map((acc) => {
+                      const loc = data.locations.find((l) => l.id === acc.lokasiId);
+                      return (
+                        <tr key={acc.id} className="hover:bg-slate-50/70 transition">
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-900">{acc.namaPic}</div>
+                            <div className="text-[11px] text-slate-500">{acc.jabatan}</div>
+                          </td>
+                          <td className="py-3 px-4 text-slate-700 font-medium">
+                            {loc?.nama || acc.lokasiId}
+                          </td>
+                          <td className="py-3 px-4 font-mono font-semibold text-slate-900">
+                            {acc.username}
+                          </td>
+                          <td className="py-3 px-4 font-mono text-slate-600">{acc.password}</td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
+                                acc.active
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : "bg-slate-100 text-slate-500 border-slate-200"
+                              }`}
+                            >
+                              {acc.active ? "Aktif" : "Nonaktif"}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => toggleMitraAccount(acc.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              >
+                                {acc.active ? (
+                                  <>
+                                    <UserX className="w-3.5 h-3.5 text-amber-700" /> Nonaktifkan
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserCheck className="w-3.5 h-3.5 text-emerald-700" /> Aktifkan
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteMitraAccount(acc.id)}
+                                aria-label={`Hapus ${acc.namaPic}`}
+                                className="p-1.5 rounded-md border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          <Pager p={pgMitra.pager} />
+
+          <BottomSheet
+            open={mitraDrawerOpen}
+            onClose={() => setMitraDrawerOpen(false)}
+            title="Tambah Akun PIC Mitra Baru"
+            subtitle="Akun ini hanya memiliki akses pada satu perusahaan mitra yang dipilih."
+          >
             <form
+              id="mitra-add-form"
               onSubmit={(e) => {
                 e.preventDefault();
                 setMitraErr(null);
@@ -1035,10 +1147,10 @@ export function SettingsView() {
                 setMitraJabatan("");
                 setMitraUsername("");
                 setMitraPassword("12345");
+                setMitraDrawerOpen(false);
               }}
-              className="lg:col-span-2 p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-3 h-fit"
+              className="space-y-3.5 text-sm"
             >
-              <div className="font-semibold text-sm text-slate-900">Tambah Akun PIC Mitra Baru</div>
               {mitraErr && (
                 <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs">
                   {mitraErr}
@@ -1077,7 +1189,7 @@ export function SettingsView() {
                   className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-xs"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Username*</label>
                   <input
@@ -1099,14 +1211,23 @@ export function SettingsView() {
                   />
                 </div>
               </div>
-              <button
-                type="submit"
-                className="w-full py-2 px-3 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
-              >
-                Buat Akun PIC Mitra
-              </button>
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setMitraDrawerOpen(false)}
+                  className="px-4 py-2 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+                >
+                  Buat Akun PIC Mitra
+                </button>
+              </div>
             </form>
-          </div>
+          </BottomSheet>
         </div>
       )}
 
@@ -1280,10 +1401,10 @@ export function SettingsView() {
                   <label className="block text-xs font-medium text-slate-600 mb-1">PPh 21 TER (PMK 168/2023)</label>
                   <button
                     type="button"
-                    onClick={() => navigateTo({ page: "payroll", subTab: "thr_pph21" })}
+                    onClick={() => navigateTo({ page: "payroll", subTab: "pph21" })}
                     className="w-full px-3 py-1.5 rounded-md border border-slate-300 bg-slate-50 hover:border-brand hover:text-brand text-xs font-semibold text-slate-800 cursor-pointer text-left flex items-center justify-between"
                   >
-                    <span>{s.pph21Enabled ? "Aktif — Atur THR & PPh 21" : "Nonaktif — Buka THR & PPh 21"}</span>
+                    <span>{s.pph21Enabled ? "Aktif — Atur PPh 21 & THR" : "Nonaktif — Buka PPh 21 & THR"}</span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                   </button>
                 </div>

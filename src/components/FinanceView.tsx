@@ -907,28 +907,28 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
                 Gunakan <strong>Rekonsiliasi</strong> untuk mencocokkan saldo sistem dengan rekening koran atau hitung fisik kas.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-1 sm:flex sm:items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 disabled={locked}
                 onClick={() => openNewTx("transfer")}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 h-9 w-full sm:w-auto px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap disabled:opacity-50"
               >
-                <ArrowLeftRight className="w-3.5 h-3.5" /> Transfer / Modal
+                <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" /> Transfer / Modal
               </button>
               <button
                 type="button"
                 onClick={() => setCoaModalOpen(true)}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-9 w-full sm:w-auto px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
               >
-                <Tags className="w-3.5 h-3.5" /> Kelola Kategori (COA)
+                <Tags className="w-3.5 h-3.5 shrink-0" /> Kelola Kategori (COA)
               </button>
               <button
                 type="button"
                 onClick={() => setAccModal("new")}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-9 w-full sm:w-auto px-3 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
               >
-                <Plus className="w-3.5 h-3.5" /> Tambah Rekening
+                <Plus className="w-3.5 h-3.5 shrink-0" /> Tambah Rekening
               </button>
             </div>
           </div>

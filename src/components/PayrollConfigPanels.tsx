@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   CalendarRange,
   Check,
   CheckCircle2,
@@ -22,6 +23,7 @@ import {
 import Select from "./Select";
 import { NumericInput } from "./NumericInput";
 import { StatusBadge } from "./ui";
+import { BottomSheet } from "./BottomSheet";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, fmtDateId, fmtRp } from "@/lib/seed";
 import type {
@@ -644,147 +646,137 @@ export function SalaryComponentsPanel() {
         )}
       </div>
 
-      {/* MODAL KOMPONEN GAJI */}
-      {modal && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none"
-          onClick={(e) => e.target === e.currentTarget && setModal(null)}
-        >
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden">
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-              <h3 className="font-semibold text-base text-slate-900">
-                {modal.id ? "Ubah Komponen Gaji" : "Tambah Komponen Gaji"}
-              </h3>
+      {/* DRAWER / BOTTOM-SHEET KOMPONEN GAJI (sama seperti Catat Kasbon Manual) */}
+      <BottomSheet
+        open={Boolean(modal)}
+        onClose={() => setModal(null)}
+        title={
+          modal?.id
+            ? "Ubah Komponen Gaji"
+            : modal?.kategori === "deduction"
+            ? "Tambah Komponen Pengurang"
+            : "Tambah Komponen Penambah"
+        }
+        subtitle="Atur kode, nama, metode hitung, dan nilai default komponen."
+      >
+        {modal && (
+          <form onSubmit={handleSave} className="space-y-3 text-sm">
+            {err && (
+              <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{err}</span>
+              </div>
+            )}
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Kode</label>
+                <input
+                  required
+                  type="text"
+                  value={modal.kode}
+                  onChange={(e) => setModal({ ...modal, kode: e.target.value.toUpperCase() })}
+                  placeholder="TJ-MKN"
+                  className="w-full h-9 px-2.5 rounded-md border border-slate-300 text-xs uppercase tabular"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="block text-xs font-medium text-slate-600 mb-1">Nama Komponen</label>
+                <input
+                  required
+                  type="text"
+                  value={modal.nama}
+                  onChange={(e) => setModal({ ...modal, nama: e.target.value })}
+                  placeholder="Tunjangan Makan"
+                  className="w-full h-9 px-2.5 rounded-md border border-slate-300 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Kategori</label>
+                <Select
+                  value={modal.kategori}
+                  onChange={(e) =>
+                    setModal({ ...modal, kategori: e.target.value as SalaryComponentCategory })
+                  }
+                  className="w-full h-9 px-2.5 rounded-md border border-slate-300 bg-white text-xs"
+                >
+                  <option value="earning">Penambah</option>
+                  <option value="deduction">Pengurang</option>
+                </Select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Metode Hitung</label>
+                <Select
+                  value={modal.calcType}
+                  onChange={(e) =>
+                    setModal({ ...modal, calcType: e.target.value as SalaryComponentCalcType })
+                  }
+                  className="w-full h-9 px-2.5 rounded-md border border-slate-300 bg-white text-xs"
+                >
+                  {(Object.keys(SALARY_CALC_TYPE_LABELS) as SalaryComponentCalcType[]).map((k) => (
+                    <option key={k} value={k}>
+                      {SALARY_CALC_TYPE_LABELS[k]}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+
+            {modal.calcType !== "manual" && (
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  {modal.calcType === "percent_of_base" ? "Nilai Default (%)" : "Nilai Default (Rp)"}
+                </label>
+                <NumericInput
+                  value={modal.defaultValue}
+                  onValueChange={(v) => setModal({ ...modal, defaultValue: v })}
+                  placeholder={modal.calcType === "percent_of_base" ? "2" : "15000"}
+                  className="w-full h-9 px-2.5 rounded-md border border-slate-300 text-xs tabular"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Keterangan (Opsional)</label>
+              <input
+                type="text"
+                value={modal.keterangan}
+                onChange={(e) => setModal({ ...modal, keterangan: e.target.value })}
+                placeholder="Catatan singkat aturan komponen"
+                className="w-full h-9 px-2.5 rounded-md border border-slate-300 text-xs"
+              />
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={modal.active}
+                onChange={(e) => setModal({ ...modal, active: e.target.checked })}
+                className="rounded border-slate-300"
+              />
+              <span>Komponen aktif &amp; dapat dipasang di Struktur Gaji</span>
+            </label>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setModal(null)}
-                aria-label="Tutup"
-                className="p-2 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+                className="h-9 px-3.5 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="h-9 px-4 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+              >
+                Simpan Komponen
               </button>
             </div>
-            <form
-              onSubmit={handleSave}
-              className="p-4 sm:p-5 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-3.5 text-sm"
-            >
-              {err && (
-                <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{err}</span>
-                </div>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Kode</label>
-                  <input
-                    required
-                    type="text"
-                    value={modal.kode}
-                    onChange={(e) => setModal({ ...modal, kode: e.target.value.toUpperCase() })}
-                    placeholder="TJ-MKN"
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm uppercase tabular"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Nama Komponen</label>
-                  <input
-                    required
-                    type="text"
-                    value={modal.nama}
-                    onChange={(e) => setModal({ ...modal, nama: e.target.value })}
-                    placeholder="Tunjangan Makan"
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Kategori</label>
-                  <Select
-                    value={modal.kategori}
-                    onChange={(e) =>
-                      setModal({ ...modal, kategori: e.target.value as SalaryComponentCategory })
-                    }
-                    className="w-full px-2.5 py-2 rounded-md border border-slate-300 bg-white text-sm"
-                  >
-                    <option value="earning">Penambah (Tunjangan)</option>
-                    <option value="deduction">Pengurang (Potongan)</option>
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Metode Hitung</label>
-                  <Select
-                    value={modal.calcType}
-                    onChange={(e) =>
-                      setModal({ ...modal, calcType: e.target.value as SalaryComponentCalcType })
-                    }
-                    className="w-full px-2.5 py-2 rounded-md border border-slate-300 bg-white text-sm"
-                  >
-                    {(Object.keys(SALARY_CALC_TYPE_LABELS) as SalaryComponentCalcType[]).map((k) => (
-                      <option key={k} value={k}>
-                        {SALARY_CALC_TYPE_LABELS[k]}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-              </div>
-
-              {modal.calcType !== "manual" && (
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    {modal.calcType === "percent_of_base" ? "Nilai Default (%)" : "Nilai Default (Rp)"}
-                  </label>
-                  <NumericInput
-                    value={modal.defaultValue}
-                    onValueChange={(v) => setModal({ ...modal, defaultValue: v })}
-                    placeholder={modal.calcType === "percent_of_base" ? "2" : "15000"}
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm tabular"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Keterangan (Opsional)</label>
-                <input
-                  type="text"
-                  value={modal.keterangan}
-                  onChange={(e) => setModal({ ...modal, keterangan: e.target.value })}
-                  placeholder="Catatan singkat aturan komponen"
-                  className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm"
-                />
-              </div>
-
-              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={modal.active}
-                  onChange={(e) => setModal({ ...modal, active: e.target.checked })}
-                  className="rounded border-slate-300"
-                />
-                <span>Komponen aktif &amp; dapat dipasang di Struktur Gaji</span>
-              </label>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setModal(null)}
-                  className="px-3.5 py-2 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
-                >
-                  Simpan Komponen
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </BottomSheet>
     </div>
   );
 }
@@ -855,6 +847,7 @@ export function SalaryStructuresPanel() {
 
   // Panel Skema Kerja (Blok vs Per Jam) opsional di dalam Struktur Gaji
   const [showWorkRules, setShowWorkRules] = useState(false);
+  const [showStructureInfo, setShowStructureInfo] = useState(false);
   const [ruleModal, setRuleModal] = useState<WorkRuleFormState | null>(null);
   const [ruleErr, setRuleErr] = useState<string | null>(null);
 
@@ -1150,21 +1143,35 @@ export function SalaryStructuresPanel() {
     <div className="space-y-4 text-sm">
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
-          <div>
-            <h2 className="font-semibold text-base text-slate-900 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-brand shrink-0" />
-              Struktur Gaji Unit / Lokasi ({visibleStructures.length})
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-              Template gaji seragam untuk karyawan lapangan / mitra per lokasi (upah harian, skema Blok/Per Jam, lembur, denda telat, serta tunjangan &amp; potongan otomatis). Untuk <strong>Staff Internal</strong>, gaji pokok &amp; tunjangan diatur secara <strong>individual per orang</strong> di menu <strong>Pengaturan Sistem → Akun &amp; Staff Internal</strong>.
-            </p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="font-semibold text-base text-slate-900 flex items-center gap-2 min-w-0">
+                <Layers className="w-4 h-4 text-brand shrink-0" />
+                <span className="truncate">Struktur Gaji Unit / Lokasi ({visibleStructures.length})</span>
+              </h2>
+              <button
+                type="button"
+                aria-label="Tampilkan keterangan Struktur Gaji"
+                aria-expanded={showStructureInfo}
+                onClick={() => setShowStructureInfo((v) => !v)}
+                className="w-6 h-6 rounded-full bg-amber-100 border border-amber-300 text-amber-700 hover:bg-amber-200 flex items-center justify-center shrink-0 cursor-pointer transition"
+                title="Klik untuk melihat keterangan"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {showStructureInfo && (
+              <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 mt-2 leading-relaxed">
+                Template gaji seragam untuk karyawan lapangan / mitra per lokasi (upah harian, skema Blok/Per Jam, lembur, denda telat, serta tunjangan &amp; potongan otomatis). Untuk <strong>Staff Internal</strong>, gaji pokok &amp; tunjangan diatur secara <strong>individual per orang</strong> di menu <strong>Pengaturan Sistem → Akun &amp; Staff Internal</strong>.
+              </p>
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="w-48">
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex items-center gap-2 shrink-0 w-full lg:w-auto">
+            <div className="w-full lg:w-48">
               <Select
                 value={locFilter}
                 onChange={(e) => setLocFilter(e.target.value)}
-                className="w-full px-2.5 py-2 rounded-md border border-slate-300 bg-white text-xs"
+                className="w-full h-9 px-2.5 rounded-md border border-slate-300 bg-white text-xs"
               >
                 <option value="">Semua Perusahaan</option>
                 {data.locations.map((l) => (
@@ -1177,17 +1184,17 @@ export function SalaryStructuresPanel() {
             <button
               type="button"
               onClick={() => setShowWorkRules((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:border-brand hover:text-brand cursor-pointer whitespace-nowrap"
+              className="w-full lg:w-auto h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:border-brand hover:text-brand cursor-pointer whitespace-nowrap"
             >
-              <Sliders className="w-3.5 h-3.5" />
+              <Sliders className="w-3.5 h-3.5 shrink-0" />
               {showWorkRules ? "Tutup Skema Kerja" : `Master Skema Kerja (${data.workRules.length})`}
             </button>
             <button
               type="button"
               onClick={openNewStructure}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+              className="w-full lg:w-auto h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" /> Tambah Struktur
+              <Plus className="w-4 h-4 shrink-0" /> Tambah Struktur
             </button>
           </div>
         </div>

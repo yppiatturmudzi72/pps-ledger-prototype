@@ -5,18 +5,21 @@ import {
   AlertCircle,
   Building2,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Pencil,
   Plus,
   Search,
   Trash2,
-  X,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import type { ShiftDefinition } from "@/lib/types";
 import { getShiftsForLocation } from "@/lib/workRules";
 import { NumericInput } from "./NumericInput";
 import Select from "./Select";
+import Pager, { usePaged } from "./Pager";
+import { BottomSheet } from "./BottomSheet";
 
 interface ShiftFormState {
   id: string | null;
@@ -57,6 +60,7 @@ export function ShiftManagementPanel() {
   const [mapErr, setMapErr] = useState<string | null>(null);
   const [locSearch, setLocSearch] = useState("");
   const [locFilter, setLocFilter] = useState<string>("all");
+  const [showMasterMobile, setShowMasterMobile] = useState(false);
 
   const filteredLocations = useMemo(() => {
     const q = locSearch.trim().toLowerCase();
@@ -73,6 +77,8 @@ export function ShiftManagementPanel() {
       return true;
     });
   }, [scopedLocations, locSearch, locFilter, data.shifts]);
+
+  const pgLocs = usePaged(filteredLocations, 5);
 
   const openNewShift = () => {
     setShiftErr(null);
@@ -139,80 +145,111 @@ export function ShiftManagementPanel() {
 
   return (
     <div className="space-y-4 text-sm">
-      {/* SECTION A: MASTER DEFINISI SHIFT */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
-          <div>
-            <h3 className="font-semibold text-base text-slate-900 flex items-center gap-2">
+      {/* SECTION A: MASTER DEFINISI SHIFT (disembunyikan default di HP agar tidak memakan ruang) */}
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-5 space-y-3 sm:space-y-4">
+        <div
+          className={`flex items-center justify-between gap-2 ${
+            showMasterMobile ? "pb-3 border-b border-slate-100" : "md:pb-3.5 md:border-b md:border-slate-100"
+          }`}
+        >
+          <div className="min-w-0">
+            <h3 className="font-semibold text-sm sm:text-base text-slate-900 flex items-center gap-2">
               <Clock className="w-4 h-4 text-brand shrink-0" />
-              Master Shift Kerja ({data.shifts.length})
+              <span className="truncate">Master Shift Kerja ({data.shifts.length})</span>
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+            <p className="hidden md:block text-xs text-slate-500 mt-0.5 leading-relaxed">
               Kelola definisi jam masuk, jam pulang, durasi standar, dan penanda shift malam lintas hari.
             </p>
           </div>
-          {canEditMaster && (
+          <div className="flex items-center gap-2 shrink-0">
+            {canEditMaster && (
+              <button
+                type="button"
+                onClick={openNewShift}
+                className="hidden md:inline-flex btn-field items-center justify-center gap-1.5 px-3.5 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" /> Tambah Shift
+              </button>
+            )}
             <button
               type="button"
-              onClick={openNewShift}
-              className="btn-field inline-flex items-center justify-center gap-1.5 px-3.5 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer shrink-0 whitespace-nowrap"
+              onClick={() => setShowMasterMobile((v) => !v)}
+              aria-expanded={showMasterMobile}
+              className="md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" /> Tambah Shift
+              <span>{showMasterMobile ? "Sembunyikan" : "Tampilkan"}</span>
+              {showMasterMobile ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
-          )}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {data.shifts.map((sh) => {
-            const locUsers = data.locations.filter((l) =>
-              getShiftsForLocation(data.shifts, l).some((s) => s.id === sh.id)
-            ).length;
-            const empUsers = data.employees.filter(
-              (e) => e.status === "Aktif" && e.defaultShiftId === sh.id
-            ).length;
-            return (
-              <div
-                key={sh.id}
-                className="p-3.5 rounded-lg border border-slate-200 hover:border-slate-300 transition flex items-start justify-between gap-3"
+        <div className={`${showMasterMobile ? "block" : "hidden"} md:block space-y-3`}>
+          {canEditMaster && (
+            <div className="md:hidden">
+              <button
+                type="button"
+                onClick={openNewShift}
+                className="btn-field w-full inline-flex items-center justify-center gap-1.5 px-3.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
               >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="font-semibold text-[15px] text-slate-900">{sh.nama}</span>
-                    <span className="text-xs font-semibold tabular text-brand">{sh.kode}</span>
+                <Plus className="w-4 h-4" /> Tambah Master Shift
+              </button>
+            </div>
+          )}
+          <p className="md:hidden text-xs text-slate-500 leading-relaxed">
+            Kelola definisi jam masuk, jam pulang, durasi standar, dan penanda shift malam lintas hari.
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {data.shifts.map((sh) => {
+              const locUsers = data.locations.filter((l) =>
+                getShiftsForLocation(data.shifts, l).some((s) => s.id === sh.id)
+              ).length;
+              const empUsers = data.employees.filter(
+                (e) => e.status === "Aktif" && e.defaultShiftId === sh.id
+              ).length;
+              return (
+                <div
+                  key={sh.id}
+                  className="p-3.5 rounded-lg border border-slate-200 hover:border-slate-300 transition flex items-start justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="font-semibold text-[15px] text-slate-900">{sh.nama}</span>
+                      <span className="text-xs font-semibold tabular text-brand">{sh.kode}</span>
+                    </div>
+                    <div className="text-xs text-slate-600 tabular">
+                      {sh.jamMasuk} &ndash; {sh.jamPulang} WIB
+                      {sh.crossDay ? " (Lintas hari +1h)" : ""} &middot; Standar {sh.standardHours} jam
+                    </div>
+                    <div className="text-xs text-slate-500 tabular">
+                      Dipakai di {locUsers} perusahaan &middot; Default {empUsers} karyawan aktif
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-600 tabular">
-                    {sh.jamMasuk} &ndash; {sh.jamPulang} WIB
-                    {sh.crossDay ? " (Lintas hari +1h)" : ""} &middot; Standar {sh.standardHours} jam
-                  </div>
-                  <div className="text-xs text-slate-500 tabular">
-                    Dipakai di {locUsers} perusahaan &middot; Default {empUsers} karyawan aktif
-                  </div>
-                </div>
-                {canEditMaster && (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditShift(sh)}
-                      aria-label={`Ubah ${sh.nama}`}
-                      className="p-2 rounded-md border border-slate-200 text-slate-600 hover:border-brand hover:text-brand cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    {data.shifts.length > 1 && (
+                  {canEditMaster && (
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => handleDeleteShift(sh)}
-                        aria-label={`Hapus ${sh.nama}`}
-                        className="p-2 rounded-md border border-slate-200 text-slate-500 hover:border-red-300 hover:text-red-600 cursor-pointer"
+                        onClick={() => openEditShift(sh)}
+                        aria-label={`Ubah ${sh.nama}`}
+                        className="p-2 rounded-md border border-slate-200 text-slate-600 hover:border-brand hover:text-brand cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Pencil className="w-3.5 h-3.5" />
                       </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                      {data.shifts.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteShift(sh)}
+                          aria-label={`Hapus ${sh.nama}`}
+                          className="p-2 rounded-md border border-slate-200 text-slate-500 hover:border-red-300 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -280,183 +317,179 @@ export function ShiftManagementPanel() {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {filteredLocations.map((loc) => {
-              const activeShifts = getShiftsForLocation(data.shifts, loc);
-              const activeIds = new Set(activeShifts.map((s) => s.id));
-              return (
-                <div
-                  key={loc.id}
-                  className="p-3.5 rounded-lg border border-slate-200 space-y-2.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm text-slate-900 truncate">{loc.nama}</div>
-                      <div className="text-xs text-slate-500 tabular">
-                        {loc.kode} &middot; {(loc.unitType || "mitra") === "internal" ? "Unit Internal" : "Mitra"} &middot;{" "}
-                        {activeShifts.length} shift aktif
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {pgLocs.rows.map((loc) => {
+                const activeShifts = getShiftsForLocation(data.shifts, loc);
+                const activeIds = new Set(activeShifts.map((s) => s.id));
+                return (
+                  <div
+                    key={loc.id}
+                    className="p-3.5 rounded-lg border border-slate-200 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-slate-900 truncate">{loc.nama}</div>
+                        <div className="text-xs text-slate-500 tabular">
+                          {loc.kode} &middot; {(loc.unitType || "mitra") === "internal" ? "Unit Internal" : "Mitra"} &middot;{" "}
+                          {activeShifts.length} shift aktif
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {data.shifts.map((sh) => {
-                      const checked = activeIds.has(sh.id);
-                      return (
-                        <button
-                          key={sh.id}
-                          type="button"
-                          disabled={!canMapLocation}
-                          onClick={() => handleToggleLocShift(loc.id, sh.id)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap ${
-                            checked
-                              ? "border-brand bg-brand/5 text-brand font-semibold"
-                              : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-                          }`}
-                        >
-                          <span
-                            className={`w-3.5 h-3.5 rounded flex items-center justify-center border ${
+                    <div className="flex flex-wrap gap-1.5">
+                      {data.shifts.map((sh) => {
+                        const checked = activeIds.has(sh.id);
+                        return (
+                          <button
+                            key={sh.id}
+                            type="button"
+                            disabled={!canMapLocation}
+                            onClick={() => handleToggleLocShift(loc.id, sh.id)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap ${
                               checked
-                                ? "bg-brand border-brand text-white"
-                                : "border-slate-300 bg-white"
+                                ? "border-brand bg-brand/5 text-brand font-semibold"
+                                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
                             }`}
                           >
-                            {checked && <Check className="w-2.5 h-2.5" />}
-                          </span>
-                          <span className="tabular">{sh.kode}</span>
-                          <span className="text-slate-500 font-normal tabular">
-                            ({sh.jamMasuk}–{sh.jamPulang})
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <span
+                              className={`w-3.5 h-3.5 rounded flex items-center justify-center border ${
+                                checked
+                                  ? "bg-brand border-brand text-white"
+                                  : "border-slate-300 bg-white"
+                              }`}
+                            >
+                              {checked && <Check className="w-2.5 h-2.5" />}
+                            </span>
+                            <span className="tabular">{sh.kode}</span>
+                            <span className="text-slate-500 font-normal tabular">
+                              ({sh.jamMasuk}–{sh.jamPulang})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+            <div className="pt-2 border-t border-slate-100">
+              <Pager p={pgLocs.pager} compact />
+            </div>
           </div>
         )}
       </div>
 
-      {/* MODAL TAMBAH / UBAH SHIFT */}
-      {shiftModal && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none"
-          onClick={(e) => e.target === e.currentTarget && setShiftModal(null)}
-        >
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden">
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-              <h3 className="font-semibold text-base text-slate-900">
-                {shiftModal.id ? "Ubah Master Shift" : "Tambah Master Shift"}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShiftModal(null)}
-                aria-label="Tutup"
-                className="p-2 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form
-              onSubmit={handleSaveShift}
-              className="p-4 sm:p-5 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-3.5 text-sm"
+      {/* DRAWER / BOTTOM SHEET TAMBAH & UBAH SHIFT (seragam dengan Tambah Sanggahan) */}
+      <BottomSheet
+        open={!!shiftModal}
+        onClose={() => setShiftModal(null)}
+        title={
+          <>
+            <Clock className="w-4 h-4 text-brand shrink-0" />
+            <span>{shiftModal?.id ? "Ubah Master Shift" : "Tambah Master Shift"}</span>
+          </>
+        }
+        subtitle="Atur jam masuk, jam pulang, durasi & penanda shift malam."
+        footer={
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShiftModal(null)}
+              className="btn-field px-4 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
-              {shiftErr && (
-                <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{shiftErr}</span>
-                </div>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Kode Shift</label>
-                  <input
-                    required
-                    type="text"
-                    value={shiftModal.kode}
-                    onChange={(e) => setShiftModal({ ...shiftModal, kode: e.target.value.toUpperCase() })}
-                    placeholder="PG-8"
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm uppercase tabular"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Nama Shift</label>
-                  <input
-                    required
-                    type="text"
-                    value={shiftModal.nama}
-                    onChange={(e) => setShiftModal({ ...shiftModal, nama: e.target.value })}
-                    placeholder="Shift Pagi (8 Jam)"
-                    className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Jam Masuk</label>
-                  <input
-                    required
-                    type="time"
-                    value={shiftModal.jamMasuk}
-                    onChange={(e) => setShiftModal({ ...shiftModal, jamMasuk: e.target.value })}
-                    className="w-full px-2.5 py-2 rounded-md border border-slate-300 text-sm tabular"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Jam Pulang</label>
-                  <input
-                    required
-                    type="time"
-                    value={shiftModal.jamPulang}
-                    onChange={(e) => setShiftModal({ ...shiftModal, jamPulang: e.target.value })}
-                    className="w-full px-2.5 py-2 rounded-md border border-slate-300 text-sm tabular"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Durasi (Jam)</label>
-                  <NumericInput
-                    value={shiftModal.standardHours}
-                    onValueChange={(v) => setShiftModal({ ...shiftModal, standardHours: v })}
-                    maxLength={2}
-                    placeholder="8"
-                    className="w-full px-2.5 py-2 rounded-md border border-slate-300 text-sm tabular"
-                  />
-                </div>
-              </div>
-              <label className="flex items-start gap-2.5 p-3 rounded-md border border-slate-200 bg-slate-50 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={shiftModal.crossDay}
-                  onChange={(e) => setShiftModal({ ...shiftModal, crossDay: e.target.checked })}
-                  className="mt-0.5 rounded border-slate-300"
-                />
-                <div className="text-xs">
-                  <div className="font-semibold text-slate-800">Shift Lintas Hari (Malam / +1 hari)</div>
-                  <div className="text-slate-500 mt-0.5">
-                    Centang jika jam pulang melewati tengah malam (mis. 22:00 – 06:00).
-                  </div>
-                </div>
-              </label>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShiftModal(null)}
-                  className="px-3.5 py-2 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
-                >
-                  Simpan Shift
-                </button>
-              </div>
-            </form>
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="master-shift-sheet-form"
+              className="btn-field px-4 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer"
+            >
+              Simpan Shift
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        {shiftModal && (
+          <form id="master-shift-sheet-form" onSubmit={handleSaveShift} className="space-y-3 text-sm">
+            {shiftErr && (
+              <div className="p-2 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{shiftErr}</span>
+              </div>
+            )}
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">Kode Shift</label>
+                <input
+                  required
+                  type="text"
+                  value={shiftModal.kode}
+                  onChange={(e) => setShiftModal({ ...shiftModal, kode: e.target.value.toUpperCase() })}
+                  placeholder="PG-8"
+                  className="w-full px-2.5 rounded-md border border-slate-300 text-xs sm:text-sm uppercase tabular"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">Nama Shift</label>
+                <input
+                  required
+                  type="text"
+                  value={shiftModal.nama}
+                  onChange={(e) => setShiftModal({ ...shiftModal, nama: e.target.value })}
+                  placeholder="Shift Pagi (8 Jam)"
+                  className="w-full px-2.5 rounded-md border border-slate-300 text-xs sm:text-sm"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">Jam Masuk</label>
+                <input
+                  required
+                  type="time"
+                  value={shiftModal.jamMasuk}
+                  onChange={(e) => setShiftModal({ ...shiftModal, jamMasuk: e.target.value })}
+                  className="w-full px-2 rounded-md border border-slate-300 text-xs sm:text-sm tabular"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">Jam Pulang</label>
+                <input
+                  required
+                  type="time"
+                  value={shiftModal.jamPulang}
+                  onChange={(e) => setShiftModal({ ...shiftModal, jamPulang: e.target.value })}
+                  className="w-full px-2 rounded-md border border-slate-300 text-xs sm:text-sm tabular"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">Durasi (Jam)</label>
+                <NumericInput
+                  value={shiftModal.standardHours}
+                  onValueChange={(v) => setShiftModal({ ...shiftModal, standardHours: v })}
+                  maxLength={2}
+                  placeholder="8"
+                  className="w-full px-2.5 rounded-md border border-slate-300 text-xs sm:text-sm tabular"
+                />
+              </div>
+            </div>
+            <label className="flex items-start gap-2.5 p-2.5 rounded-md border border-slate-200 bg-slate-50 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={shiftModal.crossDay}
+                onChange={(e) => setShiftModal({ ...shiftModal, crossDay: e.target.checked })}
+                className="mt-0.5 rounded border-slate-300"
+              />
+              <div className="text-[11px] sm:text-xs">
+                <div className="font-semibold text-slate-800">Shift Lintas Hari (Malam / +1 hari)</div>
+                <div className="text-slate-500 mt-0.5">
+                  Centang jika jam pulang melewati tengah malam (mis. 22:00 – 06:00).
+                </div>
+              </div>
+            </label>
+          </form>
+        )}
+      </BottomSheet>
     </div>
   );
 }

@@ -212,7 +212,7 @@ interface AppContextValue {
   clearNavIntent: () => void;
   slipEmpId: string | null;
   setSlipEmpId: (id: string | null) => void;
-  login: (identifier: string, password: string) => { ok: boolean; error?: string };
+  login: (identifier: string, password: string, mode?: "nik" | "mitra") => { ok: boolean; error?: string };
   logout: () => void;
   resetDemoData: () => void;
   addEmployee: (
@@ -632,17 +632,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               keuangan: "3204990311930003",
             };
             const empById = new Map(parsed.employees.map((e) => [e.id, e]));
+            const usedNiks = new Set<string>([
+              ...parsed.employees.map((e) => e.nik).filter((n) => /^\d{16}$/.test(n)),
+              ...parsed.staffAccounts.map((a) => a.username).filter((u) => /^\d{16}$/.test(u)),
+            ]);
+            let fallbackSeq = 1;
             parsed.staffAccounts = parsed.staffAccounts.map((acc) => {
               if (/^\d{16}$/.test(acc.username)) return acc;
               const linkedNik = acc.linkedEmployeeId ? empById.get(acc.linkedEmployeeId)?.nik : undefined;
               if (linkedNik && /^\d{16}$/.test(linkedNik)) {
+                usedNiks.add(linkedNik);
                 return { ...acc, username: linkedNik };
               }
               const mapped = legacyNikMap[acc.username.toLowerCase()];
-              if (mapped) {
+              if (mapped && !usedNiks.has(mapped)) {
+                usedNiks.add(mapped);
                 return { ...acc, username: mapped };
               }
-              return acc;
+              let generated = `320499990000${String(fallbackSeq).padStart(4, "0")}`;
+              while (usedNiks.has(generated)) {
+                fallbackSeq += 1;
+                generated = `320499990000${String(fallbackSeq).padStart(4, "0")}`;
+              }
+              usedNiks.add(generated);
+              return { ...acc, username: generated };
             });
           }
           // Migrasi otomatis Staff Internal lama agar memiliki staffSalaryPackage eksplisit (tanpa ketergantungan template)
@@ -882,115 +895,148 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const login = useCallback(
-    (identifier: string, password: string): { ok: boolean; error?: string } => {
+    (identifier: string, password: string, loginMode?: "nik" | "mitra"): { ok: boolean; error?: string } => {
       const idTrim = identifier.trim();
       const pwTrim = password.trim();
+      const isSixteenDigitNik = /^\d{16}$/.test(idTrim);
 
-      // 1. Check dynamic staff accounts (fallback to default accounts)
-      const staffList =
-        data.staffAccounts && data.staffAccounts.length > 0
-          ? data.staffAccounts
-          : createDefaultStaffAccounts();
-      const matchedStaff = staffList.find(
-        (a) => a.username.toLowerCase() === idTrim.toLowerCase()
-      );
-      if (matchedStaff) {
-        const currentPw = data.settings.accountPasswords?.[matchedStaff.id] ?? matchedStaff.password;
-        if (currentPw === pwTrim) {
-          if (!matchedStaff.active) {
-            return { ok: false, error: "Akun staff ini sedang dinonaktifkan oleh Admin." };
+      if (loginMode === "nik" && !isSixteenDigitNik) {
+        return { ok: false, error: "NIK Karyawan / Staff wajib tepat 16 digit angka." };
+      }
+
+      // 1. Check Staff Internal accounts (STRICTLY by 16-digit NIK — no admin-created username)
+      if (loginMode !== "mitra" && isSixteenDigitNik) {
+        const staffList =
+          data.staffAccounts && data.staffAccounts.length > 0
+            ? data.staffAccounts
+            : createDefaultStaffAccounts();
+        const empById = new Map(data.employees.map((e) => [e.id, e]));
+        const matchedStaff = staffList.find((a) => {
+          const linkedNik = a.linkedEmployeeId ? empById.get(a.linkedEmployeeId)?.nik : undefined;
+          const staffNik = /^\d{16}$/.test(a.username)
+            ? a.username
+            : linkedNik && /^\d{16}$/.test(linkedNik)
+              ? linkedNik
+              : "";
+          return staffNik === idTrim;
+        });
+        if (matchedStaff) {
+          const currentPw = data.settings.accountPasswords?.[matchedStaff.id] ?? matchedStaff.password;
+          if (currentPw === pwTrim) {
+            if (!matchedStaff.active) {
+              return { ok: false, error: "Akun staff ini sedang dinonaktifkan oleh Admin." };
+            }
+            const mode = data.settings.businessMode || "hybrid";
+            const linkedNik = matchedStaff.linkedEmployeeId
+              ? empById.get(matchedStaff.linkedEmployeeId)?.nik
+              : undefined;
+            const resolvedNik = /^\d{16}$/.test(matchedStaff.username)
+              ? matchedStaff.username
+              : linkedNik || idTrim;
+            const sessionUser: SessionUser = {
+              id: matchedStaff.id,
+              username: resolvedNik,
+              name: matchedStaff.nama,
+              jabatan: matchedStaff.jabatan,
+              role: matchedStaff.role,
+              roleLabel: getStaffRoleMeta(matchedStaff.role, mode).label,
+              scopeLabel: formatStaffScopeLabel(matchedStaff.lokasiIds, data.locations, matchedStaff.role),
+              lokasiIds: matchedStaff.lokasiIds,
+              lokasiId: matchedStaff.lokasiIds?.[0],
+              karyawanId: matchedStaff.linkedEmployeeId,
+              permissions: matchedStaff.customPermissions,
+            };
+            persist((prev) => ({ ...prev, session: sessionUser }));
+            showToast(`Selamat datang, ${matchedStaff.nama}`);
+            return { ok: true };
           }
-          const mode = data.settings.businessMode || "hybrid";
-          const sessionUser: SessionUser = {
-            id: matchedStaff.id,
-            username: matchedStaff.username,
-            name: matchedStaff.nama,
-            jabatan: matchedStaff.jabatan,
-            role: matchedStaff.role,
-            roleLabel: getStaffRoleMeta(matchedStaff.role, mode).label,
-            scopeLabel: formatStaffScopeLabel(matchedStaff.lokasiIds, data.locations, matchedStaff.role),
-            lokasiIds: matchedStaff.lokasiIds,
-            lokasiId: matchedStaff.lokasiIds?.[0],
-            karyawanId: matchedStaff.linkedEmployeeId,
-            permissions: matchedStaff.customPermissions,
+        }
+      }
+
+      // 2. Check PIC Mitra / Klien accounts (eksternal, tetap menggunakan username PIC Mitra)
+      if (loginMode !== "nik") {
+        const mitra = (data.mitraAccounts || []).find(
+          (m) => m.username.toLowerCase() === idTrim.toLowerCase() && m.password === pwTrim
+        );
+        if (mitra) {
+          if ((data.settings.businessMode || "hybrid") === "direct") {
+            return { ok: false, error: "Portal PIC Mitra sedang nonaktif (mode Perusahaan Langsung)." };
+          }
+          if (!mitra.active) {
+            return { ok: false, error: "Akun PIC Mitra ini sedang dinonaktifkan oleh Admin." };
+          }
+          const loc = data.locations.find((l) => l.id === mitra.lokasiId);
+          if (!loc) {
+            return { ok: false, error: "Lokasi Mitra untuk akun ini tidak ditemukan." };
+          }
+          const user: SessionUser = {
+            id: mitra.id,
+            username: mitra.username,
+            name: mitra.namaPic,
+            role: "mitra",
+            roleLabel: "PIC Mitra / Klien",
+            scopeLabel: loc.nama,
+            lokasiId: loc.id,
           };
-          persist((prev) => ({ ...prev, session: sessionUser }));
-          showToast(`Selamat datang, ${matchedStaff.nama}`);
+          persist((prev) => ({ ...prev, session: user }));
+          showToast(`Selamat datang, ${mitra.namaPic} (${loc.nama})`);
+          return { ok: true };
+        }
+        if (loginMode === "mitra") {
+          return { ok: false, error: "Username PIC Mitra atau password tidak sesuai." };
+        }
+      }
+
+      // 3. Check employee NIK (16 digit)
+      if (isSixteenDigitNik) {
+        const emp = data.employees.find((e) => e.nik === idTrim && e.password === pwTrim);
+        if (emp) {
+          if (emp.status === "Menunggu ACC") {
+            return {
+              ok: false,
+              error: "Akun Anda sedang menunggu persetujuan (ACC) dari Admin sebelum dapat digunakan untuk masuk.",
+            };
+          }
+          if (emp.status === "Ditolak") {
+            return {
+              ok: false,
+              error: emp.statusReason
+                ? `Pendaftaran akun Anda ditolak Admin (${emp.statusReason}).`
+                : "Pendaftaran akun Anda ditolak oleh Admin. Silakan hubungi Admin.",
+            };
+          }
+          if (emp.status === "Resign" || emp.status === "Nonaktif") {
+            return {
+              ok: false,
+              error: emp.statusReason
+                ? `Akun karyawan sedang berstatus ${emp.status} (${emp.statusReason}).`
+                : "Akun karyawan sudah berstatus Nonaktif / Resign.",
+            };
+          }
+          const loc = data.locations.find((l) => l.id === emp.lokasiId);
+          const user: SessionUser = {
+            id: emp.id,
+            username: emp.nik,
+            name: emp.nama,
+            role: "employee",
+            roleLabel: "Karyawan",
+            scopeLabel: loc ? loc.nama : "-",
+            lokasiId: emp.lokasiId,
+            karyawanId: emp.id,
+          };
+          persist((prev) => ({ ...prev, session: user }));
+          showToast(`Masuk sebagai ${emp.nama}`);
           return { ok: true };
         }
       }
 
-      // 2. Check PIC Mitra / Klien accounts
-      const mitra = (data.mitraAccounts || []).find(
-        (m) => m.username.toLowerCase() === idTrim.toLowerCase() && m.password === pwTrim
-      );
-      if (mitra) {
-        if ((data.settings.businessMode || "hybrid") === "direct") {
-          return { ok: false, error: "Portal PIC Mitra sedang nonaktif (mode Perusahaan Langsung)." };
-        }
-        if (!mitra.active) {
-          return { ok: false, error: "Akun PIC Mitra ini sedang dinonaktifkan oleh Admin." };
-        }
-        const loc = data.locations.find((l) => l.id === mitra.lokasiId);
-        if (!loc) {
-          return { ok: false, error: "Lokasi Mitra untuk akun ini tidak ditemukan." };
-        }
-        const user: SessionUser = {
-          id: mitra.id,
-          username: mitra.username,
-          name: mitra.namaPic,
-          role: "mitra",
-          roleLabel: "PIC Mitra / Klien",
-          scopeLabel: loc.nama,
-          lokasiId: loc.id,
-        };
-        persist((prev) => ({ ...prev, session: user }));
-        showToast(`Selamat datang, ${mitra.namaPic} (${loc.nama})`);
-        return { ok: true };
-      }
-
-      // 3. Check employee NIK
-      const emp = data.employees.find((e) => e.nik === idTrim && e.password === pwTrim);
-      if (emp) {
-        if (emp.status === "Menunggu ACC") {
-          return {
-            ok: false,
-            error: "Akun Anda sedang menunggu persetujuan (ACC) dari Admin sebelum dapat digunakan untuk masuk.",
-          };
-        }
-        if (emp.status === "Ditolak") {
-          return {
-            ok: false,
-            error: emp.statusReason
-              ? `Pendaftaran akun Anda ditolak Admin (${emp.statusReason}).`
-              : "Pendaftaran akun Anda ditolak oleh Admin. Silakan hubungi Admin.",
-          };
-        }
-        if (emp.status === "Resign" || emp.status === "Nonaktif") {
-          return {
-            ok: false,
-            error: emp.statusReason
-              ? `Akun karyawan sedang berstatus ${emp.status} (${emp.statusReason}).`
-              : "Akun karyawan sudah berstatus Nonaktif / Resign.",
-          };
-        }
-        const loc = data.locations.find((l) => l.id === emp.lokasiId);
-        const user: SessionUser = {
-          id: emp.id,
-          username: emp.nik,
-          name: emp.nama,
-          role: "employee",
-          roleLabel: "Karyawan",
-          scopeLabel: loc ? loc.nama : "-",
-          lokasiId: emp.lokasiId,
-          karyawanId: emp.id,
-        };
-        persist((prev) => ({ ...prev, session: user }));
-        showToast(`Masuk sebagai ${emp.nama}`);
-        return { ok: true };
-      }
-
-      return { ok: false, error: "Username / NIK atau password tidak sesuai." };
+      return {
+        ok: false,
+        error:
+          loginMode === "nik"
+            ? "NIK (16 Digit) atau password tidak sesuai."
+            : "NIK atau password tidak sesuai.",
+      };
     },
     [
       data.employees,
@@ -4893,6 +4939,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? restoredState.activePayrollPeriodId
           : normalizedPeriods[0]?.id || `per-${CURRENT_PERIOD}-all`;
 
+      const rawRestoredStaff =
+        Array.isArray(restoredState.staffAccounts) && restoredState.staffAccounts.length > 0
+          ? restoredState.staffAccounts
+          : createDefaultStaffAccounts();
+      const restoredEmpById = new Map(restoredState.employees.map((e) => [e.id, e]));
+      const legacyStaffNikMap: Record<string, string> = {
+        admin: "3204990101850000",
+        hrd: "3204990105940001",
+        korlap: "3204990208910002",
+        keuangan: "3204990311930003",
+      };
+      const restoredUsedNiks = new Set<string>([
+        ...restoredState.employees.map((e) => e.nik).filter((n) => /^\d{16}$/.test(n)),
+        ...rawRestoredStaff.map((a) => a.username).filter((u) => /^\d{16}$/.test(u)),
+      ]);
+      let restoredFallbackSeq = 1;
+      const normalizedStaffAccounts = rawRestoredStaff.map((acc) => {
+        if (/^\d{16}$/.test(acc.username)) return acc;
+        const linkedNik = acc.linkedEmployeeId ? restoredEmpById.get(acc.linkedEmployeeId)?.nik : undefined;
+        if (linkedNik && /^\d{16}$/.test(linkedNik)) {
+          restoredUsedNiks.add(linkedNik);
+          return { ...acc, username: linkedNik };
+        }
+        const mapped = legacyStaffNikMap[acc.username.toLowerCase()];
+        if (mapped && !restoredUsedNiks.has(mapped)) {
+          restoredUsedNiks.add(mapped);
+          return { ...acc, username: mapped };
+        }
+        let generated = `320499990000${String(restoredFallbackSeq).padStart(4, "0")}`;
+        while (restoredUsedNiks.has(generated)) {
+          restoredFallbackSeq += 1;
+          generated = `320499990000${String(restoredFallbackSeq).padStart(4, "0")}`;
+        }
+        restoredUsedNiks.add(generated);
+        return { ...acc, username: generated };
+      });
+
       persist((prev) => {
         const currentSession = prev.session;
         const mergedBase: AppDataState = {
@@ -4909,6 +4992,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           activePayrollPeriodId: activePeriodId,
           banks: Array.isArray(restoredState.banks) && restoredState.banks.length > 0 ? restoredState.banks : seedFallback.banks,
           employees: restoredState.employees,
+          staffAccounts: normalizedStaffAccounts,
           attendance: Array.isArray(restoredState.attendance) ? restoredState.attendance : [],
           corrections: Array.isArray(restoredState.corrections) ? restoredState.corrections : [],
           leaveRequests: Array.isArray(restoredState.leaveRequests) ? restoredState.leaveRequests : [],
@@ -5610,7 +5694,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           prev,
           "Staff Internal",
           nextActive ? "Aktifkan Akun Staff" : "Nonaktifkan Akun Staff",
-          `${target.nama} (@${target.username})`,
+          `${target.nama} (NIK ${target.username})`,
           nextActive ? "Akun staff diaktifkan kembali." : "Akun staff dinonaktifkan."
         ),
       }));
@@ -5651,7 +5735,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           prev,
           "Staff Internal",
           "Hapus Akun Staff",
-          `${target.nama} (@${target.username})`,
+          `${target.nama} (NIK ${target.username})`,
           "Akun login staff dihapus. Riwayat absensi & payroll tetap tersimpan."
         ),
       }));
@@ -5686,7 +5770,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           prev,
           "Staff Internal",
           "Reset Password Staff",
-          `${target.nama} (@${target.username})`,
+          `${target.nama} (NIK ${target.username})`,
           "Password login staff direset oleh Admin."
         ),
       }));

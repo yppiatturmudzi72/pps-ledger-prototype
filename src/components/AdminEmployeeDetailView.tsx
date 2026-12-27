@@ -8,6 +8,7 @@ import {
   Check,
   Clock,
   Copy,
+  Download,
   FileText,
   HeartPulse,
   Image as ImageIcon,
@@ -146,6 +147,34 @@ export function AdminEmployeeDetailView({
   const [statusFilter, setStatusFilter] = useState<"all" | "hadir" | "izin_sakit" | "libur" | "alpa">("all");
   const [photoRec, setPhotoRec] = useState<AttendanceRecord | null>(null);
   const [pdfOpen, setPdfOpen] = useState(false);
+  const [pdfDlState, setPdfDlState] = useState<"idle" | "downloading" | "done">("idle");
+  const [pdfDlSource, setPdfDlSource] = useState<"header" | "history" | null>(null);
+  const pdfTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      pdfTimersRef.current.forEach((id) => window.clearTimeout(id));
+      pdfTimersRef.current = [];
+    };
+  }, []);
+
+  const triggerPdfDownload = (source: "header" | "history") => {
+    if (pdfDlState !== "idle") return;
+    pdfTimersRef.current.forEach((id) => window.clearTimeout(id));
+    pdfTimersRef.current = [];
+    setPdfDlSource(source);
+    setPdfDlState("downloading");
+    const t1 = window.setTimeout(() => {
+      setPdfDlState("done");
+      const t2 = window.setTimeout(() => {
+        setPdfOpen(true);
+        setPdfDlState("idle");
+        setPdfDlSource(null);
+      }, 550);
+      pdfTimersRef.current.push(t2);
+    }, 850);
+    pdfTimersRef.current.push(t1);
+  };
   const [cvPreviewOpen, setCvPreviewOpen] = useState(false);
   const [cvError, setCvError] = useState<string | null>(null);
   const [ktpPreviewOpen, setKtpPreviewOpen] = useState(false);
@@ -434,11 +463,24 @@ export function AdminEmployeeDetailView({
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-nowrap">
           <button
             type="button"
-            onClick={() => setPdfOpen(true)}
-            title="Cetak PDF Absensi"
-            className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 sm:h-auto sm:py-2 rounded-md border border-slate-300 bg-white text-xs sm:text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+            onClick={() => triggerPdfDownload("header")}
+            disabled={pdfDlState !== "idle"}
+            title="Unduh PDF Absensi"
+            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 sm:h-auto sm:py-2 rounded-md border text-xs sm:text-[13px] font-medium cursor-pointer whitespace-nowrap shrink-0 transition ${
+              pdfDlSource === "header" && pdfDlState === "done"
+                ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
           >
-            <Printer className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-brand shrink-0" />
+            {pdfDlSource === "header" && pdfDlState === "done" ? (
+              <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 shrink-0 animate-check-pop" />
+            ) : (
+              <Download
+                className={`w-3.5 h-3.5 sm:w-4 sm:h-4 text-brand shrink-0 ${
+                  pdfDlSource === "header" && pdfDlState === "downloading" ? "animate-download-bob" : ""
+                }`}
+              />
+            )}
             <span>
               PDF<span className="hidden sm:inline"> Absensi</span>
             </span>
@@ -1418,8 +1460,8 @@ export function AdminEmployeeDetailView({
                   {filteredRecords.length} dari {monthRecords.length} catatan ditampilkan &middot; {stats.hariHadir} hari hadir
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <div className="compact-controls min-w-0">
+              <div className="compact-controls flex flex-wrap items-center gap-2 shrink-0">
+                <div className="min-w-0 flex-1 sm:flex-none sm:w-44">
                   <input
                     type="month"
                     value={selectedMonth}
@@ -1427,24 +1469,45 @@ export function AdminEmployeeDetailView({
                       if (e.target.value) setSelectedMonth(e.target.value);
                     }}
                     aria-label="Pilih periode bulan absensi"
-                    className="border border-slate-300 bg-white tabular"
+                    className="w-full border border-slate-300 bg-white tabular"
                   />
                 </div>
                 {selectedMonth !== CURRENT_PERIOD && (
                   <button
                     type="button"
                     onClick={() => setSelectedMonth(CURRENT_PERIOD)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-brand hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                    className="btn-field inline-flex items-center gap-1 px-2.5 rounded-md border border-slate-200 bg-white text-xs font-medium text-brand hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                   >
                     <RefreshCw className="w-3 h-3" /> Bulan Aktif
                   </button>
                 )}
                 <button
                   type="button"
-                  onClick={() => setPdfOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover cursor-pointer whitespace-nowrap"
+                  onClick={() => triggerPdfDownload("history")}
+                  disabled={pdfDlState !== "idle"}
+                  aria-label="Unduh PDF Riwayat Absensi"
+                  className={`btn-field inline-flex items-center justify-center gap-1.5 px-3 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap transition min-w-[116px] ${
+                    pdfDlSource === "history" && pdfDlState === "done"
+                      ? "bg-emerald-600 text-white"
+                      : "bg-brand text-white hover:bg-brand-hover"
+                  }`}
                 >
-                  <Printer className="w-3.5 h-3.5" /> Unduh PDF
+                  {pdfDlSource === "history" && pdfDlState === "done" ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 shrink-0 animate-check-pop" />
+                      <span>Siap Unduh</span>
+                    </>
+                  ) : pdfDlSource === "history" && pdfDlState === "downloading" ? (
+                    <>
+                      <Download className="w-3.5 h-3.5 shrink-0 animate-download-bob" />
+                      <span>Menyiapkan</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>Unduh PDF</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>

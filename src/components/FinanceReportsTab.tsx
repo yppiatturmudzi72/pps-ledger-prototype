@@ -1,15 +1,22 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
+  BarChart3,
+  Calendar,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  FileText,
   Lock,
-  Printer,
   Settings2,
   ShieldCheck,
   Unlock,
+  X,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { TODAY_DATE, fmtDateId, fmtMonthId, fmtRp } from "@/lib/seed";
@@ -22,6 +29,7 @@ import {
 import { downloadFinanceExcel } from "@/lib/financeExcel";
 import { downloadBackupZip } from "@/lib/backupZip";
 import { FinancePrintModal } from "./FinancePrintModal";
+import { InteractiveReportModal } from "./InteractiveReportModal";
 import Select from "./Select";
 import { NumericInput } from "./NumericInput";
 
@@ -52,10 +60,64 @@ export function FinanceReportsTab({
   const prev = useMemo(() => computeFinancialStatements(data, prevMonth), [data, prevMonth]);
 
   const [printOpen, setPrintOpen] = useState(false);
+  const [interactiveOpen, setInteractiveOpen] = useState(false);
+  const [reportMenuOpen, setReportMenuOpen] = useState(false);
+  const [dlState, setDlState] = useState<"idle" | "downloading" | "done">("idle");
+  const dlTimersRef = useRef<number[]>([]);
   const [exporting, setExporting] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+
+  // Custom Month Picker popover state
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
+  const [pickerYear, setPickerYear] = useState<number>(() => {
+    const y = Number(month.slice(0, 4));
+    return Number.isFinite(y) && y > 2000 ? y : new Date().getFullYear();
+  });
+  const monthPickerRef = useRef<HTMLDivElement | null>(null);
+  const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+  useEffect(() => {
+    if (!monthPickerOpen) return;
+    const onDocClick = (ev: MouseEvent) => {
+      if (monthPickerRef.current && !monthPickerRef.current.contains(ev.target as Node)) {
+        setMonthPickerOpen(false);
+      }
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setMonthPickerOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [monthPickerOpen]);
+
+  useEffect(() => {
+    return () => {
+      dlTimersRef.current.forEach((id) => window.clearTimeout(id));
+      dlTimersRef.current = [];
+    };
+  }, []);
+
+  const triggerDownloadReport = () => {
+    if (dlState !== "idle") return;
+    dlTimersRef.current.forEach((id) => window.clearTimeout(id));
+    dlTimersRef.current = [];
+    setDlState("downloading");
+    const t1 = window.setTimeout(() => {
+      setDlState("done");
+      const t2 = window.setTimeout(() => {
+        setReportMenuOpen(true);
+        setDlState("idle");
+      }, 550);
+      dlTimersRef.current.push(t2);
+    }, 850);
+    dlTimersRef.current.push(t1);
+  };
 
   // Settings form state
   const [autoLimit, setAutoLimit] = useState(String(finSettings.autoApproveLimit || 0));
@@ -224,51 +286,164 @@ export function FinanceReportsTab({
   return (
     <div className="space-y-4">
       {/* Toolbar Laporan */}
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">Periode Laporan</label>
-            <input
-              type="month"
-              value={month}
-              onChange={(e) => e.target.value && onMonthChange(e.target.value)}
-              className="h-9 px-3 rounded-md border border-slate-300 text-xs sm:text-[13px] bg-white"
-            />
-          </div>
-          <div className="pt-4">
-            {locked ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-md whitespace-nowrap">
-                <Lock className="w-3.5 h-3.5" /> Tutup Buku Terkunci
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:items-center gap-2">
+          {/* Custom Month Picker Popover */}
+          <div className="relative lg:flex-1 lg:max-w-[200px]" ref={monthPickerRef}>
+            <button
+              type="button"
+              onClick={() => {
+                const y = Number(month.slice(0, 4));
+                if (Number.isFinite(y) && y > 2000) setPickerYear(y);
+                setMonthPickerOpen((v) => !v);
+              }}
+              aria-expanded={monthPickerOpen}
+              className={`w-full h-9 px-3 rounded-md border text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer whitespace-nowrap ${
+                monthPickerOpen
+                  ? "border-brand bg-brand/5 text-brand ring-2 ring-brand/15"
+                  : "border-slate-300 bg-white text-slate-800 hover:border-slate-400"
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                <Calendar className="w-3.5 h-3.5 text-brand shrink-0" />
+                <span className="truncate">{fmtMonthId(month)}</span>
               </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-md whitespace-nowrap">
-                <Unlock className="w-3.5 h-3.5" /> Periode Terbuka
-              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
+                  monthPickerOpen ? "rotate-180 text-brand" : ""
+                }`}
+              />
+            </button>
+            {monthPickerOpen && (
+              <div className="absolute left-0 top-full mt-1.5 z-40 w-64 rounded-xl bg-white border border-slate-200 shadow-xl p-3 space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <button
+                    type="button"
+                    aria-label="Tahun sebelumnya"
+                    onClick={() => setPickerYear((y) => y - 1)}
+                    className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <div className="text-sm font-bold text-slate-900 tabular">{pickerYear}</div>
+                  <button
+                    type="button"
+                    aria-label="Tahun berikutnya"
+                    onClick={() => setPickerYear((y) => y + 1)}
+                    className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {MONTHS_SHORT.map((lbl, idx) => {
+                    const ym = `${pickerYear}-${String(idx + 1).padStart(2, "0")}`;
+                    const active = ym === month;
+                    return (
+                      <button
+                        key={ym}
+                        type="button"
+                        onClick={() => {
+                          onMonthChange(ym);
+                          setMonthPickerOpen(false);
+                        }}
+                        className={`h-8 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                          active
+                            ? "bg-brand text-white shadow-sm"
+                            : "bg-slate-50 text-slate-700 hover:bg-brand/10 hover:text-brand"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const now = new Date();
+                      const cur = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+                      onMonthChange(cur);
+                      setMonthPickerOpen(false);
+                    }}
+                    className="text-[11px] font-semibold text-brand hover:underline cursor-pointer"
+                  >
+                    Bulan Ini
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMonthPickerOpen(false)}
+                    className="text-[11px] font-medium text-slate-500 hover:text-slate-700 cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
             )}
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+
+          {/* Status Periode (uniform h-9) */}
+          {locked ? (
+            <div className="h-9 px-3 rounded-md border border-amber-200 bg-amber-50 text-amber-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Terkunci</span>
+            </div>
+          ) : (
+            <div className="h-9 px-3 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+              <Unlock className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Periode Terbuka</span>
+            </div>
+          )}
+
+          {/* Pengaturan Akun */}
           <button
             type="button"
             onClick={() => setShowSettings((v) => !v)}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-9 px-3 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
-            <Settings2 className="w-3.5 h-3.5" /> Pengaturan Akun
+            <Settings2 className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Pengaturan Akun</span>
           </button>
+
+          {/* Excel Keuangan */}
           <button
             type="button"
             onClick={handleExportExcel}
             disabled={exporting}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            className="h-9 px-3 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
           >
-            <Download className="w-3.5 h-3.5" /> {exporting ? "Menyiapkan..." : "Excel Keuangan"}
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{exporting ? "Menyiapkan..." : "Excel Keuangan"}</span>
           </button>
+
+          {/* Unduh Laporan */}
           <button
             type="button"
-            onClick={() => setPrintOpen(true)}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-hover whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={triggerDownloadReport}
+            disabled={dlState !== "idle"}
+            className={`col-span-2 sm:col-span-1 h-9 px-3.5 rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition lg:ml-auto ${
+              dlState === "done"
+                ? "bg-emerald-600 text-white"
+                : "bg-brand text-white hover:bg-brand-hover"
+            }`}
           >
-            <Printer className="w-3.5 h-3.5" /> Cetak PDF Resmi
+            {dlState === "done" ? (
+              <Check className="w-3.5 h-3.5 shrink-0 animate-check-pop" />
+            ) : (
+              <Download
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  dlState === "downloading" ? "animate-download-bob" : ""
+                }`}
+              />
+            )}
+            <span>
+              {dlState === "done"
+                ? "Siap Diunduh"
+                : dlState === "downloading"
+                ? "Menyiapkan..."
+                : "Unduh Laporan"}
+            </span>
           </button>
         </div>
       </div>
@@ -803,6 +978,90 @@ export function FinanceReportsTab({
           </div>
         </div>
       )}
+
+      {/* Modal Pilih Format Unduh Laporan */}
+      {reportMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4"
+          onClick={(e) => e.target === e.currentTarget && setReportMenuOpen(false)}
+        >
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-5 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Pilih Format Laporan — {fmtMonthId(month)}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Pilih tampilan interaktif modern atau dokumen PDF resmi ber-kop surat.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup"
+                onClick={() => setReportMenuOpen(false)}
+                className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setReportMenuOpen(false);
+                  setInteractiveOpen(true);
+                }}
+                className="w-full text-left rounded-xl border border-slate-200 hover:border-brand hover:bg-slate-50 p-3.5 flex items-start gap-3 transition cursor-pointer"
+              >
+                <div className="w-9 h-9 rounded-lg bg-brand text-white flex items-center justify-center shrink-0">
+                  <BarChart3 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-[13px] font-bold text-slate-900">
+                    Laporan Interaktif Modern
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Grafik tren 6 bulan, donat komposisi, filter unit/mitra, insight otomatis &amp; unduh file HTML offline.
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setReportMenuOpen(false);
+                  setPrintOpen(true);
+                }}
+                className="w-full text-left rounded-xl border border-slate-200 hover:border-brand hover:bg-slate-50 p-3.5 flex items-start gap-3 transition cursor-pointer"
+              >
+                <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 text-brand flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-[13px] font-bold text-slate-900">
+                    Laporan PDF Resmi
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Ringkasan KPI visual + Laba Rugi, Arus Kas &amp; Neraca ber-kop surat siap cetak atau simpan PDF.
+                  </div>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <InteractiveReportModal
+        open={interactiveOpen}
+        onClose={() => setInteractiveOpen(false)}
+        data={data}
+        month={month}
+        onMonthChange={onMonthChange}
+        locked={locked}
+        preparedBy={data.session?.name || "Finance"}
+        onOpenPdf={() => setPrintOpen(true)}
+      />
 
       <FinancePrintModal
         open={printOpen}
