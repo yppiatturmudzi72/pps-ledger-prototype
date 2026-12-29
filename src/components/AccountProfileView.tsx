@@ -152,6 +152,32 @@ export function AccountProfileView() {
             <div className="font-medium text-emerald-700">Aktif</div>
           </div>
         </div>
+
+        {!isMitra && (data.settings.attendanceRuleNote?.trim() || loc?.attendanceRuleNote?.trim()) && (
+          <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 space-y-1.5 text-xs">
+            <div className="font-semibold text-amber-900 flex items-center gap-1.5">
+              <Camera className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              Aturan &amp; Panduan Absensi Foto
+            </div>
+            {loc?.attendanceRuleNote?.trim() && (
+              <div className="leading-relaxed">
+                <span className="font-semibold text-amber-900">Khusus {loc.nama}:</span>{" "}
+                {loc.attendanceRuleNote.trim()}
+              </div>
+            )}
+            {data.settings.attendanceRuleNote?.trim() && (
+              <div className="leading-relaxed">
+                {loc?.attendanceRuleNote?.trim() ? (
+                  <span className="font-semibold text-amber-900">Aturan Umum: </span>
+                ) : null}
+                {data.settings.attendanceRuleNote.trim()}
+              </div>
+            )}
+            <div className="text-[11px] text-amber-800/90 pt-1 border-t border-amber-200/70">
+              Jika ada kendala di lapangan, tetap absen di area aman terdekat dan tulis alasannya di kolom Catatan.
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="lg:col-span-5 space-y-4">

@@ -18,6 +18,7 @@ import {
   Lock,
   Unlock,
   X,
+  ChevronLeft,
   ChevronRight,
   ChevronDown,
   RefreshCw,
@@ -43,18 +44,19 @@ import { UccInvoiceView, type UccTabId } from "./UccInvoiceView";
 import { GuideDocsView } from "./GuideDocsView";
 import { AccountProfileView } from "./AccountProfileView";
 import { SlipGajiModal } from "./ui";
+import { PWAInstallButton } from "./PWAInstallButton";
 import { getSessionScopedLocationIds, hasModuleAccess } from "@/lib/staffConfig";
 import type { AppModulePermission } from "@/lib/types";
 
 const PAGE_TITLES: Record<string, string> = {
-  overview: "Dashboard Interaktif",
-  employees: "Data Master Karyawan",
-  absensi: "Absensi & Manajemen Shift",
+  overview: "Dashboard",
+  employees: "Data Karyawan",
+  absensi: "Absensi & Shift",
   ucc: "UCC & Invoice Mitra",
   koperasi: "Koperasi Kasbon",
-  payroll: "Payroll & Struktur Gaji",
-  finance: "Keuangan & Laba Rugi",
-  settings: "Pengaturan Sistem",
+  payroll: "Payroll & Gaji",
+  finance: "Keuangan",
+  settings: "Pengaturan",
   audit: "Audit Log",
   self_service: "Absen & Slip Saya",
   panduan: "Panduan & Dokumen",
@@ -81,6 +83,61 @@ const EMP_TITLES: Record<EmpTabId, string> = {
   profil: "Profil & Akun",
 };
 
+const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || "";
+const MENU_ICONS = {
+  dashboard: `${BASE_PATH}/assets/aistudio/dashboard-colored-transparent-512px_2971dc98.png`,
+  employees: `${BASE_PATH}/assets/aistudio/data-karyawan-colored-transparent-512px_c26bf01c.png`,
+  absensi: `${BASE_PATH}/assets/aistudio/absensi-shift-colored-transparent-512px_bdc18106.png`,
+  ucc: `${BASE_PATH}/assets/aistudio/ucc-invoice-mitra-colored-transparent-512px_1cc73715.png`,
+  koperasi: `${BASE_PATH}/assets/aistudio/koperasi-kasbon-colored-transparent-512px_fe04635b.png`,
+  payroll: `${BASE_PATH}/assets/aistudio/payroll-gaji-colored-transparent-512px_d5c61443.png`,
+  finance: `${BASE_PATH}/assets/aistudio/keuangan-colored-transparent-512px_e06f58e4.png`,
+  settings: `${BASE_PATH}/assets/aistudio/pengaturan-colored-transparent-512px_f280b832.png`,
+  audit: `${BASE_PATH}/assets/aistudio/audit-log-colored-transparent-512px_41feea37.png`,
+  panduan: `${BASE_PATH}/assets/aistudio/panduan-dokumen-colored-transparent-512px_e1d30a86.png`,
+} as const;
+
+type NavIconComponent = React.ComponentType<{ className?: string }>;
+
+interface NavItem {
+  id: string;
+  label: string;
+  icon: NavIconComponent;
+  iconImg?: string;
+  badge?: number;
+  active: boolean;
+  onClick: () => void;
+}
+
+function NavIcon({
+  icon: Icon,
+  iconImg,
+  className,
+  imgClassName,
+  active,
+}: {
+  icon: NavIconComponent;
+  iconImg?: string;
+  className: string;
+  imgClassName: string;
+  active?: boolean;
+}) {
+  if (iconImg) {
+    return (
+      <img
+        src={iconImg}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className={`${imgClassName} object-contain shrink-0 select-none transition ${
+          active === false ? "opacity-80 group-hover:opacity-100" : "opacity-100"
+        }`}
+      />
+    );
+  }
+  return <Icon className={className} />;
+}
+
 export function AppShell() {
   const { data, hydrated, toast, navIntent, clearNavIntent, logout, resetDemoData } = useApp();
   const [page, setPage] = useState<string>("overview");
@@ -91,10 +148,33 @@ export function AppShell() {
   const [portalGuideOpen, setPortalGuideOpen] = useState(false);
   const [portalProfileOpen, setPortalProfileOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Drill-down sub-state passed from Dashboard clicks
   const [subCtx, setSubCtx] = useState<{ subTab?: string; date?: string; lokasiId?: string; loanStatus?: string }>({});
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("pps-sidebar-collapsed") === "1") {
+        setSidebarCollapsed(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("pps-sidebar-collapsed", next ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   useA11yEnhancements();
 
@@ -166,7 +246,7 @@ export function AppShell() {
       <>
         <LoginView />
         {toast && (
-          <div className="fixed bottom-5 right-3 left-3 sm:left-auto z-50 max-w-[calc(100vw-1.5rem)] px-4 py-2.5 rounded-lg bg-slate-900 text-white text-[13px] shadow-lg border border-slate-700 break-words">
+          <div className="fixed right-3 left-3 sm:left-auto z-50 max-w-[calc(100vw-1.5rem)] px-4 py-2.5 rounded-lg bg-slate-900 text-white text-[13px] shadow-lg border border-slate-700 break-words safe-toast-bottom">
             {toast}
           </div>
         )}
@@ -271,58 +351,59 @@ export function AppShell() {
   const isAccountProfileActive = isMitra ? portalProfileOpen && !portalGuideOpen : !isEmployee && effectivePage === "profil";
 
   // Desktop Sidebar Items
-  const desktopNav = isEmployee
+  const desktopNav: NavItem[] = isEmployee
     ? [
         { id: "absen", label: "Absen Foto & GPS", icon: Camera, active: !portalGuideOpen && (empTab === "absen" || empTab === "riwayat"), onClick: openEmpAbsen },
-        { id: "beranda", label: "Dashboard Interaktif", icon: LayoutGrid, active: !portalGuideOpen && empTab === "beranda", onClick: () => selectEmpTab("beranda") },
-        { id: "slip", label: "Slip Gaji", icon: Receipt, active: !portalGuideOpen && (empTab === "slip" || empTab === "gaji"), onClick: () => selectEmpTab("slip") },
-        { id: "kasbon", label: "Koperasi Kasbon", icon: Wallet, active: !portalGuideOpen && empTab === "kasbon", onClick: () => selectEmpTab("kasbon") },
-        { id: "panduan", label: "Panduan Penggunaan", icon: BookOpen, active: portalGuideOpen, onClick: () => setPortalGuideOpen(true) },
+        { id: "beranda", label: "Dashboard Interaktif", icon: LayoutGrid, iconImg: MENU_ICONS.dashboard, active: !portalGuideOpen && empTab === "beranda", onClick: () => selectEmpTab("beranda") },
+        { id: "slip", label: "Slip Gaji", icon: Receipt, iconImg: MENU_ICONS.payroll, active: !portalGuideOpen && (empTab === "slip" || empTab === "gaji"), onClick: () => selectEmpTab("slip") },
+        { id: "kasbon", label: "Koperasi Kasbon", icon: Wallet, iconImg: MENU_ICONS.koperasi, active: !portalGuideOpen && empTab === "kasbon", onClick: () => selectEmpTab("kasbon") },
+        { id: "panduan", label: "Panduan Penggunaan", icon: BookOpen, iconImg: MENU_ICONS.panduan, active: portalGuideOpen, onClick: () => setPortalGuideOpen(true) },
       ]
     : isMitra
       ? [
-          { id: "ringkasan", label: "Ringkasan Mitra", icon: LayoutGrid, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "ringkasan", onClick: () => selectMitraTab("ringkasan") },
-          { id: "kehadiran", label: "Verifikasi Kehadiran", icon: Calendar, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "kehadiran", onClick: () => selectMitraTab("kehadiran") },
-          { id: "ucc", label: "Validasi UCC", icon: ClipboardCheck, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "ucc", onClick: () => selectMitraTab("ucc") },
+          { id: "ringkasan", label: "Ringkasan Mitra", icon: LayoutGrid, iconImg: MENU_ICONS.dashboard, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "ringkasan", onClick: () => selectMitraTab("ringkasan") },
+          { id: "kehadiran", label: "Verifikasi Kehadiran", icon: Calendar, iconImg: MENU_ICONS.absensi, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "kehadiran", onClick: () => selectMitraTab("kehadiran") },
+          { id: "ucc", label: "Validasi UCC", icon: ClipboardCheck, iconImg: MENU_ICONS.ucc, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "ucc", onClick: () => selectMitraTab("ucc") },
           { id: "sanggahan", label: "Sanggahan", icon: MessageSquareWarning, badge: mitraOpenDisputes || undefined, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "sanggahan", onClick: () => selectMitraTab("sanggahan") },
-          { id: "dokumen", label: "Dokumen & Invoice", icon: FileCheck2, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "dokumen", onClick: () => selectMitraTab("dokumen") },
-          { id: "panduan", label: "Panduan Penggunaan", icon: BookOpen, active: portalGuideOpen, onClick: () => { setPortalProfileOpen(false); setPortalGuideOpen(true); } },
+          { id: "dokumen", label: "Dokumen & Invoice", icon: FileCheck2, iconImg: MENU_ICONS.ucc, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "dokumen", onClick: () => selectMitraTab("dokumen") },
+          { id: "panduan", label: "Panduan Penggunaan", icon: BookOpen, iconImg: MENU_ICONS.panduan, active: portalGuideOpen, onClick: () => { setPortalProfileOpen(false); setPortalGuideOpen(true); } },
         ]
       : [
           ...(canAccess("overview")
-            ? [{ id: "overview", label: "Dashboard", icon: LayoutGrid, active: effectivePage === "overview", onClick: () => { setPage("overview"); setSubCtx({}); } }]
+            ? [{ id: "overview", label: "Dashboard", icon: LayoutGrid, iconImg: MENU_ICONS.dashboard, active: effectivePage === "overview", onClick: () => { setPage("overview"); setSubCtx({}); } }]
             : []),
           ...(canSelfService
             ? [{ id: "self_service", label: "Absen & Slip Saya", icon: Camera, active: effectivePage === "self_service", onClick: () => { setPage("self_service"); setEmpTab("absen"); setSubCtx({}); } }]
             : []),
           ...(canAccess("employees")
-            ? [{ id: "employees", label: "Data Karyawan", icon: Users, badge: (session.role === "super_admin" || session.role === "hr_admin" || session.role === "korlap") ? (pendingEmpCount || undefined) : undefined, active: effectivePage === "employees", onClick: () => { setPage("employees"); setSubCtx({}); } }]
+            ? [{ id: "employees", label: "Data Karyawan", icon: Users, iconImg: MENU_ICONS.employees, badge: (session.role === "super_admin" || session.role === "hr_admin" || session.role === "korlap") ? (pendingEmpCount || undefined) : undefined, active: effectivePage === "employees", onClick: () => { setPage("employees"); setSubCtx({}); } }]
             : []),
           ...(canAccess("absensi")
-            ? [{ id: "absensi", label: "Absensi & Shift", icon: Calendar, badge: pendingCor || undefined, active: effectivePage === "absensi", onClick: () => { setPage("absensi"); setSubCtx({}); } }]
+            ? [{ id: "absensi", label: "Absensi & Shift", icon: Calendar, iconImg: MENU_ICONS.absensi, badge: pendingCor || undefined, active: effectivePage === "absensi", onClick: () => { setPage("absensi"); setSubCtx({}); } }]
             : []),
           ...(outsourcingEnabled && canAccess("ucc")
-            ? [{ id: "ucc", label: "UCC & Invoice Mitra", icon: FileCheck2, badge: pendingUccCount || undefined, active: effectivePage === "ucc", onClick: () => { setPage("ucc"); setSubCtx({}); } }]
+            ? [{ id: "ucc", label: "UCC & Invoice Mitra", icon: FileCheck2, iconImg: MENU_ICONS.ucc, badge: pendingUccCount || undefined, active: effectivePage === "ucc", onClick: () => { setPage("ucc"); setSubCtx({}); } }]
             : []),
           ...(canAccess("koperasi")
-            ? [{ id: "koperasi", label: "Koperasi Kasbon", icon: Wallet, badge: pendingLoans || undefined, active: effectivePage === "koperasi", onClick: () => { setPage("koperasi"); setSubCtx({}); } }]
+            ? [{ id: "koperasi", label: "Koperasi Kasbon", icon: Wallet, iconImg: MENU_ICONS.koperasi, badge: pendingLoans || undefined, active: effectivePage === "koperasi", onClick: () => { setPage("koperasi"); setSubCtx({}); } }]
             : []),
           ...(canAccess("payroll")
-            ? [{ id: "payroll", label: "Payroll & Gaji", icon: Receipt, active: effectivePage === "payroll", onClick: () => { setPage("payroll"); setSubCtx({}); } }]
+            ? [{ id: "payroll", label: "Payroll & Gaji", icon: Receipt, iconImg: MENU_ICONS.payroll, active: effectivePage === "payroll", onClick: () => { setPage("payroll"); setSubCtx({}); } }]
             : []),
           ...(canAccess("finance")
-            ? [{ id: "finance", label: session.role === "korlap" ? "Reimbursement" : "Keuangan", icon: Landmark, badge: session.role !== "korlap" ? (pendingFinanceApprovals || undefined) : undefined, active: effectivePage === "finance", onClick: () => { setPage("finance"); setSubCtx({}); } }]
+            ? [{ id: "finance", label: session.role === "korlap" ? "Reimbursement" : "Keuangan", icon: Landmark, iconImg: MENU_ICONS.finance, badge: session.role !== "korlap" ? (pendingFinanceApprovals || undefined) : undefined, active: effectivePage === "finance", onClick: () => { setPage("finance"); setSubCtx({}); } }]
             : []),
           ...(canAccess("settings")
-            ? [{ id: "settings", label: "Pengaturan", icon: Settings, active: effectivePage === "settings", onClick: () => { setPage("settings"); setSubCtx({}); } }]
+            ? [{ id: "settings", label: "Pengaturan", icon: Settings, iconImg: MENU_ICONS.settings, active: effectivePage === "settings", onClick: () => { setPage("settings"); setSubCtx({}); } }]
             : []),
           ...(canAccess("audit")
-            ? [{ id: "audit", label: "Audit Log", icon: Shield, active: effectivePage === "audit", onClick: () => { setPage("audit"); setSubCtx({}); } }]
+            ? [{ id: "audit", label: "Audit Log", icon: Shield, iconImg: MENU_ICONS.audit, active: effectivePage === "audit", onClick: () => { setPage("audit"); setSubCtx({}); } }]
             : []),
           {
             id: "panduan",
             label: session.role === "super_admin" ? "Panduan & Dokumen" : "Panduan Penggunaan",
             icon: BookOpen,
+            iconImg: MENU_ICONS.panduan,
             active: effectivePage === "panduan",
             onClick: () => {
               setPage("panduan");
@@ -335,7 +416,8 @@ export function AppShell() {
   const mobileBottomNav: {
     id: string;
     label: string;
-    icon: React.ComponentType<{ className?: string }>;
+    icon: NavIconComponent;
+    iconImg?: string;
     active: boolean;
     onClick: () => void;
     badge?: number;
@@ -343,53 +425,53 @@ export function AppShell() {
   }[] = (() => {
     if (isEmployee) {
       return [
-        { id: "beranda", label: "Beranda", icon: LayoutGrid, active: !portalGuideOpen && empTab === "beranda", onClick: () => selectEmpTab("beranda") },
-        { id: "slip", label: "Slip", icon: Receipt, active: !portalGuideOpen && (empTab === "slip" || empTab === "gaji"), onClick: () => selectEmpTab("slip") },
+        { id: "beranda", label: "Beranda", icon: LayoutGrid, iconImg: MENU_ICONS.dashboard, active: !portalGuideOpen && empTab === "beranda", onClick: () => selectEmpTab("beranda") },
+        { id: "slip", label: "Slip", icon: Receipt, iconImg: MENU_ICONS.payroll, active: !portalGuideOpen && (empTab === "slip" || empTab === "gaji"), onClick: () => selectEmpTab("slip") },
         { id: "absen", label: "Absen", icon: Camera, active: !portalGuideOpen && (empTab === "absen" || empTab === "riwayat"), onClick: openEmpAbsen, isCenterAction: true },
-        { id: "kasbon", label: "Kasbon", icon: Wallet, active: !portalGuideOpen && empTab === "kasbon", onClick: () => selectEmpTab("kasbon") },
-        { id: "panduan", label: "Panduan", icon: BookOpen, active: portalGuideOpen, onClick: () => setPortalGuideOpen(true) },
+        { id: "kasbon", label: "Kasbon", icon: Wallet, iconImg: MENU_ICONS.koperasi, active: !portalGuideOpen && empTab === "kasbon", onClick: () => selectEmpTab("kasbon") },
+        { id: "panduan", label: "Panduan", icon: BookOpen, iconImg: MENU_ICONS.panduan, active: portalGuideOpen, onClick: () => setPortalGuideOpen(true) },
       ];
     }
     if (isMitra) {
       return [
-        { id: "ringkasan", label: "Ringkasan", icon: LayoutGrid, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "ringkasan", onClick: () => selectMitraTab("ringkasan") },
-        { id: "kehadiran", label: "Kehadiran", icon: Calendar, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "kehadiran", onClick: () => selectMitraTab("kehadiran") },
-        { id: "ucc", label: "UCC", icon: ClipboardCheck, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "ucc", onClick: () => selectMitraTab("ucc") },
+        { id: "ringkasan", label: "Ringkasan", icon: LayoutGrid, iconImg: MENU_ICONS.dashboard, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "ringkasan", onClick: () => selectMitraTab("ringkasan") },
+        { id: "kehadiran", label: "Kehadiran", icon: Calendar, iconImg: MENU_ICONS.absensi, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "kehadiran", onClick: () => selectMitraTab("kehadiran") },
+        { id: "ucc", label: "UCC", icon: ClipboardCheck, iconImg: MENU_ICONS.ucc, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "ucc", onClick: () => selectMitraTab("ucc") },
         { id: "sanggahan", label: "Sanggah", icon: MessageSquareWarning, badge: mitraOpenDisputes || undefined, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "sanggahan", onClick: () => selectMitraTab("sanggahan") },
-        { id: "dokumen", label: "Dokumen", icon: FileCheck2, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "dokumen", onClick: () => selectMitraTab("dokumen") },
+        { id: "dokumen", label: "Dokumen", icon: FileCheck2, iconImg: MENU_ICONS.ucc, active: !portalGuideOpen && !portalProfileOpen && mitraTab === "dokumen", onClick: () => selectMitraTab("dokumen") },
       ];
     }
     if (session.role === "korlap") {
       return [
-        { id: "overview", label: "Beranda", icon: LayoutGrid, active: effectivePage === "overview" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("overview"); setSubCtx({}); } },
-        { id: "employees", label: "Karyawan", icon: Users, badge: pendingEmpCount || undefined, active: effectivePage === "employees" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("employees"); setSubCtx({}); } },
+        { id: "overview", label: "Beranda", icon: LayoutGrid, iconImg: MENU_ICONS.dashboard, active: effectivePage === "overview" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("overview"); setSubCtx({}); } },
+        { id: "employees", label: "Karyawan", icon: Users, iconImg: MENU_ICONS.employees, badge: pendingEmpCount || undefined, active: effectivePage === "employees" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("employees"); setSubCtx({}); } },
         canSelfService
           ? { id: "self_service", label: "Absen Saya", icon: Camera, active: effectivePage === "self_service" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("self_service"); setEmpTab("absen"); } }
-          : { id: "absen_in", label: "Absen", icon: Calendar, active: effectivePage === "absensi" && (subCtx.subTab || "input") === "input", onClick: () => { setPage("absensi"); setSubCtx({ subTab: "input" }); } },
-        { id: "absensi", label: "Absen Tim", icon: Calendar, badge: pendingCor || undefined, active: effectivePage === "absensi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("absensi"); setSubCtx({}); } },
+          : { id: "absen_in", label: "Absen", icon: Calendar, iconImg: MENU_ICONS.absensi, active: effectivePage === "absensi" && (subCtx.subTab || "input") === "input", onClick: () => { setPage("absensi"); setSubCtx({ subTab: "input" }); } },
+        { id: "absensi", label: "Absen Tim", icon: Calendar, iconImg: MENU_ICONS.absensi, badge: pendingCor || undefined, active: effectivePage === "absensi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("absensi"); setSubCtx({}); } },
         { id: "more", label: "Lainnya", icon: MoreHorizontal, active: moreOpen || effectivePage === "ucc" || effectivePage === "panduan", onClick: () => setMoreOpen((v) => !v) },
       ];
     }
     if (session.role === "finance") {
       return [
-        { id: "overview", label: "Beranda", icon: LayoutGrid, active: effectivePage === "overview" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("overview"); setSubCtx({}); } },
-        { id: "finance", label: "Keuangan", icon: Landmark, badge: pendingFinanceApprovals || undefined, active: effectivePage === "finance" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("finance"); setSubCtx({}); } },
-        { id: "payroll", label: "Payroll", icon: Receipt, active: effectivePage === "payroll" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("payroll"); setSubCtx({ subTab: "rekap" }); } },
-        { id: "koperasi", label: "Kasbon", icon: Wallet, badge: pendingLoans || undefined, active: effectivePage === "koperasi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("koperasi"); setSubCtx({}); } },
+        { id: "overview", label: "Beranda", icon: LayoutGrid, iconImg: MENU_ICONS.dashboard, active: effectivePage === "overview" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("overview"); setSubCtx({}); } },
+        { id: "finance", label: "Keuangan", icon: Landmark, iconImg: MENU_ICONS.finance, badge: pendingFinanceApprovals || undefined, active: effectivePage === "finance" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("finance"); setSubCtx({}); } },
+        { id: "payroll", label: "Payroll", icon: Receipt, iconImg: MENU_ICONS.payroll, active: effectivePage === "payroll" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("payroll"); setSubCtx({ subTab: "rekap" }); } },
+        { id: "koperasi", label: "Kasbon", icon: Wallet, iconImg: MENU_ICONS.koperasi, badge: pendingLoans || undefined, active: effectivePage === "koperasi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("koperasi"); setSubCtx({}); } },
         { id: "more", label: "Lainnya", icon: MoreHorizontal, active: moreOpen || effectivePage === "ucc" || effectivePage === "audit" || effectivePage === "employees" || effectivePage === "self_service", onClick: () => setMoreOpen((v) => !v) },
       ];
     }
     // Admin Perusahaan & Admin HR / Operasional
     const isMoreActive = ["payroll", "finance", "ucc", "settings", "audit", "panduan", "self_service"].includes(effectivePage) || moreOpen;
     return [
-      { id: "overview", label: "Beranda", icon: LayoutGrid, active: effectivePage === "overview" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("overview"); setSubCtx({}); } },
-      { id: "employees", label: "Karyawan", icon: Users, badge: pendingEmpCount || undefined, active: effectivePage === "employees" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("employees"); setSubCtx({}); } },
-      { id: "absensi", label: "Absensi", icon: Calendar, badge: pendingCor || undefined, active: effectivePage === "absensi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("absensi"); setSubCtx({}); } },
+      { id: "overview", label: "Beranda", icon: LayoutGrid, iconImg: MENU_ICONS.dashboard, active: effectivePage === "overview" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("overview"); setSubCtx({}); } },
+      { id: "employees", label: "Karyawan", icon: Users, iconImg: MENU_ICONS.employees, badge: pendingEmpCount || undefined, active: effectivePage === "employees" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("employees"); setSubCtx({}); } },
+      { id: "absensi", label: "Absensi", icon: Calendar, iconImg: MENU_ICONS.absensi, badge: pendingCor || undefined, active: effectivePage === "absensi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("absensi"); setSubCtx({}); } },
       canAccess("koperasi")
-        ? { id: "koperasi", label: "Kasbon", icon: Wallet, badge: pendingLoans || undefined, active: effectivePage === "koperasi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("koperasi"); setSubCtx({}); } }
+        ? { id: "koperasi", label: "Kasbon", icon: Wallet, iconImg: MENU_ICONS.koperasi, badge: pendingLoans || undefined, active: effectivePage === "koperasi" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("koperasi"); setSubCtx({}); } }
         : canSelfService
           ? { id: "self_service", label: "Absen Saya", icon: Camera, active: effectivePage === "self_service" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("self_service"); setEmpTab("absen"); } }
-          : { id: "ucc", label: "UCC", icon: FileCheck2, badge: pendingUccCount || undefined, active: effectivePage === "ucc" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("ucc"); setSubCtx({}); } },
+          : { id: "ucc", label: "UCC", icon: FileCheck2, iconImg: MENU_ICONS.ucc, badge: pendingUccCount || undefined, active: effectivePage === "ucc" && !moreOpen, onClick: () => { setMoreOpen(false); setPage("ucc"); setSubCtx({}); } },
       { id: "more", label: "Lainnya", icon: MoreHorizontal, active: isMoreActive, onClick: () => setMoreOpen((v) => !v) },
     ];
   })();
@@ -415,65 +497,135 @@ export function AppShell() {
   const sessionInitial = (session.name.trim()[0] || "U").toUpperCase();
 
   return (
-    <div className="h-dvh w-full max-w-full flex flex-col lg:flex-row overflow-hidden bg-canvas">
-      {/* DESKTOP FIXED SIDEBAR */}
-      <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 h-dvh bg-white border-r border-slate-200 no-print">
-        <div className="p-4 border-b border-slate-200 flex items-center gap-3">
-          <img
-            src={logoSrc}
-            onError={(e) => {
-              e.currentTarget.src = DEFAULT_COMPANY_LOGO;
-            }}
-            alt="Logo"
-            width={40}
-            height={40}
-            className="w-10 h-10 object-contain shrink-0 select-none"
-          />
-          <div className="min-w-0">
-            <div className="font-bold text-[15px] text-slate-900 truncate leading-tight">HRIS</div>
-            <div className="text-xs text-slate-500 truncate mt-0.5">{data.settings.companyName}</div>
-          </div>
+    <div className="fixed inset-0 w-full max-w-full flex flex-col lg:flex-row overflow-hidden bg-canvas">
+      {/* DESKTOP / TABLET-LANDSCAPE COLLAPSIBLE SIDEBAR */}
+      <aside
+        className={`relative hidden lg:flex lg:flex-col shrink-0 h-full bg-white border-r border-slate-200 safe-sidebar transition-[width] duration-200 ease-out z-30 no-print ${
+          sidebarCollapsed ? "w-[74px]" : "w-64"
+        }`}
+      >
+        {/* Collapse / Expand Toggle Button */}
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          aria-label={sidebarCollapsed ? "Perluas sidebar" : "Persempit sidebar"}
+          aria-expanded={!sidebarCollapsed}
+          title={sidebarCollapsed ? "Perluas sidebar" : "Persempit sidebar"}
+          className="hidden lg:flex items-center justify-center absolute -right-3 top-6 z-40 w-6 h-6 rounded-full bg-white border border-slate-200 shadow-sm text-slate-500 hover:text-brand hover:border-brand/40 transition cursor-pointer"
+        >
+          {sidebarCollapsed ? (
+            <ChevronRight className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronLeft className="w-3.5 h-3.5" />
+          )}
+        </button>
+
+        {/* Sidebar Header — Logo only when collapsed */}
+        <div
+          className={`border-b border-slate-200 flex items-center shrink-0 transition-all duration-200 ${
+            sidebarCollapsed ? "p-3 justify-center" : "p-4 gap-3"
+          }`}
+        >
+          <button
+            type="button"
+            onClick={sidebarCollapsed ? toggleSidebar : undefined}
+            title={sidebarCollapsed ? "Klik untuk memperluas sidebar" : undefined}
+            aria-label={sidebarCollapsed ? "Perluas sidebar" : "Logo perusahaan"}
+            className={`shrink-0 flex items-center justify-center rounded-md ${
+              sidebarCollapsed ? "cursor-pointer hover:bg-slate-50 p-1" : "cursor-default"
+            }`}
+          >
+            <img
+              src={logoSrc}
+              onError={(e) => {
+                e.currentTarget.src = DEFAULT_COMPANY_LOGO;
+              }}
+              alt="Logo"
+              width={40}
+              height={40}
+              className={`object-contain shrink-0 select-none transition-all duration-200 ${
+                sidebarCollapsed ? "w-9 h-9" : "w-10 h-10"
+              }`}
+            />
+          </button>
+          {!sidebarCollapsed && (
+            <div className="min-w-0">
+              <div className="font-bold text-[15px] text-slate-900 truncate leading-tight">HRIS</div>
+              <div className="text-xs text-slate-500 truncate mt-0.5">{data.settings.companyName}</div>
+            </div>
+          )}
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {desktopNav.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                onClick={item.onClick}
-                aria-current={item.active ? "page" : undefined}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-md text-sm font-medium transition cursor-pointer ${
-                  item.active
-                    ? "bg-slate-100 text-brand font-semibold border border-slate-200"
-                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 border border-transparent"
-                }`}
-              >
-                <Icon className="w-[18px] h-[18px] shrink-0" />
+        <nav className={`flex-1 space-y-1 overflow-y-auto overflow-x-hidden ${sidebarCollapsed ? "p-2" : "p-3"}`}>
+          {desktopNav.map((item) => (
+            <button
+              key={item.id}
+              onClick={item.onClick}
+              aria-current={item.active ? "page" : undefined}
+              aria-label={item.label}
+              title={sidebarCollapsed ? item.label : undefined}
+              className={`group relative w-full flex items-center rounded-md text-sm font-medium transition cursor-pointer ${
+                sidebarCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2"
+              } ${
+                item.active
+                  ? "bg-slate-100 text-brand font-semibold border border-slate-200"
+                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 border border-transparent"
+              }`}
+            >
+              <NavIcon
+                icon={item.icon}
+                iconImg={item.iconImg}
+                active={item.active}
+                className={sidebarCollapsed ? "w-5 h-5 shrink-0" : "w-[18px] h-[18px] shrink-0"}
+                imgClassName={sidebarCollapsed ? "w-6 h-6" : "w-[22px] h-[22px]"}
+              />
+              {!sidebarCollapsed && (
                 <span className="flex-1 text-left truncate">{item.label}</span>
-                {"badge" in item && item.badge ? (
+              )}
+              {item.badge ? (
+                sidebarCollapsed ? (
+                  <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center leading-none tabular">
+                    {item.badge}
+                  </span>
+                ) : (
                   <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 tabular">
                     {item.badge}
                   </span>
-                ) : null}
-              </button>
-            );
-          })}
+                )
+              ) : null}
+            </button>
+          ))}
         </nav>
 
-        <div className="p-3.5 border-t border-slate-200 bg-slate-50/60">
-          <div className="px-1">
-            <div className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Sesi Aktif</div>
-            <div className="font-semibold text-sm text-slate-900 truncate mt-0.5">{session.roleLabel}</div>
-            <div className="text-xs text-slate-500 truncate mt-0.5">{session.scopeLabel}</div>
-          </div>
+        <div
+          className={`border-t border-slate-200 bg-slate-50/60 space-y-2.5 ${
+            sidebarCollapsed ? "p-2.5" : "p-3.5"
+          }`}
+        >
+          <PWAInstallButton variant="sidebar" compact={sidebarCollapsed} />
+          {sidebarCollapsed ? (
+            <div
+              title={`${session.roleLabel} • ${session.scopeLabel}`}
+              className="flex items-center justify-center"
+            >
+              <span className="w-8 h-8 rounded-full bg-brand/10 border border-brand/20 text-brand text-xs font-bold flex items-center justify-center">
+                {sessionInitial}
+              </span>
+            </div>
+          ) : (
+            <div className="px-1">
+              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Sesi Aktif</div>
+              <div className="font-semibold text-sm text-slate-900 truncate mt-0.5">{session.roleLabel}</div>
+              <div className="text-xs text-slate-500 truncate mt-0.5">{session.scopeLabel}</div>
+            </div>
+          )}
         </div>
       </aside>
 
       {/* MAIN COLUMN (Fixed Header + Independently Scrolling Content) */}
-      <div className="flex-1 flex flex-col min-w-0 w-full max-w-full h-dvh overflow-hidden">
-        {/* TOP APP BAR — Pinned at top on both Mobile & Desktop */}
-        <header className="relative shrink-0 w-full max-w-full min-w-0 z-20 no-print bg-brand text-white lg:bg-white lg:text-slate-900 border-b border-slate-200 px-3 sm:px-4 lg:px-6 py-3 lg:py-3.5 flex items-center justify-between gap-2 sm:gap-3">
+      <div className="flex-1 flex flex-col min-w-0 w-full max-w-full h-full overflow-hidden">
+        {/* TOP APP BAR — Edge-to-edge behind notch/Dynamic Island on mobile & pinned at top */}
+        <header className="relative shrink-0 w-full max-w-full min-w-0 z-20 no-print bg-brand text-white lg:bg-white lg:text-slate-900 border-b border-slate-200 safe-header flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <div className="lg:hidden w-9 h-9 rounded-md bg-white p-1 flex items-center justify-center shrink-0 overflow-hidden">
               <img
@@ -613,6 +765,10 @@ export function AppShell() {
                       <User className="w-4 h-4 text-slate-500 shrink-0" />
                       <span>Profil Saya</span>
                     </button>
+                    <PWAInstallButton
+                      variant="menu"
+                      onAfterAction={() => setProfileMenuOpen(false)}
+                    />
                     <button
                       type="button"
                       role="menuitem"
@@ -632,8 +788,8 @@ export function AppShell() {
           </div>
         </header>
 
-        {/* SCROLLABLE WORKSPACE BODY — Only this scrolls; bottom padding clears fixed bottom nav on mobile */}
-        <main className="flex-1 w-full max-w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y px-3.5 sm:px-4 py-4 lg:p-6 pb-24 lg:pb-8">
+        {/* SCROLLABLE WORKSPACE BODY — Only this scrolls; bottom padding clears fixed bottom nav + home indicator */}
+        <main className="flex-1 w-full max-w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y safe-main">
           <div className="max-w-[1400px] mx-auto w-full min-w-0">
             {isGuideActive ? (
               <GuideDocsView />
@@ -707,7 +863,7 @@ export function AppShell() {
           className="lg:hidden fixed inset-0 z-40 bg-slate-900/50 flex flex-col justify-end no-print"
           onClick={(e) => e.target === e.currentTarget && setMoreOpen(false)}
         >
-          <div className="bg-white rounded-t-xl border-t border-slate-200 p-4 pb-20 space-y-2 safe-pb max-h-[85dvh] overflow-y-auto">
+          <div className="bg-white rounded-t-xl border-t border-slate-200 p-4 space-y-2 safe-sheet-pb max-h-[85dvh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <div className="font-semibold text-base text-slate-900">Menu Lainnya</div>
@@ -718,49 +874,61 @@ export function AppShell() {
               </button>
             </div>
 
-            {[
+            {([
               ...(canSelfService
-                ? [{ label: "Absen & Slip Saya (Staff Internal)", icon: Camera, onClick: () => { setPage("self_service"); setEmpTab("absen"); setSubCtx({}); setMoreOpen(false); } }]
+                ? [{ label: "Absen & Slip Saya", icon: Camera, onClick: () => { setPage("self_service"); setEmpTab("absen"); setSubCtx({}); setMoreOpen(false); } }]
                 : []),
               ...(canAccess("employees")
-                ? [{ label: "Data Master Karyawan", icon: Users, onClick: () => { setPage("employees"); setSubCtx({}); setMoreOpen(false); } }]
+                ? [{ label: "Data Karyawan", icon: Users, iconImg: MENU_ICONS.employees, onClick: () => { setPage("employees"); setSubCtx({}); setMoreOpen(false); } }]
                 : []),
               ...(canAccess("absensi")
-                ? [{ label: "Absensi & Manajemen Shift", icon: Calendar, onClick: () => { setPage("absensi"); setSubCtx({}); setMoreOpen(false); } }]
+                ? [{ label: "Absensi & Shift", icon: Calendar, iconImg: MENU_ICONS.absensi, onClick: () => { setPage("absensi"); setSubCtx({}); setMoreOpen(false); } }]
                 : []),
               ...(outsourcingEnabled && canAccess("ucc")
-                ? [{ label: "UCC & Proforma Invoice Mitra", icon: FileCheck2, onClick: () => { setPage("ucc"); setSubCtx({}); setMoreOpen(false); } }]
+                ? [{ label: "UCC & Invoice Mitra", icon: FileCheck2, iconImg: MENU_ICONS.ucc, onClick: () => { setPage("ucc"); setSubCtx({}); setMoreOpen(false); } }]
+                : []),
+              ...(canAccess("koperasi")
+                ? [{ label: "Koperasi Kasbon", icon: Wallet, iconImg: MENU_ICONS.koperasi, onClick: () => { setPage("koperasi"); setSubCtx({}); setMoreOpen(false); } }]
                 : []),
               ...(canAccess("payroll")
-                ? [
-                    { label: "Rekap Payroll & Slip PDF", icon: Receipt, onClick: () => { setPage("payroll"); setSubCtx({ subTab: "rekap" }); setMoreOpen(false); } },
-                    { label: "Potongan Gaji (Massal & Koreksi)", icon: Wallet, onClick: () => { setPage("payroll"); setSubCtx({ subTab: "potongan" }); setMoreOpen(false); } },
-                  ]
+                ? [{ label: "Payroll & Gaji", icon: Receipt, iconImg: MENU_ICONS.payroll, onClick: () => { setPage("payroll"); setSubCtx({ subTab: "rekap" }); setMoreOpen(false); } }]
                 : []),
               ...(canAccess("finance")
-                ? [{ label: session.role === "korlap" ? "Reimbursement Lapangan" : "Keuangan & Laporan Laba Rugi", icon: Landmark, onClick: () => { setPage("finance"); setSubCtx({}); setMoreOpen(false); } }]
+                ? [{ label: session.role === "korlap" ? "Reimbursement" : "Keuangan", icon: Landmark, iconImg: MENU_ICONS.finance, onClick: () => { setPage("finance"); setSubCtx({}); setMoreOpen(false); } }]
                 : []),
               ...(canAccess("settings")
-                ? [{ label: "Pengaturan, Staff Internal & UCC", icon: Settings, onClick: () => { setPage("settings"); setMoreOpen(false); } }]
+                ? [{ label: "Pengaturan", icon: Settings, iconImg: MENU_ICONS.settings, onClick: () => { setPage("settings"); setMoreOpen(false); } }]
                 : []),
               ...(canAccess("audit")
-                ? [{ label: "Audit Log Aktivitas", icon: Shield, onClick: () => { setPage("audit"); setMoreOpen(false); } }]
+                ? [{ label: "Audit Log", icon: Shield, iconImg: MENU_ICONS.audit, onClick: () => { setPage("audit"); setMoreOpen(false); } }]
                 : []),
-              { label: "Panduan & Dokumen Sistem", icon: BookOpen, onClick: () => { setPage("panduan"); setMoreOpen(false); } },
-            ].map((m) => {
-              const Icon = m.icon;
-              return (
-                <button
-                  key={m.label}
-                  onClick={m.onClick}
-                  className="w-full flex items-center gap-3 px-3 py-3 rounded-md text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
-                >
-                  <Icon className="w-[18px] h-[18px] text-slate-500" />
-                  <span className="flex-1 text-left">{m.label}</span>
-                  <ChevronRight className="w-4 h-4 text-slate-500" />
-                </button>
-              );
-            })}
+              {
+                label: session.role === "super_admin" ? "Panduan & Dokumen" : "Panduan Penggunaan",
+                icon: BookOpen,
+                iconImg: MENU_ICONS.panduan,
+                onClick: () => { setPage("panduan"); setMoreOpen(false); },
+              },
+            ] as { label: string; icon: NavIconComponent; iconImg?: string; onClick: () => void }[]).map((m) => (
+              <button
+                key={m.label}
+                onClick={m.onClick}
+                className="group w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+              >
+                <NavIcon
+                  icon={m.icon}
+                  iconImg={m.iconImg}
+                  className="w-[18px] h-[18px] text-slate-500 shrink-0"
+                  imgClassName="w-[22px] h-[22px]"
+                />
+                <span className="flex-1 text-left">{m.label}</span>
+                <ChevronRight className="w-4 h-4 text-slate-500" />
+              </button>
+            ))}
+
+            <PWAInstallButton
+              variant="sheet"
+              onAfterAction={() => setMoreOpen(false)}
+            />
 
             <div className="pt-2.5 border-t border-slate-100 grid grid-cols-2 gap-2.5">
               {session.role === "super_admin" ? (
@@ -792,7 +960,7 @@ export function AppShell() {
       {/* TRULY FIXED MOBILE BOTTOM NAVIGATION BAR — Always pinned at viewport bottom! */}
       <nav
         aria-label="Navigasi Utama"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5 items-end safe-pb no-print"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5 items-end safe-nav-bottom no-print"
       >
         {mobileBottomNav.map((tab) => {
           const Icon = tab.icon;
@@ -830,8 +998,14 @@ export function AppShell() {
                   : "border-transparent text-slate-500"
               }`}
             >
-              <span className="relative">
-                <Icon className="w-5 h-5" />
+              <span className="relative flex items-center justify-center">
+                <NavIcon
+                  icon={Icon}
+                  iconImg={tab.iconImg}
+                  active={tab.active}
+                  className="w-5 h-5"
+                  imgClassName="w-5 h-5"
+                />
                 {tab.badge ? (
                   <span className="absolute -top-1.5 -right-2.5 px-1 rounded-full bg-amber-600 text-white text-[10px] font-bold leading-3.5 tabular">
                     {tab.badge}
@@ -849,7 +1023,7 @@ export function AppShell() {
 
       {/* Floating Toast Notification */}
       {toast && (
-        <div role="status" aria-live="polite" className="fixed top-16 right-3 left-3 sm:left-auto lg:top-auto lg:bottom-5 lg:right-5 z-50 max-w-[calc(100vw-1.5rem)] px-4 py-2.5 rounded-lg bg-slate-900 text-white text-[13px] shadow-lg border border-slate-700 break-words no-print">
+        <div role="status" aria-live="polite" className="fixed right-3 left-3 sm:left-auto lg:right-5 z-50 max-w-[calc(100vw-1.5rem)] px-4 py-2.5 rounded-lg bg-slate-900 text-white text-[13px] shadow-lg border border-slate-700 break-words safe-toast-pos no-print">
           {toast}
         </div>
       )}

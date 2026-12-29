@@ -616,6 +616,7 @@ export function SingleDatePicker({
   align = "left",
   title = "Pilih Tanggal Absensi",
   className = "w-full lg:w-48",
+  heightClass = "h-[var(--field-h)]",
 }: {
   value: string;
   onChange: (iso: string) => void;
@@ -625,6 +626,7 @@ export function SingleDatePicker({
   align?: "left" | "right";
   title?: string;
   className?: string;
+  heightClass?: string;
 }) {
   const [open, setOpen] = useState(false);
   const initialView = parseIso(value || TODAY_DATE);
@@ -817,20 +819,246 @@ export function SingleDatePicker({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={ariaLabel}
-        className={`${className} h-[var(--field-h)] inline-flex items-center justify-between gap-2 px-3 rounded-md border bg-white text-[13px] cursor-pointer transition min-w-0 ${
+        className={`${className} ${heightClass} inline-flex items-center justify-between gap-1.5 px-2.5 sm:px-3 rounded-md border bg-white text-xs sm:text-[13px] cursor-pointer transition min-w-0 ${
           open
             ? "border-brand ring-2 ring-brand/15 text-slate-900"
             : "border-slate-300 hover:border-brand/60 text-slate-800"
         }`}
       >
-        <span className="inline-flex items-center gap-2 min-w-0">
-          <Calendar className="w-4 h-4 text-brand shrink-0" />
+        <span className="inline-flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-brand shrink-0" />
           <span
             className={`tabular truncate ${
               value ? "font-medium text-slate-900" : "font-normal text-slate-500"
             }`}
           >
             {value ? fmtShortDate(value) : placeholder}
+          </span>
+        </span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <>
+            <div
+              className="sm:hidden fixed inset-0 z-[70] bg-slate-900/45 backdrop-blur-[2px] flex items-end justify-center overflow-hidden overscroll-none"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setOpen(false);
+              }}
+            >
+              {panelContent}
+            </div>
+            {popPos && (
+              <div
+                ref={popoverRef}
+                style={{ top: popPos.top, left: popPos.left }}
+                className="hidden sm:block fixed z-[70]"
+              >
+                {panelContent}
+              </div>
+            )}
+          </>,
+          document.body
+        )}
+    </div>
+  );
+}
+
+export function MonthPicker({
+  value,
+  onChange,
+  ariaLabel = "Pilih bulan dan tahun",
+  placeholder = "Pilih Bulan",
+  align = "left",
+  title = "Pilih Periode Bulan",
+  className = "w-full",
+  heightClass = "h-9",
+}: {
+  value: string; // YYYY-MM
+  onChange: (ym: string) => void;
+  ariaLabel?: string;
+  placeholder?: string;
+  align?: "left" | "right";
+  title?: string;
+  className?: string;
+  heightClass?: string;
+}) {
+  const parseYm = (ym: string) => {
+    const parts = (ym || TODAY_DATE.slice(0, 7)).split("-");
+    const y = Number(parts[0]) || parseIso(TODAY_DATE).year;
+    const m = (Number(parts[1]) || 1) - 1;
+    return { year: y, month: Math.max(0, Math.min(11, m)) };
+  };
+
+  const selected = parseYm(value);
+  const [open, setOpen] = useState(false);
+  const [viewYear, setViewYear] = useState(selected.year);
+  const [popPos, setPopPos] = useState<{ top: number; left: number } | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setViewYear(parseYm(value).year);
+    }
+  }, [open, value]);
+
+  useEffect(() => {
+    if (!open) return;
+    const updatePosition = () => {
+      if (!containerRef.current) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      const panelW = 296;
+      const panelH = 260;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      let left = align === "right" ? rect.right - panelW : rect.left;
+      left = Math.max(8, Math.min(left, vw - panelW - 8));
+      const spaceBelow = vh - rect.bottom;
+      const top =
+        spaceBelow < panelH && rect.top > spaceBelow
+          ? Math.max(8, rect.top - panelH - 8)
+          : Math.min(vh - panelH - 8, rect.bottom + 8);
+      setPopPos({ top, left });
+    };
+    updatePosition();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        window.innerWidth >= 640 &&
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
+      ) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    document.addEventListener("mousedown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+      document.removeEventListener("mousedown", onDown);
+    };
+  }, [open, align]);
+
+  const currentYm = parseYm(TODAY_DATE.slice(0, 7));
+
+  const panelContent = (
+    <div className="bg-white sm:border sm:border-slate-200 rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden w-full sm:w-[296px] max-w-full">
+      <div className="sm:hidden pt-2.5 pb-1 flex justify-center">
+        <div className="w-10 h-1 rounded-full bg-slate-300" />
+      </div>
+      <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 sm:hidden">
+        <span className="text-sm font-semibold text-slate-900">{title}</span>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          aria-label="Tutup pemilih bulan"
+          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div className="p-3.5 sm:p-4 safe-pb-lg sm:pb-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setViewYear((y) => y - 1)}
+            aria-label="Tahun sebelumnya"
+            className="w-8 h-8 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition shrink-0"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <span className="text-sm font-bold tabular text-slate-900">{viewYear}</span>
+          <button
+            type="button"
+            onClick={() => setViewYear((y) => y + 1)}
+            aria-label="Tahun berikutnya"
+            className="w-8 h-8 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition shrink-0"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5">
+          {MONTHS_SHORT_ID.map((mLabel, idx) => {
+            const isSelected = Boolean(value) && viewYear === selected.year && idx === selected.month;
+            const isCurrent = viewYear === currentYm.year && idx === currentYm.month;
+            return (
+              <button
+                key={mLabel}
+                type="button"
+                onClick={() => {
+                  const ym = `${viewYear}-${String(idx + 1).padStart(2, "0")}`;
+                  onChange(ym);
+                  setOpen(false);
+                }}
+                className={`py-2.5 sm:py-2 rounded-lg text-xs cursor-pointer transition relative ${
+                  isSelected
+                    ? "bg-brand text-white font-bold shadow-xs"
+                    : "bg-slate-50 border border-slate-200/80 text-slate-700 font-medium hover:bg-brand/5 hover:border-brand/40 hover:text-brand"
+                }`}
+              >
+                {mLabel}
+                {isCurrent && !isSelected && (
+                  <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-brand" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+          <span className="text-[11px] text-slate-500">
+            {value ? `${MONTHS_ID[selected.month]} ${selected.year}` : placeholder}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onChange(TODAY_DATE.slice(0, 7));
+              setOpen(false);
+            }}
+            className="px-3 py-1.5 rounded-md bg-brand/10 text-brand text-xs font-semibold hover:bg-brand/15 cursor-pointer"
+          >
+            Bulan Ini
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div ref={containerRef} className="relative min-w-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        className={`${className} ${heightClass} inline-flex items-center justify-between gap-1.5 px-2.5 sm:px-3 rounded-md border bg-white text-xs sm:text-[13px] cursor-pointer transition min-w-0 ${
+          open
+            ? "border-brand ring-2 ring-brand/15 text-slate-900"
+            : "border-slate-300 hover:border-brand/60 text-slate-800"
+        }`}
+      >
+        <span className="inline-flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-brand shrink-0" />
+          <span
+            className={`tabular truncate ${
+              value ? "font-medium text-slate-900" : "font-normal text-slate-500"
+            }`}
+          >
+            {value ? `${MONTHS_ID[selected.month]} ${selected.year}` : placeholder}
           </span>
         </span>
         <ChevronDown

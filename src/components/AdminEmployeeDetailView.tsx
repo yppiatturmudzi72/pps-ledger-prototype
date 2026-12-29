@@ -26,10 +26,14 @@ import {
   Upload,
   X,
   AlertCircle,
+  Navigation,
+  ShieldCheck,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
+import { MonthPicker } from "./DateRangePicker";
 import { CURRENT_PERIOD, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
 import type {
+  AttendanceGpsMode,
   AttendanceRecord,
   BpjsKesStatus,
   BpjsTkSegment,
@@ -41,6 +45,7 @@ import type {
   ReligionType,
   ShirtSize,
 } from "@/lib/types";
+import { ATTENDANCE_GPS_MODE_LABELS } from "@/lib/staffConfig";
 import {
   CONTRACT_TYPE_LABELS,
   PTKP_OPTIONS,
@@ -120,6 +125,7 @@ export function AdminEmployeeDetailView({
     updateEmployeeStatus,
     updateEmployeeCv,
     updateEmployeeKtp,
+    navigateTo,
     showToast,
   } = useApp();
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -131,10 +137,15 @@ export function AdminEmployeeDetailView({
   const companyDefaultRule = resolveLocationDefaultWorkRule(data.workRules, loc);
   const rule = resolveEmployeeWorkRule(data.workRules, data.locations, emp);
   const isCustomRule = Boolean(emp.workRuleId);
+  const isInternal = Boolean(emp.isInternalStaff);
   const defaultShift = data.shifts.find((s) => s.id === emp.defaultShiftId) || locShifts[0] || data.shifts[0];
-  const shiftChoices =
-    defaultShift && !locShifts.some((s) => s.id === defaultShift.id) ? [defaultShift, ...locShifts] : locShifts;
+  const shiftChoices = isInternal
+    ? data.shifts
+    : defaultShift && !locShifts.some((s) => s.id === defaultShift.id)
+      ? [defaultShift, ...locShifts]
+      : locShifts;
   const paySum = getPayrollSummary(data, emp.id);
+  const isMonthlyFixed = isInternal || paySum.salaryType === "monthly_fixed";
   const tenureText = useMemo(
     () => computeTenureLabel(emp.tglJoin, emp.tglKeluar, TODAY_DATE),
     [emp.tglJoin, emp.tglKeluar]
@@ -311,10 +322,14 @@ export function AdminEmployeeDetailView({
     setEditProfileOpen(false);
   };
 
-  // Editable salary structure, work rule & default shift
+  // Editable salary structure, work rule, default shift & GPS mode (Staff Internal)
   const [editStructId, setEditStructId] = useState<string>(emp.salaryStructureId || "");
   const [editRuleId, setEditRuleId] = useState<string>(emp.workRuleId || "");
   const [editShiftId, setEditShiftId] = useState<string>(emp.defaultShiftId || defaultShift?.id || "");
+  const [editGpsMode, setEditGpsMode] = useState<AttendanceGpsMode>(emp.attendanceGpsMode || "locked");
+  const [editAllowedLocIds, setEditAllowedLocIds] = useState<string[]>(
+    emp.allowedAttendanceLokasiIds ? [...emp.allowedAttendanceLokasiIds] : []
+  );
 
   // Editable HR Profile: Kontrak, PTKP, Kuota Cuti Tahunan
   const defaultContractType: ContractType = emp.contractType || (emp.isInternalStaff ? "PKWTT" : "PKWT");
@@ -331,6 +346,8 @@ export function AdminEmployeeDetailView({
     setEditStructId(emp.salaryStructureId || "");
     setEditRuleId(emp.workRuleId || "");
     setEditShiftId(emp.defaultShiftId || defaultShift?.id || "");
+    setEditGpsMode(emp.attendanceGpsMode || "locked");
+    setEditAllowedLocIds(emp.allowedAttendanceLokasiIds ? [...emp.allowedAttendanceLokasiIds] : []);
     setEditContractType(emp.contractType || (emp.isInternalStaff ? "PKWTT" : "PKWT"));
     setEditContractNo(emp.contractNumber || "");
     setEditContractStart(emp.contractStartDate || emp.tglJoin);
@@ -344,6 +361,8 @@ export function AdminEmployeeDetailView({
     emp.salaryStructureId,
     emp.workRuleId,
     emp.defaultShiftId,
+    emp.attendanceGpsMode,
+    emp.allowedAttendanceLokasiIds,
     defaultShift?.id,
     emp.contractType,
     emp.contractNumber,
@@ -356,10 +375,15 @@ export function AdminEmployeeDetailView({
     data.settings.defaultAnnualLeaveQuota,
   ]);
 
-  const workConfigDirty =
-    editStructId !== (emp.salaryStructureId || "") ||
-    editRuleId !== (emp.workRuleId || "") ||
-    editShiftId !== (emp.defaultShiftId || defaultShift?.id || "");
+  const origAllowedKey = (emp.allowedAttendanceLokasiIds || []).slice().sort().join(",");
+  const editAllowedKey = editAllowedLocIds.slice().sort().join(",");
+  const workConfigDirty = isInternal
+    ? editShiftId !== (emp.defaultShiftId || defaultShift?.id || "") ||
+      editGpsMode !== (emp.attendanceGpsMode || "locked") ||
+      (editGpsMode === "multi" && editAllowedKey !== origAllowedKey)
+    : editStructId !== (emp.salaryStructureId || "") ||
+      editRuleId !== (emp.workRuleId || "") ||
+      editShiftId !== (emp.defaultShiftId || defaultShift?.id || "");
 
   const hrProfileDirty =
     editContractType !== defaultContractType ||
@@ -417,6 +441,7 @@ export function AdminEmployeeDetailView({
     let totalLemburJam = 0;
     let totalDenda = 0;
     let hariHadir = 0;
+    let hariTelat = 0;
     let izin = 0;
     let sakit = 0;
     let cuti = 0;
@@ -427,12 +452,13 @@ export function AdminEmployeeDetailView({
       totalLemburJam += r.overtimeHours || 0;
       totalDenda += r.nominalDendaTelat || 0;
       if (r.durasiJam > 0 || ["Masuk", "Penuh", "Setengah Hari", "Kurang Jam"].includes(r.status)) hariHadir += 1;
+      if ((r.lateMinutes || 0) > 0) hariTelat += 1;
       if (r.status === "Izin") izin += 1;
       if (r.status === "Sakit") sakit += 1;
       if (r.status === "Cuti") cuti += 1;
       if (r.status === "Alpa") alpa += 1;
     });
-    return { totalJam, totalUpah, totalLemburJam, totalDenda, hariHadir, izin, sakit, cuti, alpa };
+    return { totalJam, totalUpah, totalLemburJam, totalDenda, hariHadir, hariTelat, izin, sakit, cuti, alpa };
   }, [monthRecords]);
 
   const initialLetter = (emp.nama.trim()[0] || "K").toUpperCase();
@@ -636,12 +662,18 @@ export function AdminEmployeeDetailView({
               )}
               <span
                 className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border whitespace-nowrap ${
-                  isCustomRule
-                    ? "bg-amber-50 text-amber-800 border-amber-200"
-                    : "bg-sky-50 text-sky-800 border-sky-200"
+                  isMonthlyFixed
+                    ? "bg-brand/10 text-brand border-brand/25"
+                    : isCustomRule
+                      ? "bg-amber-50 text-amber-800 border-amber-200"
+                      : "bg-sky-50 text-sky-800 border-sky-200"
                 }`}
               >
-                {isCustomRule ? "Skema Khusus" : "Skema Default"}
+                {isMonthlyFixed
+                  ? "Gaji Bulanan Tetap"
+                  : isCustomRule
+                    ? "Skema Khusus"
+                    : "Skema Default"}
               </span>
             </div>
             <div className="hidden sm:block text-[11px] text-slate-500 truncate">
@@ -1246,20 +1278,43 @@ export function AdminEmployeeDetailView({
               </div>
 
               <div className="space-y-2 pt-2 border-t border-slate-100">
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Hadir / Total Jam</span>
-                  <span className="tabular font-medium text-slate-900">
-                    {paySum.hadir} hari ({paySum.totalJam} jam)
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Tarif Harian</span>
-                  <span className="tabular text-slate-800">{fmtRp(rule.dailyRate)} / hari</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Upah Pokok</span>
-                  <span className="tabular text-slate-900 font-medium">{fmtRp(paySum.upahPokok)}</span>
-                </div>
+                {isMonthlyFixed ? (
+                  <>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Kehadiran Periode Ini</span>
+                      <span className="tabular font-medium text-slate-900">
+                        {paySum.hadir} hari hadir{(paySum.alpaDays || 0) > 0 ? ` · ${paySum.alpaDays} alpa` : ""}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Skema Penggajian</span>
+                      <span className="text-brand font-semibold">
+                        Gaji Bulanan Tetap{paySum.isAllInOvertime ? " (All-in)" : ""}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Gaji Pokok Bulanan</span>
+                      <span className="tabular text-slate-900 font-medium">{fmtRp(paySum.upahPokok)}</span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Hadir / Total Jam</span>
+                      <span className="tabular font-medium text-slate-900">
+                        {paySum.hadir} hari ({paySum.totalJam} jam)
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Tarif Harian</span>
+                      <span className="tabular text-slate-800">{fmtRp(rule.dailyRate)} / hari</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Upah Pokok</span>
+                      <span className="tabular text-slate-900 font-medium">{fmtRp(paySum.upahPokok)}</span>
+                    </div>
+                  </>
+                )}
                 {paySum.upahLembur > 0 && (
                   <div className="flex justify-between gap-2 text-teal-700">
                     <span>Upah Lembur ({paySum.totalJamLembur} jam)</span>
@@ -1268,7 +1323,7 @@ export function AdminEmployeeDetailView({
                 )}
                 {paySum.tunjanganTotal > 0 && (
                   <div className="flex justify-between gap-2 text-teal-700">
-                    <span>Tunjangan Struktur</span>
+                    <span>{isMonthlyFixed ? "Tunjangan Tetap Bulanan" : "Tunjangan Struktur"}</span>
                     <span className="tabular font-medium">+ {fmtRp(paySum.tunjanganTotal)}</span>
                   </div>
                 )}
@@ -1276,6 +1331,12 @@ export function AdminEmployeeDetailView({
                   <div className="flex justify-between gap-2 text-teal-700">
                     <span>THR Keagamaan</span>
                     <span className="tabular font-medium">+ {fmtRp(paySum.thrNominal || 0)}</span>
+                  </div>
+                )}
+                {(paySum.potonganAlpa || 0) > 0 && (
+                  <div className="flex justify-between gap-2 text-red-700">
+                    <span>Potongan Alpa Prorata ({paySum.alpaDays || 0} hari)</span>
+                    <span className="tabular font-medium">- {fmtRp(paySum.potonganAlpa || 0)}</span>
                   </div>
                 )}
                 {paySum.dendaTelat > 0 && (
@@ -1286,7 +1347,7 @@ export function AdminEmployeeDetailView({
                 )}
                 {paySum.potonganStrukturTotal > 0 && (
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Potongan Struktur / BPJS</span>
+                    <span className="text-slate-500">{isMonthlyFixed ? "Potongan BPJS & Rutin Kantor" : "Potongan Struktur / BPJS"}</span>
                     <span className="tabular text-slate-800">- {fmtRp(paySum.potonganStrukturTotal)}</span>
                   </div>
                 )}
@@ -1325,122 +1386,250 @@ export function AdminEmployeeDetailView({
               </button>
             </section>
 
-            {/* Konfigurasi Skema Kerja & Shift Karyawan */}
+            {/* Konfigurasi Jadwal Shift, GPS & Paket Gaji (Staff Internal) ATAU Skema Kerja & Shift (Mitra) */}
             <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3 text-[13px]">
               <div className="flex items-center justify-between gap-2">
                 <div className="font-semibold text-[15px] text-slate-900 inline-flex items-center gap-2">
                   <Layers className="w-4 h-4 text-brand shrink-0" />
-                  <span>Konfigurasi Skema Kerja &amp; Shift</span>
+                  <span>
+                    {isInternal ? "Jadwal Shift, GPS & Paket Gaji" : "Konfigurasi Skema Kerja & Shift"}
+                  </span>
                 </div>
                 <span
                   className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
-                    isCustomRule
-                      ? "bg-amber-50 text-amber-800 border-amber-200"
-                      : "bg-sky-50 text-sky-800 border-sky-200"
+                    isInternal
+                      ? "bg-brand/10 text-brand border-brand/25"
+                      : isCustomRule
+                        ? "bg-amber-50 text-amber-800 border-amber-200"
+                        : "bg-sky-50 text-sky-800 border-sky-200"
                   }`}
                 >
-                  {isCustomRule ? "Pengecualian" : "Default"}
+                  {isInternal ? "Staff Internal" : isCustomRule ? "Pengecualian" : "Default"}
                 </span>
               </div>
 
-              {canEdit ? (
+              {isInternal ? (
                 <div className="space-y-3 pt-1">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Struktur Gaji (Tunjangan &amp; BPJS Otomatis)
-                    </label>
-                    <Select
-                      value={editStructId}
-                      onChange={(e) => setEditStructId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
-                    >
-                      <option value="">
-                        Ikuti Default Perusahaan{currentStruct ? ` — ${currentStruct.nama}` : ""}
-                      </option>
-                      {activeStructures.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.nama} ({fmtRp(st.dailyRate)}/hr)
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">Skema Kerja &amp; Upah</label>
-                    <Select
-                      value={editRuleId}
-                      onChange={(e) => setEditRuleId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
-                    >
-                      <option value="">
-                        Ikuti Default Perusahaan — {companyDefaultRule.nama} ({fmtRp(companyDefaultRule.dailyRate)})
-                      </option>
-                      {data.workRules.map((wr) => {
-                        const eff = resolveWorkRuleForLocation(wr, loc);
-                        return (
-                          <option key={wr.id} value={wr.id}>
-                            Pengecualian: {wr.nama} ({fmtRp(eff.dailyRate)})
-                          </option>
-                        );
-                      })}
-                    </Select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Shift Default (jika tidak ada di Roster)
-                    </label>
-                    <Select
-                      value={editShiftId}
-                      onChange={(e) => setEditShiftId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
-                    >
-                      {shiftChoices.map((sh) => (
-                        <option key={sh.id} value={sh.id}>
-                          {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                  {workConfigDirty && (
+                  {canEdit ? (
+                    <>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                          Shift Default (acuan jam masuk, pulang &amp; keterlambatan)
+                        </label>
+                        <Select
+                          value={editShiftId}
+                          onChange={(e) => setEditShiftId(e.target.value)}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                        >
+                          {shiftChoices.map((sh) => (
+                            <option key={sh.id} value={sh.id}>
+                              {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
+                          <Navigation className="w-3.5 h-3.5 text-brand" /> Mode Radius GPS Absensi
+                        </label>
+                        <Select
+                          value={editGpsMode}
+                          onChange={(e) => setEditGpsMode(e.target.value as AttendanceGpsMode)}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                        >
+                          {(["locked", "multi", "mobile"] as AttendanceGpsMode[]).map((m) => (
+                            <option key={m} value={m}>
+                              {ATTENDANCE_GPS_MODE_LABELS[m].shortLabel} — {ATTENDANCE_GPS_MODE_LABELS[m].desc}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      {editGpsMode === "multi" && (
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
+                          <div className="text-xs font-medium text-slate-700">Lokasi Tambahan yang Diizinkan Absen:</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {data.locations
+                              .filter((l) => l.id !== emp.lokasiId)
+                              .map((l) => {
+                                const active = editAllowedLocIds.includes(l.id);
+                                return (
+                                  <button
+                                    key={l.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setEditAllowedLocIds((prev) =>
+                                        active ? prev.filter((id) => id !== l.id) : [...prev, l.id]
+                                      )
+                                    }
+                                    className={`px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition ${
+                                      active
+                                        ? "border-brand bg-brand/10 text-brand"
+                                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                                    }`}
+                                  >
+                                    {l.nama}
+                                  </button>
+                                );
+                              })}
+                          </div>
+                        </div>
+                      )}
+                      {workConfigDirty && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateEmployeeWorkConfig(emp.id, {
+                              defaultShiftId: editShiftId,
+                              attendanceGpsMode: editGpsMode,
+                              allowedAttendanceLokasiIds: editGpsMode === "multi" ? editAllowedLocIds : [],
+                            })
+                          }
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
+                        >
+                          <Check className="w-4 h-4" /> Simpan Shift &amp; Aturan GPS
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <div className="space-y-2">
+                      <DetailRow
+                        label="Shift Default"
+                        value={defaultShift ? `${defaultShift.nama} (${defaultShift.jamMasuk}–${defaultShift.jamPulang})` : "-"}
+                        mono
+                      />
+                      <DetailRow
+                        label="Mode GPS Absensi"
+                        value={ATTENDANCE_GPS_MODE_LABELS[emp.attendanceGpsMode || "locked"].shortLabel}
+                      />
+                    </div>
+                  )}
+
+                  {/* Ringkasan Paket Gaji Bulanan Tetap + Pintasan ke Menu Payroll */}
+                  <div className="rounded-lg bg-brand/[0.04] border border-brand/20 p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-brand inline-flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5" /> Paket Gaji Bulanan Tetap
+                      </span>
+                      <span className="text-xs font-bold tabular text-slate-900">
+                        {(emp.staffSalaryPackage?.monthlyBaseSalary || 0) > 0
+                          ? `${fmtRp(emp.staffSalaryPackage!.monthlyBaseSalary)}/bln`
+                          : "Belum Diatur"}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Staff internal memakai gaji bulanan tetap (bukan upah harian/jam). Jam masuk &amp; pulang dipakai untuk monitoring kedisiplinan, lembur (jika dibayar), dan prorata Alpa.
+                    </p>
                     <button
                       type="button"
-                      onClick={() =>
-                        updateEmployeeWorkConfig(emp.id, {
-                          salaryStructureId: editStructId,
-                          workRuleId: editRuleId,
-                          defaultShiftId: editShiftId,
-                        })
-                      }
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
+                      onClick={() => navigateTo({ page: "payroll", subTab: "staff_gaji" })}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand hover:underline cursor-pointer"
                     >
-                      <Check className="w-4 h-4" /> Simpan Konfigurasi Karyawan
+                      <Wallet className="w-3.5 h-3.5" /> Atur Paket Gaji di Menu Payroll &rarr;
                     </button>
-                  )}
+                  </div>
                 </div>
               ) : (
-                <div className="space-y-2 pt-1">
-                  <DetailRow label="Struktur Gaji" value={currentStruct?.nama || "Default Perusahaan"} />
-                  <DetailRow label="Skema Kerja" value={`${rule.nama} (${isCustomRule ? "Pengecualian" : "Default"})`} />
-                  <DetailRow
-                    label="Shift Default"
-                    value={defaultShift ? `${defaultShift.nama} (${defaultShift.jamMasuk}–${defaultShift.jamPulang})` : "-"}
-                    mono
-                  />
-                </div>
-              )}
+                <>
+                  {canEdit ? (
+                    <div className="space-y-3 pt-1">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                          Struktur Gaji (Tunjangan &amp; BPJS Otomatis)
+                        </label>
+                        <Select
+                          value={editStructId}
+                          onChange={(e) => setEditStructId(e.target.value)}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                        >
+                          <option value="">
+                            Ikuti Default Perusahaan{currentStruct ? ` — ${currentStruct.nama}` : ""}
+                          </option>
+                          {activeStructures.map((st) => (
+                            <option key={st.id} value={st.id}>
+                              {st.nama} ({fmtRp(st.dailyRate)}/hr)
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-600 mb-1">Skema Kerja &amp; Upah</label>
+                        <Select
+                          value={editRuleId}
+                          onChange={(e) => setEditRuleId(e.target.value)}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                        >
+                          <option value="">
+                            Ikuti Default Perusahaan — {companyDefaultRule.nama} ({fmtRp(companyDefaultRule.dailyRate)})
+                          </option>
+                          {data.workRules.map((wr) => {
+                            const eff = resolveWorkRuleForLocation(wr, loc);
+                            return (
+                              <option key={wr.id} value={wr.id}>
+                                Pengecualian: {wr.nama} ({fmtRp(eff.dailyRate)})
+                              </option>
+                            );
+                          })}
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                          Shift Default (jika tidak ada di Roster)
+                        </label>
+                        <Select
+                          value={editShiftId}
+                          onChange={(e) => setEditShiftId(e.target.value)}
+                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                        >
+                          {shiftChoices.map((sh) => (
+                            <option key={sh.id} value={sh.id}>
+                              {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      {workConfigDirty && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateEmployeeWorkConfig(emp.id, {
+                              salaryStructureId: editStructId,
+                              workRuleId: editRuleId,
+                              defaultShiftId: editShiftId,
+                            })
+                          }
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
+                        >
+                          <Check className="w-4 h-4" /> Simpan Konfigurasi Karyawan
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2 pt-1">
+                      <DetailRow label="Struktur Gaji" value={currentStruct?.nama || "Default Perusahaan"} />
+                      <DetailRow label="Skema Kerja" value={`${rule.nama} (${isCustomRule ? "Pengecualian" : "Default"})`} />
+                      <DetailRow
+                        label="Shift Default"
+                        value={defaultShift ? `${defaultShift.nama} (${defaultShift.jamMasuk}–${defaultShift.jamPulang})` : "-"}
+                        mono
+                      />
+                    </div>
+                  )}
 
-              <div className="pt-2.5 border-t border-slate-100 text-xs text-slate-500 space-y-1 leading-relaxed">
-                <div>
-                  Denda telat: <span className="text-slate-700 font-medium">{formatLatePenaltySummary(rule)}</span>
-                </div>
-                {rule.overtimeEnabled && (
-                  <div>
-                    Lembur:{" "}
-                    <span className="text-slate-700 font-medium tabular">
-                      {fmtRp(rule.overtimeHourlyRate)}/jam (wajib approval)
-                    </span>
+                  <div className="pt-2.5 border-t border-slate-100 text-xs text-slate-500 space-y-1 leading-relaxed">
+                    <div>
+                      Denda telat: <span className="text-slate-700 font-medium">{formatLatePenaltySummary(rule)}</span>
+                    </div>
+                    {rule.overtimeEnabled && (
+                      <div>
+                        Lembur:{" "}
+                        <span className="text-slate-700 font-medium tabular">
+                          {fmtRp(rule.overtimeHourlyRate)}/jam (wajib approval)
+                        </span>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                </>
+              )}
             </section>
           </div>
         </div>
@@ -1462,14 +1651,15 @@ export function AdminEmployeeDetailView({
               </div>
               <div className="compact-controls flex flex-wrap items-center gap-2 shrink-0">
                 <div className="min-w-0 flex-1 sm:flex-none sm:w-44">
-                  <input
-                    type="month"
+                  <MonthPicker
                     value={selectedMonth}
-                    onChange={(e) => {
-                      if (e.target.value) setSelectedMonth(e.target.value);
+                    onChange={(ym) => {
+                      if (ym) setSelectedMonth(ym);
                     }}
-                    aria-label="Pilih periode bulan absensi"
-                    className="w-full border border-slate-300 bg-white tabular"
+                    ariaLabel="Pilih periode bulan absensi"
+                    title="Pilih Bulan Riwayat"
+                    align="right"
+                    heightClass="h-[38px] sm:h-9"
                   />
                 </div>
                 {selectedMonth !== CURRENT_PERIOD && (
@@ -1538,37 +1728,82 @@ export function AdminEmployeeDetailView({
             </div>
           </div>
 
-          {/* 4 KPI Ringkas + Total Upah Bulan Ini */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-            <div className="bg-white border border-slate-200 rounded-lg p-3">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-teal-700" /> Total Jam
+          {/* KPI Kehadiran: Staff Internal fokus kehadiran & kedisiplinan (tanpa upah harian) */}
+          {isMonthlyFixed ? (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                <div className="bg-white border border-slate-200 rounded-lg p-3">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5 text-brand" /> Hari Hadir
+                  </div>
+                  <div className="text-xl font-bold tabular text-brand mt-0.5">{stats.hariHadir} hr</div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-lg p-3">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-amber-700" /> Terlambat
+                  </div>
+                  <div className="text-xl font-bold tabular text-amber-700 mt-0.5">{stats.hariTelat} hr</div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-lg p-3">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                    <FileText className="w-3.5 h-3.5 text-sky-700" /> Izin / Cuti
+                  </div>
+                  <div className="text-xl font-bold tabular text-sky-700 mt-0.5">{stats.izin + stats.cuti}</div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-lg p-3">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                    <HeartPulse className="w-3.5 h-3.5 text-orange-700" /> Sakit
+                  </div>
+                  <div className="text-xl font-bold tabular text-orange-700 mt-0.5">{stats.sakit}</div>
+                </div>
+                <div className="col-span-2 sm:col-span-1 bg-white border border-slate-200 rounded-lg p-3">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                    <XCircle className="w-3.5 h-3.5 text-red-600" /> Alpa
+                  </div>
+                  <div className="text-xl font-bold tabular text-red-600 mt-0.5">{stats.alpa}</div>
+                </div>
               </div>
-              <div className="text-xl font-bold tabular text-teal-700 mt-0.5">{stats.totalJam}j</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-lg p-3">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
-                <FileText className="w-3.5 h-3.5 text-amber-700" /> Izin / Cuti
+              <div className="rounded-lg bg-brand/[0.04] border border-brand/20 px-3.5 py-2 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Skema <strong className="text-brand">Gaji Bulanan Tetap</strong> — absensi mencatat kedisiplinan jam kerja &amp; potongan Alpa prorata (bukan upah harian per tanggal).
+                </span>
+                {stats.totalLemburJam > 0 && (
+                  <span className="font-semibold text-teal-700 tabular">Lembur: +{stats.totalLemburJam} jam</span>
+                )}
               </div>
-              <div className="text-xl font-bold tabular text-amber-700 mt-0.5">{stats.izin + stats.cuti}</div>
             </div>
-            <div className="bg-white border border-slate-200 rounded-lg p-3">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
-                <HeartPulse className="w-3.5 h-3.5 text-orange-700" /> Sakit
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <div className="bg-white border border-slate-200 rounded-lg p-3">
+                <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-teal-700" /> Total Jam
+                </div>
+                <div className="text-xl font-bold tabular text-teal-700 mt-0.5">{stats.totalJam}j</div>
               </div>
-              <div className="text-xl font-bold tabular text-orange-700 mt-0.5">{stats.sakit}</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-lg p-3">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
-                <XCircle className="w-3.5 h-3.5 text-red-600" /> Alpa
+              <div className="bg-white border border-slate-200 rounded-lg p-3">
+                <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                  <FileText className="w-3.5 h-3.5 text-amber-700" /> Izin / Cuti
+                </div>
+                <div className="text-xl font-bold tabular text-amber-700 mt-0.5">{stats.izin + stats.cuti}</div>
               </div>
-              <div className="text-xl font-bold tabular text-red-600 mt-0.5">{stats.alpa}</div>
+              <div className="bg-white border border-slate-200 rounded-lg p-3">
+                <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                  <HeartPulse className="w-3.5 h-3.5 text-orange-700" /> Sakit
+                </div>
+                <div className="text-xl font-bold tabular text-orange-700 mt-0.5">{stats.sakit}</div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-3">
+                <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500 inline-flex items-center gap-1">
+                  <XCircle className="w-3.5 h-3.5 text-red-600" /> Alpa
+                </div>
+                <div className="text-xl font-bold tabular text-red-600 mt-0.5">{stats.alpa}</div>
+              </div>
+              <div className="col-span-2 sm:col-span-1 bg-white border border-slate-200 rounded-lg p-3">
+                <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Estimasi Upah</div>
+                <div className="text-lg font-bold tabular text-brand mt-0.5 truncate">{fmtRp(stats.totalUpah)}</div>
+              </div>
             </div>
-            <div className="col-span-2 sm:col-span-1 bg-white border border-slate-200 rounded-lg p-3">
-              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Estimasi Upah</div>
-              <div className="text-lg font-bold tabular text-brand mt-0.5 truncate">{fmtRp(stats.totalUpah)}</div>
-            </div>
-          </div>
+          )}
 
           {pg.rows.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-2.5 text-sm text-slate-500">
@@ -1608,6 +1843,9 @@ export function AdminEmployeeDetailView({
                   const isWorking =
                     rec.durasiJam > 0 || ["Masuk", "Penuh", "Setengah Hari", "Kurang Jam"].includes(rec.status);
                   const hasPhoto = Boolean(rec.photoIn || rec.photoOut);
+                  const hasArchivedPhoto = Boolean(
+                    !hasPhoto && (rec.archivedEvidence?.photoIn || rec.archivedEvidence?.photoOut)
+                  );
                   return (
                     <div key={rec.id} className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
@@ -1618,7 +1856,14 @@ export function AdminEmployeeDetailView({
                             {rec.shiftName ? ` · ${rec.shiftName}` : ""}
                           </div>
                         </div>
-                        <StatusBadge status={rec.status} />
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <StatusBadge status={rec.status} />
+                          {rec.manualOverride && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 whitespace-nowrap">
+                              Override Admin
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {isWorking && (
@@ -1651,13 +1896,35 @@ export function AdminEmployeeDetailView({
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                        <div className="font-bold text-sm tabular text-slate-900">
-                          {fmtRp(rec.nominalUpah)}
-                          {rec.durasiJam > 0 && (
-                            <span className="text-xs font-normal text-slate-500 ml-1">({rec.durasiJam}j)</span>
-                          )}
+                      {rec.manualOverride && rec.manualOverrideReason && (
+                        <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 leading-snug">
+                          <strong>{rec.manualOverrideBy || "Admin"}:</strong> {rec.manualOverrideReason}
                         </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                        {isMonthlyFixed ? (
+                          <div className="text-xs font-medium tabular">
+                            {rec.status === "Alpa" ? (
+                              <span className="text-red-700 font-semibold">Alpa (Prorata)</span>
+                            ) : (rec.lateMinutes || 0) > 0 ? (
+                              <span className="text-amber-800 font-semibold">Telat {rec.lateMinutes} mnt</span>
+                            ) : isWorking ? (
+                              <span className="text-emerald-700 font-semibold">
+                                Tepat Waktu{rec.durasiJam > 0 ? ` · ${rec.durasiJam}j` : ""}
+                              </span>
+                            ) : (
+                              <span className="text-slate-500">{rec.status}</span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="font-bold text-sm tabular text-slate-900">
+                            {fmtRp(rec.nominalUpah)}
+                            {rec.durasiJam > 0 && (
+                              <span className="text-xs font-normal text-slate-500 ml-1">({rec.durasiJam}j)</span>
+                            )}
+                          </div>
+                        )}
                         {hasPhoto ? (
                           <button
                             type="button"
@@ -1665,6 +1932,14 @@ export function AdminEmployeeDetailView({
                             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-teal-200 bg-teal-50 text-xs font-medium text-teal-800 cursor-pointer"
                           >
                             <ImageIcon className="w-3.5 h-3.5" /> Foto
+                          </button>
+                        ) : hasArchivedPhoto ? (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoRec(rec)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-amber-200 bg-amber-50 text-xs font-medium text-amber-900 cursor-pointer"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5" /> Arsip Bukti
                           </button>
                         ) : (
                           <span className="text-xs text-slate-400">Tanpa foto</span>
@@ -1686,12 +1961,17 @@ export function AdminEmployeeDetailView({
                         <th className="py-3 px-3.5 whitespace-nowrap">Lembur / Telat</th>
                         <th className="py-3 px-3.5 whitespace-nowrap">Status</th>
                         <th className="py-3 px-3.5 whitespace-nowrap">Bukti</th>
-                        <th className="py-3 px-3.5 whitespace-nowrap text-right">Upah</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap text-right">
+                          {isMonthlyFixed ? "Kedisiplinan" : "Upah"}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {pg.rows.map((rec) => {
                         const hasPhoto = Boolean(rec.photoIn || rec.photoOut);
+                        const hasArchivedPhoto = Boolean(
+                          !hasPhoto && (rec.archivedEvidence?.photoIn || rec.archivedEvidence?.photoOut)
+                        );
                         return (
                           <tr key={rec.id} className="hover:bg-slate-50/70">
                             <td className="py-3 px-3.5">
@@ -1739,7 +2019,17 @@ export function AdminEmployeeDetailView({
                               )}
                             </td>
                             <td className="py-3 px-3.5 whitespace-nowrap">
-                              <StatusBadge status={rec.status} />
+                              <div className="flex flex-col items-start gap-1">
+                                <StatusBadge status={rec.status} />
+                                {rec.manualOverride && (
+                                  <span
+                                    className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800"
+                                    title={rec.manualOverrideReason || `Diubah manual oleh ${rec.manualOverrideBy || "Admin"}`}
+                                  >
+                                    Override Admin
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="py-3 px-3.5 whitespace-nowrap">
                               {hasPhoto ? (
@@ -1750,12 +2040,36 @@ export function AdminEmployeeDetailView({
                                 >
                                   <Camera className="w-3.5 h-3.5" /> Foto
                                 </button>
+                              ) : hasArchivedPhoto ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPhotoRec(rec)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-200 bg-amber-50 text-xs font-medium text-amber-900 hover:bg-amber-100 cursor-pointer"
+                                >
+                                  <Camera className="w-3.5 h-3.5" /> Arsip Bukti
+                                </button>
                               ) : (
                                 <span className="text-xs text-slate-400">Input Korlap</span>
                               )}
                             </td>
-                            <td className="py-3 px-3.5 whitespace-nowrap text-right tabular font-semibold text-slate-900">
-                              {fmtRp(rec.nominalUpah)}
+                            <td className="py-3 px-3.5 whitespace-nowrap text-right tabular">
+                              {isMonthlyFixed ? (
+                                rec.status === "Alpa" ? (
+                                  <span className="text-xs font-semibold text-red-700">Alpa (Prorata)</span>
+                                ) : (rec.lateMinutes || 0) > 0 ? (
+                                  <span className="text-xs font-semibold text-amber-800">
+                                    Telat {rec.lateMinutes} mnt
+                                  </span>
+                                ) : rec.durasiJam > 0 || ["Masuk", "Penuh", "Setengah Hari", "Kurang Jam"].includes(rec.status) ? (
+                                  <span className="text-xs font-semibold text-emerald-700">
+                                    Tepat Waktu{rec.durasiJam > 0 ? ` · ${rec.durasiJam}j` : ""}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-slate-500">{rec.status}</span>
+                                )
+                              ) : (
+                                <span className="font-semibold text-slate-900">{fmtRp(rec.nominalUpah)}</span>
+                              )}
                             </td>
                           </tr>
                         );

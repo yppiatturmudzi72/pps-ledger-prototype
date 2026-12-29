@@ -29,6 +29,7 @@ import {
   Download,
   ShieldCheck,
   AlertTriangle,
+  Camera,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, DEFAULT_COMPANY_LOGO, fmtMonthId, fmtRp, resolveCompanyLogo } from "@/lib/seed";
@@ -61,6 +62,7 @@ interface LocationFormState {
   lng: string;
   radiusMeters: string;
   unitType: LocationUnitType;
+  attendanceRuleNote: string;
   active: boolean;
 }
 
@@ -73,6 +75,7 @@ const EMPTY_LOC_FORM: LocationFormState = {
   lng: "107.56214",
   radiusMeters: "150",
   unitType: "mitra",
+  attendanceRuleNote: "",
   active: true,
 };
 
@@ -127,6 +130,7 @@ export function SettingsView() {
   const [invoiceBankName, setInvoiceBankName] = useState(s.invoiceBankName || "");
   const [invoiceBankAccount, setInvoiceBankAccount] = useState(s.invoiceBankAccount || "");
   const [invoiceBankHolder, setInvoiceBankHolder] = useState(s.invoiceBankHolder || "");
+  const [attendanceRuleNote, setAttendanceRuleNote] = useState(s.attendanceRuleNote || "");
   const [logoErr, setLogoErr] = useState<string | null>(null);
   const [logoBusy, setLogoBusy] = useState(false);
 
@@ -247,6 +251,7 @@ export function SettingsView() {
       lng: String(l.lng),
       radiusMeters: String(l.radiusMeters || 150),
       unitType: l.unitType || "mitra",
+      attendanceRuleNote: l.attendanceRuleNote || "",
       active: l.active,
     });
   };
@@ -322,6 +327,7 @@ export function SettingsView() {
         lng: lngNum,
         radiusMeters: Math.round(radiusNum),
         unitType: locModal.unitType,
+        attendanceRuleNote: locModal.attendanceRuleNote.trim() || undefined,
         active: locModal.active,
       });
       if (!res.ok) {
@@ -342,6 +348,7 @@ export function SettingsView() {
         shiftIds: data.shifts.map((sh) => sh.id),
         defaultWorkRuleId: data.workRules[0]?.id || "wr-8h-block",
         unitType: locModal.unitType,
+        attendanceRuleNote: locModal.attendanceRuleNote.trim() || undefined,
         active: locModal.active,
       });
       if (!res.ok) {
@@ -430,7 +437,7 @@ export function SettingsView() {
   const tabs: { id: SettingsTabId; label: string }[] = [
     { id: "umum", label: "Umum & Mode Bisnis" },
     { id: "perusahaan", label: `Perusahaan & Geofence (${data.locations.length})` },
-    { id: "staff", label: `Akun & Staff Internal (${(data.staffAccounts || []).length || 4})` },
+    { id: "staff", label: `Hak Akses & Role (${(data.staffAccounts || []).length || 4})` },
     ...(outsourcingEnabled
       ? [{ id: "mitra" as SettingsTabId, label: `Akses PIC Mitra (${(data.mitraAccounts || []).length})` }]
       : []),
@@ -576,7 +583,7 @@ export function SettingsView() {
                   Logo Perusahaan (White-Label)
                 </div>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Logo yang diunggah langsung tampil otomatis di halaman Login, Sidebar, Slip Gaji, Kop Surat Berita Acara UCC, Proforma Invoice, Surat Kasbon, dan Dokumen Sistem — siap untuk skema Jual Lepas maupun Multi-Perusahaan tanpa ubah kode.
+                  Logo yang diunggah langsung tampil otomatis di halaman Login, Sidebar, Slip Gaji, Kop Surat Berita Acara UCC, Proforma Invoice, Surat Kasbon, Ikon Browser, dan Dokumen Sistem — siap untuk skema Jual Lepas maupun Multi-Perusahaan tanpa ubah kode.
                 </p>
                 <div className="flex flex-wrap items-center gap-2 pt-0.5">
                   <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-xs font-medium hover:bg-brand-hover cursor-pointer transition">
@@ -757,6 +764,92 @@ export function SettingsView() {
             </div>
           </form>
 
+          {/* ATURAN & PANDUAN ABSENSI FOTO KUSTOM (TAMPIL DI AKUN & LAYAR ABSEN KARYAWAN) */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateSettings({
+                attendanceRuleNote: attendanceRuleNote.trim() || undefined,
+              });
+            }}
+            className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3.5"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="font-semibold text-base text-slate-900 flex items-center gap-1.5">
+                  <Camera className="w-4 h-4 text-brand shrink-0" />
+                  Aturan &amp; Panduan Absensi Foto (Custom)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Teks ini otomatis tampil di menu <strong>Profil / Pengaturan</strong> dan layar <strong>Absen Foto</strong> setiap karyawan sebagai pengingat spot foto &amp; verifikasi anti fake-GPS.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab("perusahaan")}
+                className="text-xs font-semibold text-brand hover:underline cursor-pointer shrink-0 self-start"
+              >
+                Atur khusus per lokasi &rarr;
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-slate-700">
+                Instruksi / Aturan Absensi Foto (Berlaku Umum untuk Semua Karyawan)
+              </label>
+              <textarea
+                rows={3}
+                value={attendanceRuleNote}
+                onChange={(e) => setAttendanceRuleNote(e.target.value)}
+                placeholder="Contoh: Wajib foto selfie di depan Gedung A dengan latar papan nama/pos satpam terlihat jelas. Jika hujan/gerbang terkunci/ada kendala lapangan, tetap absen di area aman terdekat lalu tulis alasannya di kolom Catatan."
+                className="w-full px-3 py-2 rounded-md border border-slate-300 text-[13px] leading-relaxed"
+              />
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-slate-500">Contoh cepat:</span>
+                {[
+                  "Wajib foto selfie di depan Gedung A dengan latar plang perusahaan terlihat jelas.",
+                  "Wajib foto selfie menggunakan seragam & ID Card di area pos satpam / gerbang utama.",
+                  "Foto di area kerja sesuai penempatan. Jika ada kendala (hujan/renovasi/pindah area), tulis alasannya di kolom Catatan.",
+                ].map((tpl) => (
+                  <button
+                    key={tpl}
+                    type="button"
+                    onClick={() => setAttendanceRuleNote(tpl)}
+                    className="px-2 py-1 rounded border border-slate-200 bg-slate-50 text-slate-700 hover:border-brand hover:text-brand cursor-pointer text-left"
+                  >
+                    + Pakai template
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <span className="text-xs text-slate-500">
+                Pengingat bersifat non-blokir: karyawan jujur yang terkendala tetap bisa absen &amp; menjelaskan di Catatan.
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {attendanceRuleNote.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttendanceRuleNote("");
+                      updateSettings({ attendanceRuleNote: undefined });
+                    }}
+                    className="px-3 py-2 rounded-md border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Kosongkan
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-md bg-brand text-white text-[13px] font-semibold hover:bg-brand-hover cursor-pointer"
+                >
+                  Simpan Aturan Absen
+                </button>
+              </div>
+            </div>
+          </form>
+
           {/* PINTASAN MODUL OPERASIONAL YANG SUDAH DIPISAH */}
           <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3">
             <div>
@@ -896,6 +989,11 @@ export function SettingsView() {
                             </>
                           )}
                           {uccCfg.topDays ? ` · TOP ${uccCfg.topDays} hr` : ""}
+                        </div>
+                      )}
+                      {l.attendanceRuleNote && (
+                        <div className="mt-1.5 px-2.5 py-1.5 rounded bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-snug">
+                          <strong className="font-semibold">Aturan Foto Lokasi:</strong> {l.attendanceRuleNote}
                         </div>
                       )}
                     </div>
@@ -1837,6 +1935,22 @@ export function SettingsView() {
                     className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white tabular text-xs"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                  Aturan Foto Absensi Khusus Lokasi Ini (Opsional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={locModal.attendanceRuleNote}
+                  onChange={(e) => setLocModal({ ...locModal, attendanceRuleNote: e.target.value })}
+                  placeholder="Misal: Wajib foto di depan Gedung A / Pos Satpam Utara. Kosongkan jika mengikuti aturan umum."
+                  className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-xs leading-relaxed"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Akan muncul otomatis sebagai pengingat di Profil &amp; layar Absen Foto karyawan yang ditempatkan di lokasi ini.
+                </p>
               </div>
             </div>
 

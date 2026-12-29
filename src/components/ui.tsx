@@ -523,7 +523,23 @@ export function AttendancePhotoModal({
   location?: LocationItem;
   onClose: () => void;
 }) {
-  const hasBothPhotos = Boolean(record.photoIn && record.photoOut);
+  const isArchived = Boolean(
+    !record.photoIn &&
+      !record.photoOut &&
+      (record.archivedEvidence?.photoIn || record.archivedEvidence?.photoOut)
+  );
+  const photoIn = record.photoIn || record.archivedEvidence?.photoIn;
+  const photoOut = record.photoOut || record.archivedEvidence?.photoOut;
+  const jamMasukDisp = isArchived ? record.archivedEvidence?.jamMasuk || "-" : record.jamMasuk;
+  const jamPulangDisp = isArchived ? record.archivedEvidence?.jamPulang || "-" : record.jamPulang;
+  const latIn = isArchived ? record.archivedEvidence?.latIn : record.latIn;
+  const lngIn = isArchived ? record.archivedEvidence?.lngIn : record.lngIn;
+  const distanceIn = isArchived ? record.archivedEvidence?.distanceIn : record.distanceIn;
+  const latOut = isArchived ? record.archivedEvidence?.latOut : record.latOut;
+  const lngOut = isArchived ? record.archivedEvidence?.lngOut : record.lngOut;
+  const distanceOut = isArchived ? record.archivedEvidence?.distanceOut : record.distanceOut;
+  const hasBothPhotos = Boolean(photoIn && photoOut);
+
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none"
@@ -533,7 +549,7 @@ export function AttendancePhotoModal({
         <div className="px-3.5 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <h3 className="font-semibold text-sm sm:text-base text-slate-900 truncate leading-tight">
-              Bukti Foto &amp; Lokasi Absensi
+              {isArchived ? "Arsip Bukti Foto & Lokasi Absensi" : "Bukti Foto & Lokasi Absensi"}
             </h3>
             <div className="text-[11px] sm:text-xs text-slate-500 truncate mt-0.5 tabular">
               {empName} &bull; {fmtDateId(record.tanggal)}
@@ -558,18 +574,42 @@ export function AttendancePhotoModal({
             <StatusBadge status={record.status} />
           </div>
 
+          {(record.manualOverride || isArchived) && (
+            <div className="px-3 py-2 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1">
+              <div className="font-semibold flex flex-wrap items-center gap-1.5">
+                <span>
+                  Status Diubah Manual / Dibatalkan oleh {record.manualOverrideBy || "Admin"}
+                </span>
+                {record.manualOverrideAt && (
+                  <span className="font-normal text-amber-700 tabular">({record.manualOverrideAt})</span>
+                )}
+              </div>
+              {record.manualOverrideReason && (
+                <div className="text-amber-800">
+                  Alasan Admin: <span className="font-medium">{record.manualOverrideReason}</span>
+                </div>
+              )}
+              {isArchived && (
+                <div className="text-[11px] text-amber-700">
+                  Foto &amp; koordinat di bawah adalah arsip bukti sebelum status diubah
+                  {record.archivedEvidence?.status ? ` (status sebelumnya: ${record.archivedEvidence.status})` : ""}.
+                </div>
+              )}
+            </div>
+          )}
+
           <div className={hasBothPhotos ? "grid grid-cols-2 gap-2.5 sm:gap-3" : "grid grid-cols-1 max-w-[280px] mx-auto"}>
-            {record.photoIn && (
+            {photoIn && (
               <div className="border border-slate-200 rounded-md overflow-hidden bg-slate-50 min-w-0">
                 <div className="px-2.5 py-1.5 border-b border-slate-200 bg-white flex items-center justify-between gap-1 text-[11px] sm:text-xs">
                   <span className="font-semibold text-slate-800 inline-flex items-center gap-1 truncate">
                     <Camera className="w-3.5 h-3.5 text-brand shrink-0" /> Masuk
                   </span>
-                  <span className="tabular font-semibold text-teal-700 shrink-0">{record.jamMasuk}</span>
+                  <span className="tabular font-semibold text-teal-700 shrink-0">{jamMasukDisp}</span>
                 </div>
                 <div className="bg-slate-900 h-32 sm:h-40 md:h-44 flex items-center justify-center overflow-hidden">
                   <img
-                    src={record.photoIn}
+                    src={photoIn}
                     alt={`Foto absen masuk ${empName}`}
                     className="w-full h-full object-contain"
                   />
@@ -580,29 +620,29 @@ export function AttendancePhotoModal({
                       <MapPin className="w-3 h-3 shrink-0" /> Jarak
                     </span>
                     <strong className="tabular text-slate-900 shrink-0">
-                      {record.distanceIn !== undefined ? `${record.distanceIn} m` : "-"}
+                      {distanceIn !== undefined ? `${distanceIn} m` : "-"}
                     </strong>
                   </div>
-                  {record.latIn !== undefined && record.lngIn !== undefined && (
-                    <div className="tabular text-slate-500 truncate" title={`${record.latIn.toFixed(5)}, ${record.lngIn.toFixed(5)}`}>
-                      {record.latIn.toFixed(5)}, {record.lngIn.toFixed(5)}
+                  {latIn !== undefined && lngIn !== undefined && (
+                    <div className="tabular text-slate-500 truncate" title={`${latIn.toFixed(5)}, ${lngIn.toFixed(5)}`}>
+                      {latIn.toFixed(5)}, {lngIn.toFixed(5)}
                     </div>
                   )}
                 </div>
               </div>
             )}
 
-            {record.photoOut && (
+            {photoOut && (
               <div className="border border-slate-200 rounded-md overflow-hidden bg-slate-50 min-w-0">
                 <div className="px-2.5 py-1.5 border-b border-slate-200 bg-white flex items-center justify-between gap-1 text-[11px] sm:text-xs">
                   <span className="font-semibold text-slate-800 inline-flex items-center gap-1 truncate">
                     <Camera className="w-3.5 h-3.5 text-brand shrink-0" /> Pulang
                   </span>
-                  <span className="tabular font-semibold text-brand shrink-0">{record.jamPulang}</span>
+                  <span className="tabular font-semibold text-brand shrink-0">{jamPulangDisp}</span>
                 </div>
                 <div className="bg-slate-900 h-32 sm:h-40 md:h-44 flex items-center justify-center overflow-hidden">
                   <img
-                    src={record.photoOut}
+                    src={photoOut}
                     alt={`Foto absen pulang ${empName}`}
                     className="w-full h-full object-contain"
                   />
@@ -613,12 +653,12 @@ export function AttendancePhotoModal({
                       <MapPin className="w-3 h-3 shrink-0" /> Jarak
                     </span>
                     <strong className="tabular text-slate-900 shrink-0">
-                      {record.distanceOut !== undefined ? `${record.distanceOut} m` : "-"}
+                      {distanceOut !== undefined ? `${distanceOut} m` : "-"}
                     </strong>
                   </div>
-                  {record.latOut !== undefined && record.lngOut !== undefined && (
-                    <div className="tabular text-slate-500 truncate" title={`${record.latOut.toFixed(5)}, ${record.lngOut.toFixed(5)}`}>
-                      {record.latOut.toFixed(5)}, {record.lngOut.toFixed(5)}
+                  {latOut !== undefined && lngOut !== undefined && (
+                    <div className="tabular text-slate-500 truncate" title={`${latOut.toFixed(5)}, ${lngOut.toFixed(5)}`}>
+                      {latOut.toFixed(5)}, {lngOut.toFixed(5)}
                     </div>
                   )}
                 </div>
@@ -634,7 +674,11 @@ export function AttendancePhotoModal({
                 <strong className="tabular text-slate-900">{record.jamMasuk} – {record.jamPulang}</strong>
               </span>
               <span className="tabular font-semibold text-slate-900">
-                {record.durasiJam > 0 ? `${record.durasiJam} Jam • ${fmtRp(record.nominalUpah)}` : "Sedang bekerja"}
+                {record.durasiJam > 0
+                  ? `${record.durasiJam} Jam • ${fmtRp(record.nominalUpah)}`
+                  : record.status === "Masuk"
+                    ? "Sedang bekerja"
+                    : `${record.status} • ${fmtRp(record.nominalUpah)}`}
               </span>
             </div>
             {((record.overtimeHours || 0) > 0 || (record.lateMinutes || 0) > 0) && (
@@ -657,6 +701,11 @@ export function AttendancePhotoModal({
           {record.catatan && (
             <div className="text-xs text-slate-600 leading-snug">
               <span className="text-slate-500">Catatan:</span> {record.catatan}
+            </div>
+          )}
+          {isArchived && record.archivedEvidence?.catatan && record.archivedEvidence.catatan !== record.catatan && (
+            <div className="text-[11px] text-slate-500 leading-snug">
+              <span>Catatan awal saat absen foto:</span> {record.archivedEvidence.catatan}
             </div>
           )}
 

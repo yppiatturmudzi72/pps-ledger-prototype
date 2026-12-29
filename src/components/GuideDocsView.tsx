@@ -35,13 +35,13 @@ interface GuideModule {
 const ROLE_META: Record<Role, { label: string; subtitle: string; searchHint: string }> = {
   employee: {
     label: "Karyawan",
-    subtitle: "Panduan khusus Karyawan untuk absen foto & GPS, cek shift/riwayat, slip gaji, dan pengajuan kasbon — lengkap dengan penjelasan dasar tiap fitur.",
-    searchHint: "Cari panduan karyawan (absen, shift, izin, slip gaji, kasbon)...",
+    subtitle: "Panduan khusus Karyawan untuk absen foto & GPS, cek shift/riwayat, slip gaji, kasbon, serta memasang aplikasi (PWA) di HP — lengkap dengan penjelasan dasar tiap fitur.",
+    searchHint: "Cari panduan karyawan (absen, shift, izin, slip gaji, kasbon, install PWA)...",
   },
   hr_admin: {
     label: "Admin HR / Personalia",
-    subtitle: "Panduan khusus Admin HR untuk mengelola data karyawan & staff internal, absensi, jadwal shift, koreksi, dan UCC — disertai penjelasan konsep dasar.",
-    searchHint: "Cari panduan HR (karyawan, staff internal, absensi, koreksi, shift, izin)...",
+    subtitle: "Panduan khusus Admin HR untuk mengelola data karyawan & staff internal, absensi, jadwal shift, koreksi, dan UCC — lengkap dengan tips sidebar ringkas & PWA.",
+    searchHint: "Cari panduan HR (karyawan, staff internal, absensi, koreksi, shift, izin, PWA)...",
   },
   korlap: {
     label: "Korlap / Operasional",
@@ -50,8 +50,8 @@ const ROLE_META: Record<Role, { label: string; subtitle: string; searchHint: str
   },
   finance: {
     label: "Admin Keuangan",
-    subtitle: "Panduan lengkap Admin Keuangan: Keuangan & Akuntansi (Kas/Bank, Piutang, Pengeluaran, Pajak, Laba Rugi, Neraca), Kasbon, Payroll, dan Invoice — lengkap dengan penjelasan dasar untuk belajar.",
-    searchHint: "Cari panduan keuangan (kas, bank, laba rugi, neraca, piutang, PPN, BPJS, kasbon, payroll)...",
+    subtitle: "Panduan lengkap Admin Keuangan: Keuangan & Akuntansi, Kasbon, Payroll, Struktur & Paket Gaji, Potongan Gaji, Kalkulator THR, PPh 21, dan Invoice — disertai penjelasan dasar.",
+    searchHint: "Cari panduan keuangan (kas, laba rugi, struktur gaji, potongan, THR, PPh 21, kasbon, invoice)...",
   },
   mitra: {
     label: "PIC Mitra",
@@ -60,8 +60,8 @@ const ROLE_META: Record<Role, { label: string; subtitle: string; searchHint: str
   },
   super_admin: {
     label: "Admin Perusahaan",
-    subtitle: "Panduan lengkap Admin Perusahaan: pengaturan perusahaan, SDM, Keuangan & Akuntansi dasar-hingga-mahir, kontrol payroll, dan Dokumen Sistem.",
-    searchHint: "Cari panduan admin (keuangan, kas, laba rugi, neraca, pajak, logo, geofence, payroll)...",
+    subtitle: "Panduan lengkap Admin Perusahaan: pengaturan perusahaan & PWA, sidebar ringkas, SDM, Keuangan & Akuntansi, Struktur & Paket Gaji, Kalkulator THR, dan Dokumen Sistem.",
+    searchHint: "Cari panduan admin (keuangan, struktur gaji, potongan, THR, PWA, logo, geofence, sidebar)...",
   },
 };
 
@@ -82,8 +82,8 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       steps: [
         "Buka halaman masuk aplikasi dan pastikan tab Karyawan (NIK) aktif.",
         "Ketik NIK KTP Anda (tepat 16 digit angka) dan kata sandi, lalu ketuk tombol Masuk.",
-        "Untuk memeriksa biodata, lokasi penempatan, atau rekening transfer gaji, buka tab Profil di navigasi bawah.",
-        "Ganti kata sandi secara berkala melalui menu Profil agar akun dan slip gaji Anda tetap aman.",
+        "Untuk memeriksa biodata, lokasi penempatan, atau rekening transfer gaji, ketuk menu Profil Saya pada ikon profil di kanan atas (atau di sidebar pada laptop/tablet).",
+        "Ganti kata sandi secara berkala melalui menu Profil Saya agar akun dan slip gaji Anda tetap aman.",
       ],
       tips: [
         "Jika lupa kata sandi, hubungi Korlap atau Admin Perusahaan untuk reset akses.",
@@ -93,7 +93,7 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
     {
       id: "emp-absen-gps",
       title: "Absensi Foto Selfie & Geofence GPS",
-      summary: "Langkah Check-In saat mulai kerja dan Check-Out saat pulang dengan verifikasi lokasi serta kamera depan.",
+      summary: "Langkah Check-In saat mulai kerja dan Check-Out saat pulang dengan verifikasi lokasi serta kamera layar penuh.",
       concept: {
         purpose: "Mencatat bukti kehadiran nyata di lokasi kerja secara transparan agar perhitungan hari kerja, keterlambatan, dan lembur di slip gaji tidak keliru.",
         terms: [
@@ -102,11 +102,11 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
         ],
       },
       screenId: "absen_hp",
-      screenCaption: "Pratinjau Absensi Foto GPS — Pastikan berada di dalam radius lokasi sebelum menekan tombol absen.",
+      screenCaption: "Pratinjau Absensi Foto GPS — Tampilan kamera layar penuh otomatis menyesuaikan notch / Dynamic Island iPhone dan layar Android.",
       steps: [
         "Ketuk tombol Absen di tengah navigasi bawah dan izinkan akses Kamera serta Lokasi (GPS) saat diminta browser.",
         "Pastikan indikator jarak menampilkan status berada di dalam radius lokasi kerja Anda.",
-        "Ambil foto selfie yang jelas lalu tekan Check-In saat masuk kerja, dan ulangi Check-Out saat shift selesai.",
+        "Ambil foto selfie yang jelas pada layar kamera penuh lalu tekan Check-In saat masuk kerja, dan ulangi Check-Out saat shift selesai.",
         "Jam masuk, jam pulang, titik koordinat, dan bukti foto otomatis tercatat pada riwayat absensi Anda.",
       ],
       tips: [
@@ -179,6 +179,29 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
         "Kasbon yang sudah berstatus Dicairkan akan otomatis terpotong di slip gaji sesuai jadwal cicilan bulan berjalan.",
       ],
     },
+    {
+      id: "emp-pwa-layar",
+      title: "Install Aplikasi (PWA), Layar Penuh & Status Koneksi",
+      summary: "Memasang aplikasi berlogo perusahaan ke layar utama HP (Android/iOS) atau PC agar dibuka layar penuh seperti aplikasi native.",
+      concept: {
+        purpose: "Dengan memasang aplikasi sebagai PWA, Anda tidak perlu membuka browser dan mengetik alamat web setiap hari. Tampilan juga otomatis mengisi penuh layar HP termasuk area notch / Dynamic Island iPhone dan kamera punch-hole Android.",
+        terms: [
+          { term: "PWA (Progressive Web App)", meaning: "Aplikasi web yang dapat dipasang di layar utama HP/PC memakai logo perusahaan dan dibuka tanpa bilah alamat browser." },
+          { term: "Tampilan Layar Penuh (Edge-to-Edge)", meaning: "Warna latar dan navigasi menyesuaikan penuh hingga tepi atas/bawah layar tanpa terpotong area tompel/notch." },
+        ],
+      },
+      screenId: "login",
+      screenCaption: "Pratinjau Halaman Masuk — Gunakan kartu Install Aplikasi agar pintasan berlogo perusahaan tampil di layar utama perangkat.",
+      steps: [
+        "Di Android (Chrome/Edge) atau PC, ketuk tombol Install Aplikasi pada halaman masuk atau menu sidebar/profil lalu konfirmasi pemasangan.",
+        "Di iPhone/iPad (Safari), ketuk tombol Install di iOS → ikuti panduan ketuk Bagikan (Share) → pilih Tambah ke Layar Utama.",
+        "Buka aplikasi dari ikon berlogo perusahaan di layar utama untuk pengalaman layar penuh yang rapi (navigasi bawah: Beranda, Slip, Absen, Kasbon, Panduan).",
+        "Saat sinyal internet terputus, pita pemberitahuan offline akan muncul otomatis; pastikan kembali terhubung sebelum mengirim absen atau pengajuan.",
+      ],
+      tips: [
+        "Pembaruan aplikasi berjalan otomatis di latar belakang sehingga Anda selalu menggunakan versi terbaru tanpa perlu install ulang.",
+      ],
+    },
   ],
 
   hr_admin: [
@@ -195,6 +218,7 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       ],
       tips: [
         "Jika akun HR Anda ditautkan ke absensi & gaji internal, gunakan menu Absen & Slip Saya untuk check-in harian dan melihat slip gaji pribadi.",
+        "Di laptop/PC/tablet lanskap, klik tombol panah di tepi kanan sidebar untuk mempersempit menu menjadi ikon saja (hanya logo di header). Aplikasi juga dapat dipasang sebagai PWA lewat tombol Install Aplikasi.",
       ],
     },
     {
@@ -453,21 +477,50 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
     },
     {
       id: "fin-payroll",
-      title: "Penggajian (Payroll), Anti-Dobel BPJS & Excel Bank",
-      summary: "Memverifikasi gaji kotor/bersih seluruh lokasi, mengelola potongan rutin tanpa dobel BPJS, dan menyiapkan transfer gaji.",
+      title: "Payroll, Struktur & Paket Gaji, Potongan Gaji & Excel Bank",
+      summary: "Mengelola template Struktur Lokasi / Mitra & Paket Staff Internal terpadu, master Komponen Gaji, potongan filter-aware anti-dobel BPJS, dan ekspor transfer bank.",
       concept: {
-        purpose: "Menghitung hak gaji seluruh karyawan (lapangan maupun staff internal) secara akurat dari data absensi, tunjangan, lembur, denda telat, BPJS, dan kasbon.",
+        purpose: "Menyatukan aturan upah karyawan lapangan dan staff internal dalam satu alur rapi sehingga perhitungan gaji pokok, tunjangan, lembur, denda telat, BPJS, kasbon, dan PPh 21 konsisten setiap bulan.",
+        terms: [
+          { term: "Struktur & Paket Gaji", meaning: "Satu tab terpadu dengan 2 pilihan: Struktur Lokasi / Mitra (template per lokasi) dan Paket Staff Internal (paket individual + kebijakan potongan internal)." },
+          { term: "Komponen Gaji", meaning: "Katalog tunggal penambah (tunjangan) & pengurang (potongan rutin/BPJS) yang dipakai bersama oleh Struktur Lokasi / Mitra dan Paket Staff Internal." },
+        ],
       },
       screenId: "payroll",
-      screenCaption: "Pratinjau Payroll & Potongan — Cek gaji bersih, kelola potongan rutin, cetak slip PDF, dan unduh Excel transfer bank.",
+      screenCaption: "Pratinjau Payroll & Potongan — Struktur & Paket Gaji terpadu, Potongan Gaji filter-aware, Slip Gaji PDF, dan ekspor Excel transfer bank.",
       steps: [
-        "Buka menu Payroll & Gaji untuk memeriksa rekap upah pokok, lembur, tunjangan, denda telat, potongan rutin, dan potongan kasbon.",
-        "Gunakan sub-tab Potongan untuk menambahkan potongan massal atau individual. Sistem otomatis mencegah potongan BPJS ganda bila sudah aktif di Struktur Gaji.",
-        "Buka pratinjau Slip Gaji untuk memastikan rincian angka sebelum periode dikunci, lalu unduh Excel Transfer Bank (.xlsx) sesuai rekening karyawan.",
-        "Koordinasikan dengan Admin Perusahaan untuk penguncian periode agar seluruh slip resmi diterbitkan.",
+        "Buka menu Payroll & Gaji → tab Komponen Gaji bila perlu menambah tunjangan atau potongan rutin (otomatis tersinkron ke BPJS & struktur gaji).",
+        "Buka tab Struktur & Paket Gaji lalu pilih sub-menu Struktur Lokasi / Mitra atau Paket Staff Internal; gunakan kotak ceklis untuk mengedit banyak struktur/paket sekaligus (edit massal).",
+        "Buka tab Potongan Gaji untuk potongan insidental bulan berjalan. Gunakan filter penuh Semua | Staff Internal | Mitra, lalu gunakan satu tombol Pilih Semua / Batal yang otomatis mengikuti filter aktif; klik ikon tanda seru kuning bila butuh penjelasan ringkas.",
+        "Buka tab Rekap & Proses Gaji untuk memeriksa gaji bersih, PPh 21, pratinjau Slip Gaji, lalu unduh Excel Transfer Bank (.xlsx) sebelum koordinasi kunci periode.",
       ],
       tips: [
-        "Periksa juga menu Audit Log untuk memastikan setiap perubahan potongan dan pencairan kasbon tercatat rapi.",
+        "Sistem otomatis mencegah potongan BPJS ganda bila BPJS sudah aktif pada Struktur & Paket Gaji.",
+        "Seluruh perubahan potongan dan pencairan kasbon tercatat otomatis pada Audit Log.",
+      ],
+    },
+    {
+      id: "fin-thr",
+      title: "Kalkulator THR: Skema Fleksibel, Edit Massal & Gabung Slip",
+      summary: "Menghitung THR per karyawan dengan pilihan Permenaker, Nominal Sama Rata, atau Custom per orang, lalu menghubungkannya ke Slip Gaji dan PPh 21 TER.",
+      concept: {
+        purpose: "Mempercepat perhitungan Tunjangan Hari Raya (THR) dalam jumlah banyak dengan kontrol yang rapi—baik mengikuti rumus masa kerja Permenaker maupun kebijakan nominal perusahaan.",
+        terms: [
+          { term: "Permenaker vs Sama Rata vs Custom", meaning: "Permenaker menghitung prorata sesuai masa kerja; Sama Rata memberi nominal seragam untuk karyawan terceklis; Custom mengatur nominal/skema per individu." },
+          { term: "Tombol Cepat (Semua Custom / Permenaker / Nonaktif)", meaning: "Menerapkan satu mode sekaligus ke seluruh karyawan terpilih dengan penanda warna aktif yang jelas." },
+        ],
+      },
+      screenId: "payroll",
+      screenCaption: "Pratinjau Kalkulator THR — Pemilih bulan/tanggal modern, kotak Tahun & Catatan Batch seragam, serta tombol aksi massal Edit Skema, Sama Rata, dan Nonaktif.",
+      steps: [
+        "Buka menu Payroll & Gaji → tab THR. Gunakan ikon tanda seru kuning di samping judul Kalkulator THR untuk membuka/menutup keterangan ringkas.",
+        "Atur parameter pada kotak atas yang ringkas: Periode Pencairan (Month Picker), Tanggal Acuan Hari Raya (Date Picker), Tahun THR, dan Catatan Batch THR.",
+        "Ceklis karyawan yang akan diatur (atau klik Pilih Semua), lalu tekan tombol aksi massal: Edit Skema, Sama Rata / Isi Sama Rata, atau Nonaktif.",
+        "Pada jendela edit massal, gunakan tombol cepat Semua Custom, Semua Permenaker, atau Semua Nonaktif (warna aktif menunjukkan pilihan yang diterapkan), lalu simpan dan gabungkan ke slip gaji & PPh 21 TER bila diperlukan.",
+      ],
+      tips: [
+        "Jika ada karyawan tertentu yang tidak menerima THR pada batch ini, cukup ceklis lalu pilih Nonaktif agar total batch tetap akurat.",
+        "Cek tab PPh 21 setelah THR digabungkan ke periode gaji untuk memverifikasi estimasi potongan pajak TER bulan berjalan.",
       ],
     },
     {
@@ -576,10 +629,10 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       screenId: "login",
       screenCaption: "Pratinjau Halaman Masuk — Logo dan profil perusahaan di Pengaturan otomatis diterapkan ke Login, Sidebar, dan seluruh cetakan PDF.",
       steps: [
-        "Buka menu Pengaturan → Umum & Mode Bisnis untuk mengubah Nama Perusahaan dan mengunggah Logo Perusahaan (PNG/JPG/WebP/SVG).",
+        "Buka menu Pengaturan → Umum & Mode Bisnis untuk mengubah Nama Perusahaan dan mengunggah Logo Perusahaan (PNG/JPG/WebP/SVG). Logo ini otomatis dipakai juga sebagai ikon browser (favicon) dan ikon aplikasi PWA saat dipasang di HP/PC.",
         "Pilih Mode Operasional sesuai model bisnis: Perusahaan Langsung (tanpa menu Mitra/UCC), Khusus Outsourcing, atau Hybrid.",
         "Lengkapi Kop Surat (Alamat, Kota, Telepon, Email), NPWP, status PKP, dan Rekening Penerima Invoice. Kolom yang dikosongkan otomatis tidak dicetak.",
-        "Simpan perubahan dan periksa hasilnya pada pratinjau cetakan Slip Gaji, Berita Acara, Invoice, dan Dokumen Sistem.",
+        "Di laptop/PC/tablet lanskap, Anda dapat mempersempit sidebar ke kiri lewat tombol panah bulat di tepi kanan sehingga hanya menampilkan 10 ikon menu berwarna dan logo perusahaan di bagian header.",
       ],
       tips: [
         "Jika status PKP dimatikan, baris Faktur Pajak PPN otomatis tidak muncul pada daftar kelengkapan Surat Tanda Terima.",
@@ -588,21 +641,21 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
     },
     {
       id: "adm-lokasi-struktur",
-      title: "Lokasi Geofence, Aturan Kerja, Staff Internal (NIK) & Struktur Gaji",
-      summary: "Menentukan titik koordinat radius GPS, tipe unit (Internal/Mitra), akun Staff Internal berbasis NIK 16 digit, dan paket komponen gaji.",
+      title: "Lokasi Geofence, Staff Internal (NIK) & Struktur & Paket Gaji",
+      summary: "Menentukan titik radius GPS, tipe unit (Internal/Mitra), akun Staff Internal NIK 16 digit, serta Struktur & Paket Gaji terpadu.",
       concept: {
-        purpose: "Membangun fondasi operasional SDM agar setiap lokasi memiliki aturan jam kerja, radius absen GPS, dan struktur upah yang jelas tanpa hitung manual.",
+        purpose: "Membangun fondasi operasional SDM agar setiap lokasi memiliki aturan jam kerja, radius absen GPS, dan paket komponen upah yang terhubung ke katalog tunggal tanpa hitung manual.",
         terms: [
-          { term: "Login Staff Internal (NIK 16 Digit)", meaning: "Seluruh staff internal (Admin, HR, Korlap, Keuangan) masuk menggunakan NIK 16 digit agar identitas terhubung langsung ke profil karyawan/absensinya; khusus PIC Mitra tetap menggunakan username." },
-          { term: "Struktur Gaji", meaning: "Template aturan upah harian/bulanan, tunjangan, dan potongan BPJS per lokasi agar perhitungan payroll konsisten." },
+          { term: "Login Staff Internal (NIK 16 Digit)", meaning: "Seluruh staff internal (Admin, HR, Korlap, Keuangan) masuk menggunakan NIK 16 digit agar terhubung langsung ke profil karyawan/absensinya; khusus PIC Mitra tetap memakai username." },
+          { term: "Struktur & Paket Gaji", meaning: "Tab terpadu berisi Struktur Lokasi / Mitra (template per lokasi) dan Paket Staff Internal (paket individual) yang terhubung ke master Komponen Gaji & BPJS." },
         ],
       },
       screenId: "karyawan",
-      screenCaption: "Pratinjau Master Penempatan & Struktur Gaji — Satukan tarif harian, lembur, denda telat, dan komponen BPJS secara konsisten.",
+      screenCaption: "Pratinjau Master Penempatan & Struktur & Paket Gaji — Satukan tarif, lembur, denda telat, tunjangan, dan BPJS dengan dukungan edit massal.",
       steps: [
         "Buka menu Pengaturan → Lokasi & Geofence untuk menambah lokasi kerja, mengatur koordinat latitude/longitude, radius meter, dan tipe unit (Internal atau Mitra).",
         "Kelola akun Staff Internal pada Pengaturan → Akun Staff & Role menggunakan NIK 16 digit sebagai ID login (tersedia juga fitur Import Excel Cepat & Lengkap).",
-        "Atur definisi Shift dan penugasan shift per perusahaan pada Absensi & Shift, lalu susun Struktur Gaji pada menu Payroll & Gaji.",
+        "Susun katalog tunjangan/potongan di Payroll & Gaji → Komponen Gaji, lalu atur Struktur Lokasi / Mitra atau Paket Staff Internal di tab Struktur & Paket Gaji (mendukung ceklis edit massal).",
         "Hubungkan setiap karyawan ke lokasi penempatan dan struktur gaji yang sesuai di menu Data Karyawan.",
       ],
       tips: [
@@ -659,6 +712,26 @@ const ROLE_GUIDES: Record<Role, GuideModule[]> = {
       ],
     },
     {
+      id: "adm-payroll-thr-pwa",
+      title: "Kontrol Potongan Gaji, Kalkulator THR & Aplikasi PWA Layar Penuh",
+      summary: "Menyiapkan potongan filter-aware anti-dobel, menghitung THR massal dengan skema fleksibel, serta memastikan seluruh tim memasang aplikasi PWA layar penuh.",
+      concept: {
+        purpose: "Memastikan proses penggajian insidental/tahunan (potongan & THR) cepat dijalankan dengan sedikit klik, sekaligus menghadirkan pengalaman aplikasi yang mulus di semua ukuran layar HP, tablet, maupun PC.",
+      },
+      screenId: "payroll",
+      screenCaption: "Pratinjau Payroll, Potongan Gaji & Kalkulator THR — Ceklis massal, pemilih bulan/tanggal modern, serta tampilan penuh bebas area notch.",
+      steps: [
+        "Potongan Gaji: Buka Payroll & Gaji → tab Potongan Gaji, filter Semua | Staff Internal | Mitra, lalu gunakan satu tombol Pilih Semua / Batal yang mengikuti filter aktif. Klik ikon tanda seru kuning untuk penjelasan aturan potongan.",
+        "Kalkulator THR: Buka tab THR, atur Periode Pencairan (Month Picker), Tanggal Acuan Hari Raya (Date Picker), Tahun THR, dan Catatan Batch THR (tinggi & ukuran huruf seragam).",
+        "Ceklis karyawan di daftar THR lalu gunakan aksi massal Edit Skema, Sama Rata, atau Nonaktif; tersedia tombol cepat Semua Custom, Semua Permenaker, dan Semua Nonaktif dengan warna sorotan aktif.",
+        "Instalasi PWA & Layar Penuh: Arahkan seluruh tim menggunakan tombol Install Aplikasi (Android/PC) atau Install di iOS (Safari) agar aplikasi tampil layar penuh menyesuaikan notch / Dynamic Island / kamera punch-hole dengan ikon logo perusahaan.",
+      ],
+      tips: [
+        "Pembaruan aplikasi menggunakan strategi network-first sehingga perubahan baru langsung tampil otomatis tanpa tertahan cache lama.",
+        "Mode sidebar ringkas (ikon saja & logo saja di header) tersimpan otomatis di perangkat sehingga tetap nyaman saat berpindah halaman.",
+      ],
+    },
+    {
       id: "adm-monitoring-audit",
       title: "Dashboard Eksekutif, Kunci Periode Payroll, Backup & Audit Log",
       summary: "Memantau analitik kehadiran, keuangan, payroll, progress mitra, mengunci periode gaji, cadangan ZIP, dan Audit Log.",
@@ -700,8 +773,8 @@ const BLUEPRINT_SCREENS: BlueprintScreenSpec[] = [
     bullets: [
       "Menampilkan logo dan nama perusahaan secara dinamis sesuai konfigurasi pada menu Pengaturan.",
       "Memisahkan tab Karyawan (validasi NIK 16 digit) dan tab Admin / PIC Mitra agar kesalahan input berkurang.",
-      "Tombol lihat kata sandi sementara dan pesan gagal masuk yang seragam demi keamanan akun.",
-      "Mendukung akses melalui domain resmi perusahaan dengan koneksi aman (HTTPS).",
+      "Dilengkapi kartu Install Aplikasi (PWA) berlogo perusahaan untuk Android, PC, dan panduan Add to Home Screen di iOS Safari.",
+      "Tampilan penuh hingga tepi atas layar (safe-area navy) agar menyatu rapi dengan notch / Dynamic Island iPhone dan punch-hole Android.",
     ],
   },
   {
@@ -711,10 +784,10 @@ const BLUEPRINT_SCREENS: BlueprintScreenSpec[] = [
     screenId: "dashboard",
     caption: "Gambar 6. Pratinjau dashboard operasional (tampilan desktop)",
     bullets: [
-      "Empat kartu ringkasan: kehadiran hari ini, keterlambatan, izin/cuti aktif, dan antrean kasbon/persetujuan.",
-      "Grafik batang tren kehadiran 7 hari terakhir untuk memantau kedisiplinan tim.",
-      "Daftar antrean persetujuan cepat (lembur, izin, kasbon, UCC) dengan tombol tindak lanjut langsung.",
-      "Menu samping otomatis menyesuaikan peran pengguna dan mode operasional bisnis (Internal / Outsourcing / Hybrid).",
+      "Ringkasan kehadiran, keterlambatan, antrean kasbon/persetujuan, Ringkasan Keuangan & Laba Rugi, beban payroll, dan progress mitra.",
+      "Menggunakan 10 ikon menu berwarna di navigasi samping/bawah serta mendukung sidebar ringkas (ikon saja & logo saja di header) pada laptop/PC/tablet lanskap.",
+      "Grafik batang tren kehadiran 7 hari terakhir dan daftar antrean persetujuan cepat (lembur, izin, kasbon, UCC).",
+      "Tata letak layar penuh (edge-to-edge) menyesuaikan peran pengguna, mode bisnis (Internal / Outsourcing / Hybrid), dan area aman layar perangkat.",
     ],
   },
   {
@@ -725,9 +798,9 @@ const BLUEPRINT_SCREENS: BlueprintScreenSpec[] = [
     caption: "Gambar 7. Pratinjau absen foto GPS karyawan (tampilan ponsel)",
     bullets: [
       "Menampilkan jam aktif, shift yang berlaku hari ini, dan status jarak real-time terhadap titik koordinat lokasi kerja.",
-      "Kamera depan mengambil foto selfie dengan informasi waktu dan koordinat lokasi.",
+      "Kamera depan mengambil foto selfie layar penuh dengan penyesuaian area aman (notch / Dynamic Island / gesture bar) beserta waktu dan koordinat lokasi.",
       "Setelah Check-In berhasil, tombol otomatis berganti menjadi Check-Out dan ringkasan jam hari ini diperbarui.",
-      "Navigasi bawah ponsel memuat maksimal 5 menu inti: Beranda, Absen, Slip, Kasbon, dan Profil.",
+      "Navigasi bawah ponsel memuat 5 menu inti: Beranda, Slip, Absen, Kasbon, dan Panduan (menu Profil Saya ada pada ikon profil di kanan atas).",
     ],
   },
   {
@@ -758,15 +831,15 @@ const BLUEPRINT_SCREENS: BlueprintScreenSpec[] = [
   },
   {
     number: "3.6",
-    title: "Payroll, Potongan Anti-Dobel & Slip Gaji",
-    subtitle: "Perhitungan gaji otomatis dari rekap kehadiran, tunjangan, potongan rutin, hingga sinkronisasi kasbon.",
+    title: "Payroll, Struktur & Paket Gaji, Potongan & Kalkulator THR",
+    subtitle: "Perhitungan gaji, tunjangan, potongan rutin/insidental, PPh 21 TER, dan THR massal yang saling terhubung hingga Slip Gaji resmi.",
     screenId: "payroll",
-    caption: "Gambar 10. Pratinjau modul payroll dan slip gaji resmi",
+    caption: "Gambar 10. Pratinjau modul payroll, potongan anti-dobel, kalkulator THR, dan slip gaji resmi",
     bullets: [
-      "Proteksi Anti-Dobel BPJS: jika BPJS sudah aktif pada Struktur Gaji, potongan BPJS manual otomatis dicegah atau dapat dibersihkan satu klik.",
-      "Kasbon yang dicairkan Koperasi otomatis masuk sebagai baris potongan sistem pada periode terkait.",
-      "Fitur Kunci Periode mengubah status slip dari Estimasi Berjalan menjadi Final / Resmi dan mengunci edit data.",
-      "Menyediakan ekspor Excel (.xlsx) transfer bank dan cetak Slip Gaji PDF individual.",
+      "Tab terpadu Struktur & Paket Gaji (Struktur Lokasi / Mitra & Paket Staff Internal) terhubung ke katalog Komponen Gaji dengan dukungan ceklis edit massal.",
+      "Tab Potongan Gaji dilengkapi tombol info seru kuning, filter penuh Semua | Staff Internal | Mitra, tombol Pilih Semua / Batal kontekstual, dan proteksi anti-dobel BPJS.",
+      "Tab THR (Kalkulator THR): pemilih bulan/tanggal modern, parameter Tahun & Catatan Batch seragam, ceklis massal Edit Skema / Sama Rata / Nonaktif, tombol cepat Semua Custom / Semua Permenaker / Semua Nonaktif, serta integrasi ke slip gaji & PPh 21 TER.",
+      "Fitur Kunci Periode mengubah status slip dari Estimasi Berjalan menjadi Final / Resmi, disertai ekspor Excel (.xlsx) transfer bank dan cetak Slip Gaji PDF individual.",
     ],
   },
   {
@@ -1170,16 +1243,16 @@ export function GuideDocsView() {
                   ERD dan Pratinjau Layar Aplikasi
                 </h1>
                 <p className="text-sm text-slate-600 mt-1">
-                  Sistem HRIS (Human Resource Information System), Absensi GPS, Payroll, Koperasi Kasbon &amp; Penagihan Mitra
+                  Sistem HRIS, Absensi GPS, Keuangan &amp; Akuntansi, Payroll, Kalkulator THR, Koperasi Kasbon, PWA &amp; Penagihan Mitra
                 </p>
               </div>
 
               <div className="space-y-1 text-[13px]">
                 <div>
-                  <strong>Versi Dokumen:</strong> 1.0 (Dokumentasi Aktif)
+                  <strong>Versi Dokumen:</strong> 2.0 (Dokumentasi Aktif)
                 </div>
                 <div>
-                  <strong>Cakupan Isi:</strong> 4 Diagram ERD (25 entitas data), 8 Pratinjau Layar Utama, Peta Hak Akses 5 Peran, dan Ketentuan Pemeliharaan
+                  <strong>Cakupan Isi:</strong> 4 Diagram ERD (25 entitas data), 8 Pratinjau Layar Utama, Peta Hak Akses 6 Peran (termasuk Keuangan, THR &amp; PWA), dan Ketentuan Pemeliharaan
                 </div>
               </div>
 
@@ -1399,37 +1472,42 @@ export function GuideDocsView() {
               </div>
 
               <div className="overflow-x-auto print:overflow-visible border border-slate-200 rounded-md">
-                <table className="w-full text-left border-collapse text-xs">
+                <table className="w-full text-left border-collapse text-[11px] sm:text-xs">
                   <thead>
                     <tr className="bg-brand text-white">
-                      <th className="py-2 px-2.5">Menu / Modul</th>
-                      <th className="py-2 px-2.5">Admin Perusahaan</th>
-                      <th className="py-2 px-2.5">Korlap / HR</th>
-                      <th className="py-2 px-2.5">Admin Keuangan</th>
-                      <th className="py-2 px-2.5">PIC Mitra</th>
-                      <th className="py-2 px-2.5">Karyawan</th>
+                      <th className="py-2 px-2">Menu / Modul</th>
+                      <th className="py-2 px-2">Admin Perusahaan</th>
+                      <th className="py-2 px-2">Admin HR</th>
+                      <th className="py-2 px-2">Korlap</th>
+                      <th className="py-2 px-2">Admin Keuangan</th>
+                      <th className="py-2 px-2">PIC Mitra</th>
+                      <th className="py-2 px-2">Karyawan</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {[
-                      ["Dashboard", "Semua lokasi", "Lokasi tugas", "Keuangan & Payroll", "Ringkas site mitra", "Beranda pribadi"],
-                      ["Karyawan", "Kelola semua", "Kelola lokasi", "Lihat data", "Daftar tim site", "Profil sendiri"],
-                      ["Absensi & Koreksi", "Kelola & ACC", "Input & koreksi", "Lihat rekap", "Verifikasi UCC", "Absen GPS & riwayat"],
-                      ["Shift & Jadwal", "Kelola semua", "Kelola roster", "–", "–", "Lihat & tukar shift"],
-                      ["Payroll & Slip", "Kelola & kunci", "–", "Proses & ekspor", "–", "Lihat & cetak slip"],
-                      ["Koperasi Kasbon", "Atur & override", "–", "Proses & cairkan", "–", "Ajukan & pantau"],
-                      ["UCC, SLA & Invoice", "Atur SLA & pantau", "Kirim draf UCC", "Terbit Invoice", "Sanggah & ACC", "–"],
-                      ["Pengaturan & Logo", "Kelola penuh", "–", "–", "–", "–"],
-                      ["Audit Log", "Semua aktivitas", "–", "Lihat riwayat", "–", "–"],
-                      ["Panduan & Dokumen", "Panduan + Dokumen", "Panduan peran", "Panduan peran", "Panduan peran", "Panduan karyawan"],
+                      ["Dashboard", "Semua lokasi", "SDM & unit", "Lokasi tugas", "Keuangan & Payroll", "Ringkas site mitra", "Beranda pribadi"],
+                      ["Karyawan", "Kelola semua", "Kelola semua", "Kelola lokasi", "Lihat data", "Daftar tim site", "Profil sendiri"],
+                      ["Absensi & Koreksi", "Kelola & ACC", "Kelola & ACC", "Input & koreksi", "Lihat rekap", "Verifikasi UCC", "Absen GPS & riwayat"],
+                      ["Shift & Jadwal", "Kelola semua", "Kelola semua", "Kelola roster", "–", "–", "Lihat & tukar shift"],
+                      ["Payroll & Struktur", "Kelola & kunci", "–", "–", "Proses & ekspor", "–", "Lihat & cetak slip"],
+                      ["Potongan & THR", "Kelola & kunci", "–", "–", "Proses & hitung", "–", "Lihat di slip"],
+                      ["Keuangan & Akuntansi", "Kelola penuh", "–", "–", "Kelola penuh", "–", "–"],
+                      ["Koperasi Kasbon", "Atur & override", "–", "–", "Proses & cairkan", "–", "Ajukan & pantau"],
+                      ["UCC, SLA & Invoice", "Atur SLA & pantau", "Kelola draf UCC", "Kirim draf UCC", "Terbit Invoice", "Sanggah & ACC", "–"],
+                      ["Pengaturan & Logo", "Kelola penuh", "–", "–", "–", "–", "–"],
+                      ["Audit Log", "Semua aktivitas", "–", "–", "Lihat riwayat", "–", "–"],
+                      ["Install PWA", "Semua perangkat", "Semua perangkat", "Semua perangkat", "Semua perangkat", "Semua perangkat", "Semua perangkat"],
+                      ["Panduan & Dokumen", "Panduan + Dokumen", "Panduan peran", "Panduan peran", "Panduan peran", "Panduan peran", "Panduan karyawan"],
                     ].map((row) => (
                       <tr key={row[0]}>
-                        <td className="py-2 px-2.5 font-semibold text-slate-900 whitespace-nowrap">{row[0]}</td>
-                        <td className="py-2 px-2.5 text-slate-800 font-medium">{row[1]}</td>
-                        <td className="py-2 px-2.5 text-slate-700">{row[2]}</td>
-                        <td className="py-2 px-2.5 text-slate-700">{row[3]}</td>
-                        <td className="py-2 px-2.5 text-slate-700">{row[4]}</td>
-                        <td className="py-2 px-2.5 text-slate-700">{row[5]}</td>
+                        <td className="py-2 px-2 font-semibold text-slate-900 whitespace-nowrap">{row[0]}</td>
+                        <td className="py-2 px-2 text-slate-800 font-medium">{row[1]}</td>
+                        <td className="py-2 px-2 text-slate-700">{row[2]}</td>
+                        <td className="py-2 px-2 text-slate-700">{row[3]}</td>
+                        <td className="py-2 px-2 text-slate-700">{row[4]}</td>
+                        <td className="py-2 px-2 text-slate-700">{row[5]}</td>
+                        <td className="py-2 px-2 text-slate-700">{row[6]}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1477,16 +1555,25 @@ export function GuideDocsView() {
                 <div className="p-3.5 rounded-md border border-slate-200 space-y-1.5">
                   <div className="font-bold text-slate-900">5.4 Pengelolaan Identitas &amp; Dokumen Resmi</div>
                   <ul className="list-disc pl-4 text-slate-700 space-y-1">
-                    <li>Perubahan logo, kop surat, status PKP/NPWP, rekening bank invoice, dan aturan Koperasi dapat dikelola langsung melalui menu <strong>Pengaturan</strong>.</li>
+                    <li>Perubahan logo (yang otomatis menyinkronkan favicon &amp; ikon aplikasi PWA), kop surat, status PKP/NPWP, rekening bank invoice, dan aturan Koperasi dikelola langsung melalui menu <strong>Pengaturan</strong>.</li>
                     <li>Klausul SLA dan parameter penagihan setiap lokasi mitra diperbarui secara berkala sesuai kontrak kerja sama (PKS/PO) yang berlaku.</li>
                     <li>Setiap revisi kebijakan operasional disarankan dicatat dan disosialisasikan kepada seluruh peran terkait.</li>
+                  </ul>
+                </div>
+
+                <div className="p-3.5 rounded-md border border-slate-200 space-y-1.5 md:col-span-2">
+                  <div className="font-bold text-slate-900">5.5 Aplikasi PWA, Tampilan Layar Penuh &amp; Pembaruan Otomatis</div>
+                  <ul className="list-disc pl-4 text-slate-700 space-y-1">
+                    <li>Aplikasi mendukung pemasangan <strong>PWA (Progressive Web App)</strong> berlogo perusahaan di Android, PC (Chrome/Edge), dan iOS (Safari Add to Home Screen) melalui tombol <strong>Install Aplikasi</strong>.</li>
+                    <li>Tata letak <strong>edge-to-edge safe area</strong> otomatis menyesuaikan layar penuh pada iPhone ber-<em>notch</em> / <em>Dynamic Island</em>, Android <em>punch-hole</em>, maupun <em>gesture bar</em> bawah, lengkap dengan 10 ikon menu berwarna dan sidebar ringkas di desktop/tablet lanskap.</li>
+                    <li>Service Worker menggunakan strategi <strong>network-first</strong> dengan pembersihan cache lama otomatis saat pembaruan rilis sehingga pengguna selalu melihat fitur terbaru, serta menampilkan pemberitahuan saat koneksi offline.</li>
                   </ul>
                 </div>
               </div>
 
               <div className="pt-3 border-t border-slate-200 text-[11px] text-slate-500 flex flex-wrap justify-between gap-2">
                 <span>Dokumen internal · {data.settings.companyName}</span>
-                <span className="tabular">DOC-HRIS/2026/12-001 · Versi 1.0</span>
+                <span className="tabular">DOC-HRIS/2026/12-001 · Versi 2.0</span>
               </div>
             </section>
           </div>

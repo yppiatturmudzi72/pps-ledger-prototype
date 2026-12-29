@@ -13,5 +13,8 @@ export default function nextConfig(phase: string): NextConfig {
     images: {
       unoptimized: true,
     },
+    env: {
+      NEXT_PUBLIC_BASE_PATH: isPages ? "/pps-ledger-prototype" : "",
+    },
   };
 }

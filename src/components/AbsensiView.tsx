@@ -22,6 +22,7 @@ import {
   Search,
   Sparkles,
   History,
+  Unlock,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, TODAY_DATE, addDaysIso, fmtDateId, fmtMonthId, fmtRp, getWeekMondayIso } from "@/lib/seed";
@@ -86,6 +87,7 @@ export function AbsensiView({
   const {
     data,
     saveBatchAttendance,
+    unlockAttendanceOverride,
     setShiftAssignment,
     copyWeekShiftSchedule,
     approveCorrection,
@@ -634,7 +636,17 @@ export function AbsensiView({
                         />
                       )}
                       <div className="min-w-0">
-                        <div className="font-semibold text-[15px] text-slate-900 truncate">{e.nama}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-[15px] text-slate-900 truncate">{e.nama}</span>
+                          {recToday?.manualOverride && (
+                            <span
+                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 whitespace-nowrap"
+                              title={recToday.manualOverrideReason || `Diubah manual oleh ${recToday.manualOverrideBy || "Admin"}`}
+                            >
+                              Override Admin
+                            </span>
+                          )}
+                        </div>
                         <div className="text-xs text-slate-500 tabular">
                           {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"} &middot;{" "}
                           {shiftInfo.isOff ? "Roster: Libur" : `${shiftInfo.shift.kode} (${shiftInfo.shift.jamMasuk}–${shiftInfo.shift.jamPulang})`}
@@ -647,15 +659,35 @@ export function AbsensiView({
                       {(recToday?.overtimeHours || 0) > 0 && (
                         <div className="text-[11px] text-teal-700 tabular">Lembur +{recToday?.overtimeHours}j</div>
                       )}
-                      {recToday && (recToday.photoIn || recToday.photoOut) && (
-                        <button
-                          type="button"
-                          onClick={() => setPhotoView({ rec: recToday, empName: e.nama })}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-teal-200 bg-teal-50 text-xs text-teal-700 font-medium cursor-pointer"
-                        >
-                          <Camera className="w-3.5 h-3.5" /> Foto GPS
-                        </button>
-                      )}
+                      <div className="flex flex-wrap justify-end gap-1">
+                        {recToday && (recToday.photoIn || recToday.photoOut) ? (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoView({ rec: recToday, empName: e.nama })}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-teal-200 bg-teal-50 text-[11px] text-teal-700 font-medium cursor-pointer"
+                          >
+                            <Camera className="w-3 h-3" /> Foto GPS
+                          </button>
+                        ) : recToday && (recToday.archivedEvidence?.photoIn || recToday.archivedEvidence?.photoOut) ? (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoView({ rec: recToday, empName: e.nama })}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-amber-200 bg-amber-50 text-[11px] text-amber-900 font-medium cursor-pointer"
+                          >
+                            <Camera className="w-3 h-3" /> Arsip Bukti
+                          </button>
+                        ) : null}
+                        {!readOnly && recToday?.manualOverrideLocked && dStr === TODAY_DATE && (
+                          <button
+                            type="button"
+                            onClick={() => unlockAttendanceOverride(e.id, dStr)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 bg-white text-[11px] text-slate-700 font-medium hover:bg-slate-50 cursor-pointer"
+                            title="Buka kunci agar karyawan dapat absen foto lagi hari ini"
+                          >
+                            <Unlock className="w-3 h-3" /> Buka Kunci
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
@@ -767,7 +799,17 @@ export function AbsensiView({
                       <td className="py-3 px-3.5">
                         <div className="flex items-center gap-2">
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-900">{e.nama}</div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-slate-900">{e.nama}</span>
+                              {recToday?.manualOverride && (
+                                <span
+                                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 whitespace-nowrap"
+                                  title={recToday.manualOverrideReason || `Diubah manual oleh ${recToday.manualOverrideBy || "Admin"}`}
+                                >
+                                  Override Admin
+                                </span>
+                              )}
+                            </div>
                             <div className="text-xs text-slate-500 tabular">
                               {rule.standardHours}j {rule.wageMode === "block" ? "Blok" : "Per Jam"} &middot;{" "}
                               {shiftInfo.isOff
@@ -775,15 +817,35 @@ export function AbsensiView({
                                 : `${shiftInfo.shift.kode} (${shiftInfo.shift.jamMasuk}–${shiftInfo.shift.jamPulang})`}
                             </div>
                           </div>
-                          {recToday && (recToday.photoIn || recToday.photoOut) && (
-                            <button
-                              type="button"
-                              onClick={() => setPhotoView({ rec: recToday, empName: e.nama })}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-teal-200 bg-teal-50 text-xs text-teal-700 font-medium hover:bg-teal-100 cursor-pointer shrink-0"
-                            >
-                              <Camera className="w-3.5 h-3.5" /> Foto
-                            </button>
-                          )}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {recToday && (recToday.photoIn || recToday.photoOut) ? (
+                              <button
+                                type="button"
+                                onClick={() => setPhotoView({ rec: recToday, empName: e.nama })}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-teal-200 bg-teal-50 text-xs text-teal-700 font-medium hover:bg-teal-100 cursor-pointer"
+                              >
+                                <Camera className="w-3.5 h-3.5" /> Foto
+                              </button>
+                            ) : recToday && (recToday.archivedEvidence?.photoIn || recToday.archivedEvidence?.photoOut) ? (
+                              <button
+                                type="button"
+                                onClick={() => setPhotoView({ rec: recToday, empName: e.nama })}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-amber-200 bg-amber-50 text-xs text-amber-900 font-medium hover:bg-amber-100 cursor-pointer"
+                              >
+                                <Camera className="w-3.5 h-3.5" /> Arsip Bukti
+                              </button>
+                            ) : null}
+                            {!readOnly && recToday?.manualOverrideLocked && dStr === TODAY_DATE && (
+                              <button
+                                type="button"
+                                onClick={() => unlockAttendanceOverride(e.id, dStr)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 bg-white text-xs text-slate-700 font-medium hover:bg-slate-50 cursor-pointer"
+                                title="Buka kunci agar karyawan dapat absen foto lagi hari ini"
+                              >
+                                <Unlock className="w-3.5 h-3.5" /> Buka Kunci
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </td>
                       <td className="py-3 px-3.5">
@@ -1619,7 +1681,17 @@ export function AbsensiView({
                   return (
                     <div key={r.id} className="bg-white border border-slate-200 rounded-lg p-3.5 flex items-center justify-between gap-2.5">
                       <div className="min-w-0">
-                        <div className="font-semibold text-[15px] text-slate-900 truncate">{emp?.nama || "-"}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-[15px] text-slate-900 truncate">{emp?.nama || "-"}</span>
+                          {r.manualOverride && (
+                            <span
+                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 whitespace-nowrap"
+                              title={r.manualOverrideReason || `Diubah manual oleh ${r.manualOverrideBy || "Admin"}`}
+                            >
+                              Override Admin
+                            </span>
+                          )}
+                        </div>
                         <div className="text-xs text-slate-500 tabular mt-0.5">
                           {fmtDateId(r.tanggal)} &bull; {l?.nama}
                           {r.shiftName ? ` • ${r.shiftName}` : ""}
@@ -1638,7 +1710,7 @@ export function AbsensiView({
                         )}
                       </div>
                       <div className="flex items-center gap-2.5 shrink-0">
-                        {(r.photoIn || r.photoOut) && (
+                        {(r.photoIn || r.photoOut) ? (
                           <button
                             type="button"
                             onClick={() => setPhotoView({ rec: r, empName: emp?.nama || "-" })}
@@ -1646,7 +1718,15 @@ export function AbsensiView({
                           >
                             <Camera className="w-3.5 h-3.5" /> Foto
                           </button>
-                        )}
+                        ) : (r.archivedEvidence?.photoIn || r.archivedEvidence?.photoOut) ? (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoView({ rec: r, empName: emp?.nama || "-" })}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-amber-200 bg-amber-50 text-xs text-amber-900 font-medium hover:bg-amber-100 cursor-pointer"
+                          >
+                            <Camera className="w-3.5 h-3.5" /> Arsip Bukti
+                          </button>
+                        ) : null}
                         <div className="text-right space-y-1">
                           <StatusBadge status={r.status} />
                           <div className="font-semibold text-[13px] tabular text-slate-900">{fmtRp(r.nominalUpah)}</div>
@@ -1718,7 +1798,17 @@ export function AbsensiView({
                               )}
                             </td>
                             <td className="py-3 px-3.5 whitespace-nowrap">
-                              <StatusBadge status={r.status} />
+                              <div className="flex flex-col items-start gap-1">
+                                <StatusBadge status={r.status} />
+                                {r.manualOverride && (
+                                  <span
+                                    className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800"
+                                    title={r.manualOverrideReason || `Diubah manual oleh ${r.manualOverrideBy || "Admin"}`}
+                                  >
+                                    Override Admin
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="py-3 px-3.5 whitespace-nowrap">
                               {r.photoIn || r.photoOut ? (
@@ -1728,6 +1818,14 @@ export function AbsensiView({
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-teal-200 bg-teal-50 text-xs text-teal-700 font-medium hover:bg-teal-100 cursor-pointer"
                                 >
                                   <Camera className="w-3.5 h-3.5" /> Foto
+                                </button>
+                              ) : r.archivedEvidence?.photoIn || r.archivedEvidence?.photoOut ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPhotoView({ rec: r, empName: emp?.nama || "-" })}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-amber-200 bg-amber-50 text-xs text-amber-900 font-medium hover:bg-amber-100 cursor-pointer"
+                                >
+                                  <Camera className="w-3.5 h-3.5" /> Arsip Bukti
                                 </button>
                               ) : (
                                 <span className="text-xs text-slate-400">Input Korlap</span>

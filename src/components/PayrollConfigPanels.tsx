@@ -24,6 +24,7 @@ import Select from "./Select";
 import { NumericInput } from "./NumericInput";
 import { StatusBadge } from "./ui";
 import { BottomSheet } from "./BottomSheet";
+import { MonthPicker } from "./DateRangePicker";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, fmtDateId, fmtRp } from "@/lib/seed";
 import type {
@@ -347,12 +348,14 @@ export function PayrollPeriodsPanel({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Bulan Payroll</label>
-                  <input
-                    required
-                    type="month"
+                  <MonthPicker
                     value={modal.periodeBulan}
-                    onChange={(e) => setModal({ ...modal, periodeBulan: e.target.value })}
-                    className="w-full px-2.5 py-2 rounded-md border border-slate-300 text-sm tabular"
+                    onChange={(ym) => {
+                      if (ym) setModal({ ...modal, periodeBulan: ym });
+                    }}
+                    ariaLabel="Pilih bulan payroll"
+                    title="Pilih Bulan Payroll"
+                    heightClass="h-[42px] sm:h-10"
                   />
                 </div>
                 <div>
@@ -569,6 +572,26 @@ export function SalaryComponentsPanel() {
             const usedCount = structures.filter((st) =>
               st.components.some((ci) => ci.componentId === c.id && ci.active)
             ).length;
+            const normName = c.nama.trim().toLowerCase();
+            const staffAllowanceCount = data.employees.filter(
+              (e) =>
+                e.isInternalStaff &&
+                e.status !== "Resign" &&
+                (e.staffSalaryPackage?.allowances || []).some(
+                  (a) => a.nama.trim().toLowerCase() === normName
+                )
+            ).length;
+            const staffPolicy = data.settings.staffDeductionPolicy;
+            const usedInStaffPolicy =
+              c.kategori === "deduction" &&
+              Boolean(
+                (staffPolicy?.routineDeductions || []).some(
+                  (r) => r.active && r.nama.trim().toLowerCase() === normName
+                ) ||
+                  (c.id === "cmp-bpjs-jht" && staffPolicy?.bpjsJhtEnabled) ||
+                  (c.id === "cmp-bpjs-kes" && staffPolicy?.bpjsKesEnabled) ||
+                  (c.id === "cmp-bpjs-jp" && staffPolicy?.bpjsJpEnabled)
+              );
             return (
               <div
                 key={c.id}
@@ -593,6 +616,20 @@ export function SalaryComponentsPanel() {
                       </>
                     )}
                     {" "}&middot; Aktif di {usedCount} struktur
+                    {staffAllowanceCount > 0 && (
+                      <>
+                        {" "}&middot;{" "}
+                        <span className="text-brand font-medium">
+                          {staffAllowanceCount} staff internal
+                        </span>
+                      </>
+                    )}
+                    {usedInStaffPolicy && (
+                      <>
+                        {" "}&middot;{" "}
+                        <span className="text-brand font-medium">Kebijakan Staff Internal</span>
+                      </>
+                    )}
                   </div>
                   {c.keterangan && <div className="text-xs text-slate-500">{c.keterangan}</div>}
                 </div>
@@ -627,7 +664,7 @@ export function SalaryComponentsPanel() {
       <div className="px-4 py-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center gap-2">
         <ListChecks className="w-4 h-4 text-brand shrink-0" />
         <span>
-          Master Komponen Gaji berfungsi sebagai katalog penambah &amp; pengurang. Anda dapat mengaktifkan dan mengatur nominal berbeda untuk tiap perusahaan di tab <strong>Struktur Gaji</strong>.
+          Master Komponen Gaji adalah <strong>katalog tunggal penambah &amp; pengurang perusahaan</strong> — dipakai oleh <strong>Struktur Lokasi / Mitra</strong> sekaligus tersedia sebagai pilihan tunjangan &amp; potongan di <strong>Paket Staff Internal</strong> pada tab <strong>Struktur &amp; Paket Gaji</strong>.
         </span>
       </div>
 
@@ -821,10 +858,35 @@ interface WorkRuleFormState {
   active: boolean;
 }
 
+interface BulkStructureFormState {
+  applyWorkRule: boolean;
+  workRuleId: string;
+  applyBaseWage: boolean;
+  salaryType: SalaryBaseType;
+  dailyRate: string;
+  monthlyBaseSalary: string;
+  monthlyWorkingDays: string;
+  deductAlpaProrata: boolean;
+  applyOvertime: boolean;
+  allowOvertime: boolean;
+  overtimeHourlyRate: string;
+  applyLatePenalty: boolean;
+  graceMinutes: string;
+  latePenaltyMode: LatePenaltyMode;
+  latePenaltyPerMinute: string;
+  latePenaltyBlockMinutes: string;
+  latePenaltyPerBlock: string;
+  earlyOutPenaltyEnabled: boolean;
+  applyComponents: boolean;
+  componentMode: "merge" | "replace";
+  components: SalaryStructureComponentItem[];
+}
+
 export function SalaryStructuresPanel() {
   const {
     data,
     saveSalaryStructure,
+    bulkUpdateSalaryStructures,
     deleteSalaryStructure,
     assignEmployeesToStructure,
     saveWorkRule,
@@ -837,6 +899,10 @@ export function SalaryStructuresPanel() {
   const [locFilter, setLocFilter] = useState("");
   const [modal, setModal] = useState<StructureFormState | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  const [selectedStructIds, setSelectedStructIds] = useState<string[]>([]);
+  const [bulkModal, setBulkModal] = useState<BulkStructureFormState | null>(null);
+  const [bulkErr, setBulkErr] = useState<string | null>(null);
 
   // Modal penugasan karyawan spesifik (memungkinkan sebagian orang PKWT & sebagian harian dalam 1 perusahaan)
   const [assignModal, setAssignModal] = useState<{
@@ -854,7 +920,7 @@ export function SalaryStructuresPanel() {
   const openAssignModal = (st: SalaryStructure) => {
     const currentlyAssigned = data.employees
       .filter((e) => {
-        if (e.status === "Resign") return false;
+        if (e.status === "Resign" || e.isInternalStaff) return false;
         if (e.salaryStructureId) return e.salaryStructureId === st.id;
         return Boolean(st.isDefaultForLocation && e.lokasiId === st.lokasiId);
       })
@@ -885,6 +951,163 @@ export function SalaryStructuresPanel() {
   const visibleStructures = structures.filter(
     (s) => !locFilter || s.lokasiId === locFilter
   );
+
+  const validSelectedStructIds = useMemo(
+    () => selectedStructIds.filter((id) => structures.some((s) => s.id === id)),
+    [selectedStructIds, structures]
+  );
+  const selectedStructSet = useMemo(
+    () => new Set(validSelectedStructIds),
+    [validSelectedStructIds]
+  );
+  const allVisibleStructuresSelected =
+    visibleStructures.length > 0 && visibleStructures.every((s) => selectedStructSet.has(s.id));
+
+  const toggleSelectStruct = (id: string) => {
+    setSelectedStructIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllVisibleStructures = () => {
+    const ids = visibleStructures.map((s) => s.id);
+    if (allVisibleStructuresSelected) {
+      const idSet = new Set(ids);
+      setSelectedStructIds((prev) => prev.filter((x) => !idSet.has(x)));
+    } else {
+      setSelectedStructIds((prev) => Array.from(new Set([...prev, ...ids])));
+    }
+  };
+
+  const openBulkStructureModal = () => {
+    if (validSelectedStructIds.length === 0) return;
+    const first = structures.find((s) => s.id === validSelectedStructIds[0]);
+    setBulkErr(null);
+    setBulkModal({
+      applyWorkRule: false,
+      workRuleId: first?.workRuleId || data.workRules[0]?.id || "wr-8h-block",
+      applyBaseWage: false,
+      salaryType: first?.salaryType || "daily",
+      dailyRate: String(first?.dailyRate || 100000),
+      monthlyBaseSalary: String(first?.monthlyBaseSalary || 4500000),
+      monthlyWorkingDays: String(first?.monthlyWorkingDays || 25),
+      deductAlpaProrata: first?.deductAlpaProrata ?? true,
+      applyOvertime: false,
+      allowOvertime: first?.allowOvertime ?? true,
+      overtimeHourlyRate: String(first?.overtimeHourlyRate || 15000),
+      applyLatePenalty: false,
+      graceMinutes: String(first?.graceMinutes ?? 10),
+      latePenaltyMode: first?.latePenaltyMode || "per_minute",
+      latePenaltyPerMinute: String(first?.latePenaltyPerMinute ?? 500),
+      latePenaltyBlockMinutes: String(first?.latePenaltyBlockMinutes ?? 30),
+      latePenaltyPerBlock: String(first?.latePenaltyPerBlock ?? 15000),
+      earlyOutPenaltyEnabled: Boolean(first?.earlyOutPenaltyEnabled),
+      applyComponents: false,
+      componentMode: "merge",
+      components: [],
+    });
+  };
+
+  const toggleBulkStructComp = (cmp: SalaryComponent) => {
+    setBulkModal((prev) => {
+      if (!prev) return prev;
+      const exists = prev.components.find((c) => c.componentId === cmp.id);
+      if (exists) {
+        return {
+          ...prev,
+          components: prev.components.filter((c) => c.componentId !== cmp.id),
+        };
+      }
+      return {
+        ...prev,
+        components: [
+          ...prev.components,
+          { componentId: cmp.id, value: cmp.defaultValue, active: true },
+        ],
+      };
+    });
+  };
+
+  const updateBulkStructCompValue = (cmpId: string, valStr: string) => {
+    const num = Math.max(0, Number(valStr) || 0);
+    setBulkModal((prev) =>
+      prev
+        ? {
+            ...prev,
+            components: prev.components.map((c) =>
+              c.componentId === cmpId ? { ...c, value: num } : c
+            ),
+          }
+        : prev
+    );
+  };
+
+  const handleSaveBulkStructure = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bulkModal) return;
+    setBulkErr(null);
+
+    if (
+      !bulkModal.applyWorkRule &&
+      !bulkModal.applyBaseWage &&
+      !bulkModal.applyOvertime &&
+      !bulkModal.applyLatePenalty &&
+      !bulkModal.applyComponents
+    ) {
+      setBulkErr("Centang minimal satu bagian aturan yang ingin diubah sekaligus.");
+      return;
+    }
+
+    if (bulkModal.applyComponents && bulkModal.componentMode === "merge" && bulkModal.components.length === 0) {
+      setBulkErr("Pilih minimal 1 komponen untuk ditambahkan/diperbarui, atau ubah mode ke Timpa Semua.");
+      return;
+    }
+
+    const res = bulkUpdateSalaryStructures(validSelectedStructIds, {
+      workRuleId: bulkModal.applyWorkRule ? bulkModal.workRuleId : undefined,
+      salaryType: bulkModal.applyBaseWage ? bulkModal.salaryType : undefined,
+      dailyRate:
+        bulkModal.applyBaseWage && bulkModal.salaryType === "daily"
+          ? Number(bulkModal.dailyRate) || 0
+          : undefined,
+      monthlyBaseSalary:
+        bulkModal.applyBaseWage && bulkModal.salaryType === "monthly_fixed"
+          ? Number(bulkModal.monthlyBaseSalary) || 0
+          : undefined,
+      monthlyWorkingDays:
+        bulkModal.applyBaseWage && bulkModal.salaryType === "monthly_fixed"
+          ? Number(bulkModal.monthlyWorkingDays) || 25
+          : undefined,
+      deductAlpaProrata:
+        bulkModal.applyBaseWage && bulkModal.salaryType === "monthly_fixed"
+          ? bulkModal.deductAlpaProrata
+          : undefined,
+      allowOvertime: bulkModal.applyOvertime ? bulkModal.allowOvertime : undefined,
+      overtimeHourlyRate: bulkModal.applyOvertime
+        ? bulkModal.allowOvertime
+          ? Number(bulkModal.overtimeHourlyRate) || 0
+          : 0
+        : undefined,
+      latePenalty: bulkModal.applyLatePenalty
+        ? {
+            graceMinutes: Number(bulkModal.graceMinutes) || 0,
+            latePenaltyMode: bulkModal.latePenaltyMode,
+            latePenaltyPerMinute: Number(bulkModal.latePenaltyPerMinute) || 0,
+            latePenaltyBlockMinutes: Number(bulkModal.latePenaltyBlockMinutes) || 30,
+            latePenaltyPerBlock: Number(bulkModal.latePenaltyPerBlock) || 0,
+            earlyOutPenaltyEnabled: bulkModal.earlyOutPenaltyEnabled,
+          }
+        : undefined,
+      componentMode: bulkModal.applyComponents ? bulkModal.componentMode : "keep",
+      components: bulkModal.applyComponents ? bulkModal.components : undefined,
+    });
+    if (!res.ok) {
+      setBulkErr(res.error || "Gagal menyimpan perubahan massal struktur gaji.");
+      return;
+    }
+    setBulkModal(null);
+    setSelectedStructIds([]);
+  };
 
   const openNewStructure = () => {
     setErr(null);
@@ -1162,7 +1385,7 @@ export function SalaryStructuresPanel() {
             </div>
             {showStructureInfo && (
               <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 mt-2 leading-relaxed">
-                Template gaji seragam untuk karyawan lapangan / mitra per lokasi (upah harian, skema Blok/Per Jam, lembur, denda telat, serta tunjangan &amp; potongan otomatis). Untuk <strong>Staff Internal</strong>, gaji pokok &amp; tunjangan diatur secara <strong>individual per orang</strong> di menu <strong>Pengaturan Sistem → Akun &amp; Staff Internal</strong>.
+                Template gaji seragam per lokasi untuk <strong>karyawan lapangan / mitra</strong> (upah harian maupun bulanan tetap, skema Blok/Per Jam, lembur, denda telat, serta tunjangan &amp; potongan otomatis dari Master Komponen Gaji). Untuk paket gaji individual &amp; kebijakan potongan <strong>Staff Internal</strong>, pilih sub-menu <strong>Paket Staff Internal</strong> di atas.
               </p>
             )}
           </div>
@@ -1266,6 +1489,56 @@ export function SalaryStructuresPanel() {
           </div>
         )}
 
+        {/* BARIS PILIH SEMUA & EDIT MASSAL STRUKTUR */}
+        {visibleStructures.length > 0 && (
+          <div
+            className={`px-3.5 py-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs transition ${
+              validSelectedStructIds.length > 0
+                ? "bg-brand/[0.05] border-brand/30"
+                : "bg-slate-50 border-slate-200/80"
+            }`}
+          >
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={allVisibleStructuresSelected}
+                onChange={toggleSelectAllVisibleStructures}
+                className="w-4 h-4 rounded border-slate-300 accent-[#0F2D52] cursor-pointer"
+              />
+              <span>
+                {allVisibleStructuresSelected
+                  ? `Semua terpilih (${visibleStructures.length})`
+                  : `Pilih Semua Struktur (${visibleStructures.length})`}
+              </span>
+            </label>
+            {validSelectedStructIds.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2 py-0.5 rounded bg-brand/10 text-brand font-semibold tabular">
+                  {validSelectedStructIds.length} dipilih
+                </span>
+                <button
+                  type="button"
+                  onClick={openBulkStructureModal}
+                  className="px-3 py-1.5 rounded-md bg-brand text-white hover:bg-brand-hover font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Pencil className="w-3.5 h-3.5" /> Edit Struktur Massal ({validSelectedStructIds.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedStructIds([])}
+                  className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-600 hover:text-slate-900 font-medium cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+            ) : (
+              <span className="text-[11px] text-slate-500">
+                Ceklis beberapa atau semua struktur untuk edit aturan sekaligus
+              </span>
+            )}
+          </div>
+        )}
+
         {/* GRID STRUKTUR GAJI */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {visibleStructures.map((st) => {
@@ -1280,27 +1553,41 @@ export function SalaryStructuresPanel() {
               .filter(Boolean) as (SalaryStructureComponentItem & { def: SalaryComponent })[];
 
             const empCount = data.employees.filter((e) => {
-              if (e.status === "Resign") return false;
+              if (e.status === "Resign" || e.isInternalStaff) return false;
               if (e.salaryStructureId) return e.salaryStructureId === st.id;
               return Boolean(st.isDefaultForLocation && e.lokasiId === st.lokasiId);
             }).length;
             const bpjsLabels = structureHasBpjs(st, components);
+            const isStructSelected = selectedStructSet.has(st.id);
 
             return (
               <div
                 key={st.id}
-                className="p-4 rounded-lg border border-slate-200 hover:border-slate-300 transition flex flex-col justify-between gap-3"
+                className={`p-4 rounded-lg border transition flex flex-col justify-between gap-3 ${
+                  isStructSelected
+                    ? "border-brand/60 bg-brand/[0.02] ring-1 ring-brand/15"
+                    : "border-slate-200 hover:border-slate-300"
+                }`}
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[15px] text-slate-900 truncate">
-                        {st.nama}
-                      </div>
-                      <div className="text-xs text-slate-500 tabular mt-0.5">
-                        {st.kode} &middot; {loc ? loc.nama : "Template Global"}
-                        {st.isDefaultForLocation ? " · Default Perusahaan" : ""}
-                        {" "}&middot; {empCount} karyawan
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={isStructSelected}
+                        onChange={() => toggleSelectStruct(st.id)}
+                        aria-label={`Pilih struktur ${st.nama}`}
+                        className="w-4 h-4 mt-1 rounded border-slate-300 accent-[#0F2D52] shrink-0 cursor-pointer"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[15px] text-slate-900 truncate">
+                          {st.nama}
+                        </div>
+                        <div className="text-xs text-slate-500 tabular mt-0.5">
+                          {st.kode} &middot; {loc ? loc.nama : "Template Global"}
+                          {st.isDefaultForLocation ? " · Default Perusahaan" : ""}
+                          {" "}&middot; {empCount} karyawan
+                        </div>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -1524,7 +1811,7 @@ export function SalaryStructuresPanel() {
                           : "text-slate-600 hover:text-slate-900"
                       }`}
                     >
-                      Bulanan Tetap (Staff Internal)
+                      Bulanan Tetap (PKWTT / Bulanan)
                     </button>
                   </div>
                 </div>
@@ -1988,7 +2275,7 @@ export function SalaryStructuresPanel() {
         const st = assignModal.structure;
         const q = assignModal.search.trim().toLowerCase();
         const pool = data.employees.filter((e) => {
-          if (e.status === "Resign") return false;
+          if (e.status === "Resign" || e.isInternalStaff) return false;
           if (st.lokasiId && e.lokasiId !== st.lokasiId) return false;
           if (q && !(e.nama.toLowerCase().includes(q) || e.nik.includes(q))) return false;
           return true;
@@ -2129,6 +2416,458 @@ export function SalaryStructuresPanel() {
                       Simpan Penetapan
                     </button>
                   </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL EDIT MASSAL STRUKTUR GAJI */}
+      {bulkModal && (() => {
+        const selectedStructs = structures.filter((s) => selectedStructSet.has(s.id));
+        const previewNames = selectedStructs
+          .slice(0, 3)
+          .map((s) => s.nama)
+          .join(", ");
+        const extraCount = Math.max(0, selectedStructs.length - 3);
+        const activeCatalog = components.filter((c) => c.active && c.calcType !== "manual");
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4 overflow-hidden overscroll-none"
+            onClick={(e) => e.target === e.currentTarget && setBulkModal(null)}
+          >
+            <div className="bg-white border border-slate-200 rounded-xl shadow-xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="font-semibold text-base text-slate-900 truncate">
+                    Edit Struktur Massal — {selectedStructs.length} Struktur
+                  </h3>
+                  <p className="text-xs text-slate-500 truncate mt-0.5">
+                    {previewNames}
+                    {extraCount > 0 ? ` +${extraCount} lainnya` : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBulkModal(null)}
+                  aria-label="Tutup"
+                  className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-white cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form
+                onSubmit={handleSaveBulkStructure}
+                className="p-4 sm:p-5 overflow-y-auto space-y-3.5 text-xs"
+              >
+                <div className="rounded-md bg-sky-50 border border-sky-200 px-3 py-2 text-sky-900 leading-relaxed">
+                  Centang hanya aturan yang ingin disamakan ke <strong>{selectedStructs.length} struktur terpilih</strong>. Bagian yang tidak dicentang tetap mempertahankan pengaturan masing-masing struktur.
+                </div>
+
+                {bulkErr && (
+                  <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{bulkErr}</span>
+                  </div>
+                )}
+
+                {/* 1. Skema Kerja */}
+                <div className="rounded-lg border border-slate-200 p-3 space-y-2">
+                  <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bulkModal.applyWorkRule}
+                      onChange={(e) =>
+                        setBulkModal({ ...bulkModal, applyWorkRule: e.target.checked })
+                      }
+                      className="w-4 h-4 rounded accent-[#0F2D52]"
+                    />
+                    <span>1. Ubah Skema Kerja (Blok / Per Jam)</span>
+                  </label>
+                  {bulkModal.applyWorkRule && (
+                    <div className="pl-6">
+                      <Select
+                        value={bulkModal.workRuleId}
+                        onChange={(e) => setBulkModal({ ...bulkModal, workRuleId: e.target.value })}
+                        className="w-full px-2.5 py-2 rounded-md border border-slate-300 bg-white text-xs"
+                      >
+                        {data.workRules.map((wr) => (
+                          <option key={wr.id} value={wr.id}>
+                            {wr.nama}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Dasar Upah */}
+                <div className="rounded-lg border border-slate-200 p-3 space-y-2.5">
+                  <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bulkModal.applyBaseWage}
+                      onChange={(e) =>
+                        setBulkModal({ ...bulkModal, applyBaseWage: e.target.checked })
+                      }
+                      className="w-4 h-4 rounded accent-[#0F2D52]"
+                    />
+                    <span>2. Ubah Tipe &amp; Nominal Dasar Upah</span>
+                  </label>
+                  {bulkModal.applyBaseWage && (
+                    <div className="pl-6 space-y-2.5">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setBulkModal({ ...bulkModal, salaryType: "daily" })}
+                          className={`px-2.5 py-1.5 rounded border font-medium cursor-pointer transition ${
+                            bulkModal.salaryType === "daily"
+                              ? "border-brand bg-brand/5 text-brand font-semibold"
+                              : "border-slate-200 text-slate-600"
+                          }`}
+                        >
+                          Harian / Per Jam
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBulkModal({ ...bulkModal, salaryType: "monthly_fixed" })}
+                          className={`px-2.5 py-1.5 rounded border font-medium cursor-pointer transition ${
+                            bulkModal.salaryType === "monthly_fixed"
+                              ? "border-brand bg-brand/5 text-brand font-semibold"
+                              : "border-slate-200 text-slate-600"
+                          }`}
+                        >
+                          Bulanan Tetap
+                        </button>
+                      </div>
+                      {bulkModal.salaryType === "daily" ? (
+                        <div>
+                          <label className="block text-[11px] text-slate-600 mb-1">
+                            Tarif Upah Harian Penuh (Rp)
+                          </label>
+                          <NumericInput
+                            value={bulkModal.dailyRate}
+                            onValueChange={(v) => setBulkModal({ ...bulkModal, dailyRate: v })}
+                            placeholder="100000"
+                            className="w-full px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular font-semibold"
+                          />
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[11px] text-slate-600 mb-1">
+                                Gaji Pokok Bulanan (Rp)
+                              </label>
+                              <NumericInput
+                                value={bulkModal.monthlyBaseSalary}
+                                onValueChange={(v) =>
+                                  setBulkModal({ ...bulkModal, monthlyBaseSalary: v })
+                                }
+                                placeholder="4500000"
+                                className="w-full px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular font-semibold"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-slate-600 mb-1">
+                                Pembagi Hari Kerja / Bln
+                              </label>
+                              <NumericInput
+                                value={bulkModal.monthlyWorkingDays}
+                                onValueChange={(v) =>
+                                  setBulkModal({ ...bulkModal, monthlyWorkingDays: v })
+                                }
+                                maxLength={2}
+                                placeholder="25"
+                                className="w-full px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular"
+                              />
+                            </div>
+                          </div>
+                          <label className="flex items-center gap-2 text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={bulkModal.deductAlpaProrata}
+                              onChange={(e) =>
+                                setBulkModal({ ...bulkModal, deductAlpaProrata: e.target.checked })
+                              }
+                              className="rounded accent-[#0F2D52]"
+                            />
+                            <span>Potong prorata jika Alpa</span>
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Lembur */}
+                <div className="rounded-lg border border-slate-200 p-3 space-y-2.5">
+                  <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bulkModal.applyOvertime}
+                      onChange={(e) =>
+                        setBulkModal({ ...bulkModal, applyOvertime: e.target.checked })
+                      }
+                      className="w-4 h-4 rounded accent-[#0F2D52]"
+                    />
+                    <span>3. Ubah Aturan &amp; Tarif Lembur</span>
+                  </label>
+                  {bulkModal.applyOvertime && (
+                    <div className="pl-6 space-y-2">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setBulkModal({ ...bulkModal, allowOvertime: true })}
+                          className={`px-2.5 py-1.5 rounded border font-medium cursor-pointer transition ${
+                            bulkModal.allowOvertime
+                              ? "border-brand bg-brand/5 text-brand font-semibold"
+                              : "border-slate-200 text-slate-600"
+                          }`}
+                        >
+                          Dibayar / Jam
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBulkModal({ ...bulkModal, allowOvertime: false, overtimeHourlyRate: "0" })
+                          }
+                          className={`px-2.5 py-1.5 rounded border font-medium cursor-pointer transition ${
+                            !bulkModal.allowOvertime
+                              ? "border-brand bg-brand/5 text-brand font-semibold"
+                              : "border-slate-200 text-slate-600"
+                          }`}
+                        >
+                          All-in (Tanpa Lembur)
+                        </button>
+                      </div>
+                      {bulkModal.allowOvertime && (
+                        <div>
+                          <label className="block text-[11px] text-slate-600 mb-1">
+                            Tarif Lembur per Jam (Rp)
+                          </label>
+                          <NumericInput
+                            value={bulkModal.overtimeHourlyRate}
+                            onValueChange={(v) =>
+                              setBulkModal({ ...bulkModal, overtimeHourlyRate: v })
+                            }
+                            placeholder="15000"
+                            className="w-full px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 4. Denda Telat */}
+                <div className="rounded-lg border border-slate-200 p-3 space-y-2.5">
+                  <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bulkModal.applyLatePenalty}
+                      onChange={(e) =>
+                        setBulkModal({ ...bulkModal, applyLatePenalty: e.target.checked })
+                      }
+                      className="w-4 h-4 rounded accent-[#0F2D52]"
+                    />
+                    <span>4. Ubah Toleransi &amp; Denda Terlambat</span>
+                  </label>
+                  {bulkModal.applyLatePenalty && (
+                    <div className="pl-6 space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px] text-slate-600 mb-1">
+                            Toleransi Telat (Menit)
+                          </label>
+                          <NumericInput
+                            value={bulkModal.graceMinutes}
+                            onValueChange={(v) => setBulkModal({ ...bulkModal, graceMinutes: v })}
+                            maxLength={3}
+                            placeholder="10"
+                            className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-slate-600 mb-1">Mode Denda</label>
+                          <Select
+                            value={bulkModal.latePenaltyMode}
+                            onChange={(e) =>
+                              setBulkModal({
+                                ...bulkModal,
+                                latePenaltyMode: e.target.value as LatePenaltyMode,
+                              })
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs"
+                          >
+                            <option value="per_minute">Per Menit</option>
+                            <option value="per_block">Per Blok Menit</option>
+                            <option value="none">Tanpa Denda</option>
+                          </Select>
+                        </div>
+                      </div>
+                      {bulkModal.latePenaltyMode === "per_minute" && (
+                        <div>
+                          <label className="block text-[11px] text-slate-600 mb-1">
+                            Denda per Menit (Rp)
+                          </label>
+                          <NumericInput
+                            value={bulkModal.latePenaltyPerMinute}
+                            onValueChange={(v) =>
+                              setBulkModal({ ...bulkModal, latePenaltyPerMinute: v })
+                            }
+                            placeholder="500"
+                            className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular"
+                          />
+                        </div>
+                      )}
+                      {bulkModal.latePenaltyMode === "per_block" && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] text-slate-600 mb-1">
+                              Blok (Menit)
+                            </label>
+                            <NumericInput
+                              value={bulkModal.latePenaltyBlockMinutes}
+                              onValueChange={(v) =>
+                                setBulkModal({ ...bulkModal, latePenaltyBlockMinutes: v })
+                              }
+                              placeholder="30"
+                              className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-slate-600 mb-1">
+                              Denda / Blok (Rp)
+                            </label>
+                            <NumericInput
+                              value={bulkModal.latePenaltyPerBlock}
+                              onValueChange={(v) =>
+                                setBulkModal({ ...bulkModal, latePenaltyPerBlock: v })
+                              }
+                              placeholder="15000"
+                              className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular"
+                            />
+                          </div>
+                        </div>
+                      )}
+                      <label className="flex items-center gap-2 text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={bulkModal.earlyOutPenaltyEnabled}
+                          onChange={(e) =>
+                            setBulkModal({ ...bulkModal, earlyOutPenaltyEnabled: e.target.checked })
+                          }
+                          className="rounded accent-[#0F2D52]"
+                        />
+                        <span>Aktifkan denda pulang lebih awal</span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* 5. Komponen Otomatis */}
+                <div className="rounded-lg border border-slate-200 p-3 space-y-2.5">
+                  <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bulkModal.applyComponents}
+                      onChange={(e) =>
+                        setBulkModal({ ...bulkModal, applyComponents: e.target.checked })
+                      }
+                      className="w-4 h-4 rounded accent-[#0F2D52]"
+                    />
+                    <span>5. Ubah Komponen Otomatis (Tunjangan &amp; Potongan)</span>
+                  </label>
+                  {bulkModal.applyComponents && (
+                    <div className="pl-6 space-y-2.5">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setBulkModal({ ...bulkModal, componentMode: "merge" })}
+                          className={`px-2.5 py-1.5 rounded border font-medium cursor-pointer transition ${
+                            bulkModal.componentMode === "merge"
+                              ? "border-brand bg-brand/5 text-brand font-semibold"
+                              : "border-slate-200 text-slate-600"
+                          }`}
+                        >
+                          Tambahkan / Perbarui
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBulkModal({ ...bulkModal, componentMode: "replace" })}
+                          className={`px-2.5 py-1.5 rounded border font-medium cursor-pointer transition ${
+                            bulkModal.componentMode === "replace"
+                              ? "border-brand bg-brand/5 text-brand font-semibold"
+                              : "border-slate-200 text-slate-600"
+                          }`}
+                        >
+                          Timpa Semua Komponen
+                        </button>
+                      </div>
+                      <div className="border border-slate-200 rounded-md divide-y divide-slate-100 max-h-48 overflow-y-auto">
+                        {activeCatalog.map((cmp) => {
+                          const entry = bulkModal.components.find((c) => c.componentId === cmp.id);
+                          const checked = Boolean(entry);
+                          return (
+                            <div
+                              key={cmp.id}
+                              className={`px-3 py-2 flex items-center justify-between gap-2 ${
+                                checked ? "bg-brand/[0.04]" : ""
+                              }`}
+                            >
+                              <label className="flex items-center gap-2 min-w-0 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleBulkStructComp(cmp)}
+                                  className="rounded accent-[#0F2D52] shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <div className="font-medium text-slate-800 truncate">{cmp.nama}</div>
+                                  <div className="text-[10.5px] text-slate-500">
+                                    {cmp.kategori === "earning" ? "Tunjangan" : "Potongan"} &middot;{" "}
+                                    {SALARY_CALC_TYPE_LABELS[cmp.calcType]}
+                                  </div>
+                                </div>
+                              </label>
+                              {checked && entry && (
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <NumericInput
+                                    value={String(entry.value)}
+                                    onValueChange={(v) => updateBulkStructCompValue(cmp.id, v)}
+                                    className="w-24 px-2 py-1 rounded border border-slate-300 bg-white text-right text-xs tabular"
+                                  />
+                                  <span className="text-[11px] text-slate-500 w-5">
+                                    {cmp.calcType === "percent_of_base" ? "%" : "Rp"}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setBulkModal(null)}
+                    className="px-3.5 py-2 rounded-md border border-slate-200 font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Terapkan ke {selectedStructs.length} Struktur
+                  </button>
                 </div>
               </form>
             </div>

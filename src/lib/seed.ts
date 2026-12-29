@@ -1154,9 +1154,16 @@ export function getPayrollSummary(
     potonganStrukturTotal = compResult.potonganStrukturTotal;
   }
 
-  // THR yang digabung ke slip periode berjalan (bila ada)
+  // THR yang digabung ke slip periode berjalan (menghormati skema per-karyawan & kebijakan masing-masing kelompok)
   const thrNominal = (data.thrRecords || [])
-    .filter((t) => t.karyawanId === empId && t.periodeBulan === effectiveMonth && t.includeInPayroll)
+    .filter(
+      (t) =>
+        t.karyawanId === empId &&
+        t.periodeBulan === effectiveMonth &&
+        t.includeInPayroll &&
+        t.status !== "Nonaktif" &&
+        t.scheme !== "disabled"
+    )
     .reduce((s, t) => s + Math.max(0, Math.round(t.nominalThr || 0)), 0);
 
   const gajiKotor = upahPokok + upahLembur + tunjanganTotal + thrNominal;

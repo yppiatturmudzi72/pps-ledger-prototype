@@ -19,7 +19,7 @@ import {
   AlertCircle,
   Navigation,
   Briefcase,
-  Sliders,
+  ArrowRight,
   Upload,
   Download,
   Zap,
@@ -33,9 +33,7 @@ import type {
   AttendanceGpsMode,
   BusinessMode,
   StaffAccount,
-  StaffCustomAllowance,
   StaffRoleTemplate,
-  StaffSalaryPackage,
 } from "@/lib/types";
 import {
   ALL_MODULE_PERMISSIONS,
@@ -46,41 +44,14 @@ import {
   formatStaffScopeLabel,
   getStaffRoleMeta,
 } from "@/lib/staffConfig";
-import {
-  isStaffEnrolledBpjs,
-  resolveStaffDeductionPolicy,
-} from "@/lib/payrollConfig";
+import { isStaffEnrolledBpjs } from "@/lib/payrollConfig";
 import Select from "./Select";
 import { NumericInput } from "./NumericInput";
 import Pager, { usePaged } from "./Pager";
 
-interface AllowanceDraft {
-  id: string;
-  nama: string;
-  nominal: string;
-}
-
-interface PolicyRoutineDraft {
-  id: string;
-  nama: string;
-  nominal: string;
-  active: boolean;
-}
-
-interface PolicyFormDraft {
-  deductAlpaProrata: boolean;
-  monthlyWorkingDays: string;
-  bpjsJhtEnabled: boolean;
-  bpjsJhtPercent: string;
-  bpjsKesEnabled: boolean;
-  bpjsKesPercent: string;
-  bpjsJpEnabled: boolean;
-  bpjsJpPercent: string;
-  routineDeductions: PolicyRoutineDraft[];
-}
-
 interface StaffFormState {
   id?: string;
+  linkedEmployeeId?: string;
   nama: string;
   jabatan: string;
   noHp: string;
@@ -93,15 +64,9 @@ interface StaffFormState {
   active: boolean;
   includeInAttendancePayroll: boolean;
   attendanceLokasiId: string;
+  defaultShiftId: string;
   attendanceGpsMode: AttendanceGpsMode;
   allowedAttendanceLokasiIds: string[];
-  // Paket Gaji Individual (Eksplisit per Staff, tanpa fallback template)
-  monthlyBaseSalary: string;
-  allowances: AllowanceDraft[];
-  allowOvertime: boolean;
-  overtimeHourlyRate: string;
-  // 1 saklar sederhana: ikut potongan BPJS sesuai Kebijakan Kantor terpusat
-  enrollBpjs: boolean;
   nik: string;
   bank: string;
   noRek: string;
@@ -109,18 +74,6 @@ interface StaffFormState {
 
 const ROLE_ORDER: StaffRoleTemplate[] = ["super_admin", "hr_admin", "korlap", "finance"];
 const GPS_MODES: AttendanceGpsMode[] = ["locked", "multi", "mobile"];
-const ALLOWANCE_SUGGESTIONS = [
-  "Tunjangan Jabatan",
-  "Tunjangan BBM & Transport",
-  "Tunjangan Makan",
-  "Tunjangan Pulsa & Komunikasi",
-  "Tunjangan Lapangan",
-];
-const ROUTINE_DEDUCTION_SUGGESTIONS = [
-  "Admin Bank",
-  "Iuran Koperasi Staff",
-  "Tabungan Hari Raya",
-];
 
 export function StaffManagementPanel() {
   const {
@@ -130,15 +83,11 @@ export function StaffManagementPanel() {
     toggleStaffAccount,
     deleteStaffAccount,
     resetStaffPassword,
-    updateStaffDeductionPolicy,
+    navigateTo,
     showToast,
   } = useApp();
 
   const businessMode: BusinessMode = data.settings.businessMode || "hybrid";
-  const activePolicy = useMemo(
-    () => resolveStaffDeductionPolicy(data.settings),
-    [data.settings]
-  );
   const staffList: StaffAccount[] = useMemo(
     () =>
       data.staffAccounts && data.staffAccounts.length > 0
@@ -177,69 +126,21 @@ export function StaffManagementPanel() {
   const [staffStep, setStaffStep] = useState<1 | 2 | 3>(1);
   const pgStaff = usePaged(staffList, 8);
 
-  // Panel terpusat: Kebijakan Potongan Staff Internal (atur sekali, berlaku ke semua staff)
-  const [policyOpen, setPolicyOpen] = useState(false);
-  const [policyDraft, setPolicyDraft] = useState<PolicyFormDraft>(() => ({
-    deductAlpaProrata: activePolicy.deductAlpaProrata,
-    monthlyWorkingDays: String(activePolicy.monthlyWorkingDays),
-    bpjsJhtEnabled: activePolicy.bpjsJhtEnabled,
-    bpjsJhtPercent: String(activePolicy.bpjsJhtPercent),
-    bpjsKesEnabled: activePolicy.bpjsKesEnabled,
-    bpjsKesPercent: String(activePolicy.bpjsKesPercent),
-    bpjsJpEnabled: activePolicy.bpjsJpEnabled,
-    bpjsJpPercent: String(activePolicy.bpjsJpPercent),
-    routineDeductions: activePolicy.routineDeductions.map((r) => ({
-      id: r.id,
-      nama: r.nama,
-      nominal: String(r.nominal),
-      active: r.active,
-    })),
-  }));
+  const defaultShiftId = useMemo(
+    () =>
+      data.shifts.find((s) => s.id === "shf-pagi-8")?.id ||
+      data.shifts[0]?.id ||
+      "shf-pagi-8",
+    [data.shifts]
+  );
 
-  const openPolicyEditor = () => {
-    if (!policyOpen) {
-      setPolicyDraft({
-        deductAlpaProrata: activePolicy.deductAlpaProrata,
-        monthlyWorkingDays: String(activePolicy.monthlyWorkingDays),
-        bpjsJhtEnabled: activePolicy.bpjsJhtEnabled,
-        bpjsJhtPercent: String(activePolicy.bpjsJhtPercent),
-        bpjsKesEnabled: activePolicy.bpjsKesEnabled,
-        bpjsKesPercent: String(activePolicy.bpjsKesPercent),
-        bpjsJpEnabled: activePolicy.bpjsJpEnabled,
-        bpjsJpPercent: String(activePolicy.bpjsJpPercent),
-        routineDeductions: activePolicy.routineDeductions.map((r) => ({
-          id: r.id,
-          nama: r.nama,
-          nominal: String(r.nominal),
-          active: r.active,
-        })),
-      });
-    }
-    setPolicyOpen((v) => !v);
-  };
-
-  const handleSavePolicy = (e: React.FormEvent) => {
-    e.preventDefault();
-    updateStaffDeductionPolicy({
-      deductAlpaProrata: policyDraft.deductAlpaProrata,
-      monthlyWorkingDays: Math.max(1, Math.min(31, Number(policyDraft.monthlyWorkingDays) || 25)),
-      bpjsJhtEnabled: policyDraft.bpjsJhtEnabled,
-      bpjsJhtPercent: Math.max(0, Number(policyDraft.bpjsJhtPercent) || 0),
-      bpjsKesEnabled: policyDraft.bpjsKesEnabled,
-      bpjsKesPercent: Math.max(0, Number(policyDraft.bpjsKesPercent) || 0),
-      bpjsJpEnabled: policyDraft.bpjsJpEnabled,
-      bpjsJpPercent: Math.max(0, Number(policyDraft.bpjsJpPercent) || 0),
-      routineDeductions: policyDraft.routineDeductions
-        .map((r) => ({
-          id: r.id,
-          nama: r.nama.trim(),
-          nominal: Math.max(0, Number(r.nominal.replace(/[^\d]/g, "")) || 0),
-          active: r.active,
-        }))
-        .filter((r) => r.nama.length > 0 && r.nominal > 0),
-    });
-    setPolicyOpen(false);
-  };
+  // Daftar Staff Internal di Master Karyawan yang belum punya akses role dashboard
+  const unlinkedInternalEmps = useMemo(() => {
+    const linkedIds = new Set(staffList.map((s) => s.linkedEmployeeId).filter(Boolean));
+    return data.employees
+      .filter((e) => e.isInternalStaff && !linkedIds.has(e.id) && e.status !== "Ditolak")
+      .sort((a, b) => a.nama.localeCompare(b.nama, "id"));
+  }, [data.employees, staffList]);
 
   const activeCount = staffList.filter((s) => s.active).length;
   const payrollLinkedCount = staffList.filter((s) => Boolean(s.linkedEmployeeId)).length;
@@ -249,6 +150,7 @@ export function StaffManagementPanel() {
     setShowCustomPerms(false);
     setStaffStep(1);
     setForm({
+      linkedEmployeeId: undefined,
       nama: "",
       jabatan: "",
       noHp: "",
@@ -261,14 +163,9 @@ export function StaffManagementPanel() {
       active: true,
       includeInAttendancePayroll: true,
       attendanceLokasiId: defaultHqId,
+      defaultShiftId,
       attendanceGpsMode: "locked",
       allowedAttendanceLokasiIds: [],
-      // Sengaja dikosongkan agar Admin WAJIB mengisi nominal kesepakatan secara eksplisit (tidak ada fallback diam-diam)
-      monthlyBaseSalary: "",
-      allowances: [],
-      allowOvertime: false,
-      overtimeHourlyRate: "",
-      enrollBpjs: true,
       nik: "",
       bank: data.banks[0] || "BCA",
       noRek: "",
@@ -276,15 +173,47 @@ export function StaffManagementPanel() {
     setModalOpen(true);
   };
 
+  const handleLinkExistingEmp = (empId: string) => {
+    if (!empId) {
+      setForm((prev) => (prev ? { ...prev, linkedEmployeeId: undefined } : prev));
+      return;
+    }
+    const emp = data.employees.find((e) => e.id === empId);
+    if (!emp) return;
+    setForm((prev) =>
+      prev
+        ? {
+            ...prev,
+            linkedEmployeeId: emp.id,
+            nama: emp.nama,
+            jabatan: emp.jabatan || prev.jabatan || "Staff Internal",
+            noHp: emp.noHp && emp.noHp !== "-" ? emp.noHp : prev.noHp,
+            username: emp.nik,
+            password: prev.password || emp.password || "12345",
+            includeInAttendancePayroll: true,
+            attendanceLokasiId: emp.lokasiId || defaultHqId,
+            defaultShiftId: emp.defaultShiftId || defaultShiftId,
+            attendanceGpsMode: emp.attendanceGpsMode || "locked",
+            allowedAttendanceLokasiIds: emp.allowedAttendanceLokasiIds
+              ? [...emp.allowedAttendanceLokasiIds]
+              : [],
+            nik: emp.nik,
+            bank: emp.bank || data.banks[0] || "BCA",
+            noRek: emp.noRek && emp.noRek !== "-" ? emp.noRek : "",
+          }
+        : prev
+    );
+  };
+
   const openEditModal = (acc: StaffAccount) => {
     const linkedEmp = acc.linkedEmployeeId ? empMap.get(acc.linkedEmployeeId) : undefined;
-    const pkg = linkedEmp?.staffSalaryPackage;
     const hasCustom = Boolean(acc.customPermissions && acc.customPermissions.length > 0);
     setFormError(null);
     setShowCustomPerms(hasCustom);
     setStaffStep(1);
     setForm({
       id: acc.id,
+      linkedEmployeeId: acc.linkedEmployeeId,
       nama: acc.nama,
       jabatan: acc.jabatan,
       noHp: acc.noHp || linkedEmp?.noHp || "",
@@ -299,19 +228,11 @@ export function StaffManagementPanel() {
       active: acc.active,
       includeInAttendancePayroll: Boolean(acc.linkedEmployeeId),
       attendanceLokasiId: linkedEmp?.lokasiId || acc.lokasiIds?.[0] || defaultHqId,
+      defaultShiftId: linkedEmp?.defaultShiftId || defaultShiftId,
       attendanceGpsMode: linkedEmp?.attendanceGpsMode || "locked",
       allowedAttendanceLokasiIds: linkedEmp?.allowedAttendanceLokasiIds
         ? [...linkedEmp.allowedAttendanceLokasiIds]
         : [],
-      monthlyBaseSalary: pkg?.monthlyBaseSalary ? String(pkg.monthlyBaseSalary) : "",
-      allowances: (pkg?.allowances || []).map((a) => ({
-        id: a.id,
-        nama: a.nama,
-        nominal: String(a.nominal),
-      })),
-      allowOvertime: pkg ? pkg.allowOvertime : false,
-      overtimeHourlyRate: pkg?.overtimeHourlyRate ? String(pkg.overtimeHourlyRate) : "",
-      enrollBpjs: pkg ? isStaffEnrolledBpjs(pkg) : true,
       nik: linkedEmp?.nik || "",
       bank: linkedEmp?.bank || data.banks[0] || "BCA",
       noRek: linkedEmp?.noRek || "",
@@ -369,85 +290,14 @@ export function StaffManagementPanel() {
     });
   };
 
-  const addAllowanceRow = (presetName = "") => {
-    setForm((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        allowances: [
-          ...prev.allowances,
-          { id: `alw-${Date.now()}-${prev.allowances.length}`, nama: presetName, nominal: "" },
-        ],
-      };
-    });
-  };
-
-  const updateAllowanceRow = (id: string, field: "nama" | "nominal", val: string) => {
-    setForm((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        allowances: prev.allowances.map((a) => (a.id === id ? { ...a, [field]: val } : a)),
-      };
-    });
-  };
-
-  const removeAllowanceRow = (id: string) => {
-    setForm((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        allowances: prev.allowances.filter((a) => a.id !== id),
-      };
-    });
-  };
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form) return;
     setFormError(null);
 
-    let staffSalaryPackage: StaffSalaryPackage | undefined;
-    if (form.includeInAttendancePayroll) {
-      const baseNum = Number(form.monthlyBaseSalary.replace(/[^\d]/g, "")) || 0;
-      if (baseNum <= 0) {
-        setFormError("Gaji Pokok Bulanan wajib diisi (> Rp 0) secara eksplisit agar tidak ambigu.");
-        return;
-      }
-      const otRateNum = form.allowOvertime
-        ? Number(form.overtimeHourlyRate.replace(/[^\d]/g, "")) || 0
-        : 0;
-      if (form.allowOvertime && otRateNum <= 0) {
-        setFormError("Tarif Lembur per Jam wajib diisi (> Rp 0) bila aturan lembur dipilih Dibayar.");
-        return;
-      }
-      const cleanAllowances: StaffCustomAllowance[] = [];
-      for (const row of form.allowances) {
-        const nama = row.nama.trim();
-        const nom = Number(row.nominal.replace(/[^\d]/g, "")) || 0;
-        if (nama && nom <= 0) {
-          setFormError(`Nominal untuk "${nama}" wajib lebih dari Rp 0 atau hapus barisnya.`);
-          return;
-        }
-        if (!nama && nom > 0) {
-          setFormError("Nama tunjangan wajib diisi jika nominal sudah dimasukkan.");
-          return;
-        }
-        if (nama && nom > 0) {
-          cleanAllowances.push({ id: row.id, nama, nominal: nom });
-        }
-      }
-      staffSalaryPackage = {
-        monthlyBaseSalary: baseNum,
-        allowances: cleanAllowances,
-        allowOvertime: form.allowOvertime,
-        overtimeHourlyRate: otRateNum,
-        enrollBpjs: form.enrollBpjs,
-      };
-    }
-
     const res = saveStaffAccount({
       id: form.id,
+      linkedEmployeeId: form.linkedEmployeeId,
       username: form.username,
       password: form.password,
       nama: form.nama,
@@ -459,9 +309,9 @@ export function StaffManagementPanel() {
       active: form.active,
       includeInAttendancePayroll: form.includeInAttendancePayroll,
       attendanceLokasiId: form.attendanceLokasiId,
+      defaultShiftId: form.defaultShiftId,
       attendanceGpsMode: form.attendanceGpsMode,
       allowedAttendanceLokasiIds: form.allowedAttendanceLokasiIds,
-      staffSalaryPackage,
       nik: form.nik,
       bank: form.bank,
       noRek: form.noRek,
@@ -508,11 +358,11 @@ export function StaffManagementPanel() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
           <div>
             <h2 className="font-semibold text-base tracking-tight text-slate-900 flex items-center gap-2">
-              <Users className="w-4 h-4 text-brand shrink-0" />
-              Akun &amp; Staff Internal Perusahaan
+              <ShieldCheck className="w-4 h-4 text-brand shrink-0" />
+              Hak Akses &amp; Role Dashboard Pengelola
             </h2>
             <p className="text-[13px] text-slate-500 mt-0.5 leading-relaxed">
-              Kelola akun pengelola (Admin, HR, Korlap/Supervisor, Keuangan), atur jabatan &amp; hak akses modul, serta tautkan ke absensi GPS dan penggajian bulanan internal.
+              Kelola role login pengelola (Super Admin, HR Admin, Korlap, Keuangan), cakupan lokasi, serta izin modul sistem.
             </p>
           </div>
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
@@ -538,7 +388,7 @@ export function StaffManagementPanel() {
               className="px-3.5 py-2 rounded-md bg-brand text-white hover:bg-brand-hover font-medium text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
-              Tambah Staff Internal
+              Tambah Akses Role
             </button>
           </div>
         </div>
@@ -546,7 +396,7 @@ export function StaffManagementPanel() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4">
           <div className="border border-slate-200 rounded-md px-3.5 py-2.5 bg-slate-50/70">
             <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-              Total Akun Staff
+              Total Akun Pengelola
             </div>
             <div className="text-xl font-bold tabular text-slate-900 mt-0.5">
               {staffList.length} <span className="text-xs font-normal text-slate-500">({activeCount} aktif)</span>
@@ -554,7 +404,7 @@ export function StaffManagementPanel() {
           </div>
           <div className="border border-slate-200 rounded-md px-3.5 py-2.5 bg-slate-50/70">
             <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-              Ikut Absen &amp; Payroll Internal
+              Tertaut Absen &amp; Payroll
             </div>
             <div className="text-xl font-bold tabular text-brand mt-0.5">
               {payrollLinkedCount} <span className="text-xs font-normal text-slate-500">staff</span>
@@ -572,329 +422,40 @@ export function StaffManagementPanel() {
         </div>
       </div>
 
-      {/* PANEL TERPUSAT: KEBIJAKAN POTONGAN STAFF INTERNAL (ATUR SEKALI, BERLAKU KE SEMUA STAFF) */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <div className="font-semibold text-sm text-slate-900 flex items-center gap-1.5">
-              <Sliders className="w-4 h-4 text-brand shrink-0" />
-              Kebijakan Potongan &amp; Aturan Staff Internal (Terpusat)
+      {/* Pintasan Arsitektur HRIS: Data Karyawan di menu Karyawan, Paket Gaji & Kebijakan di menu Payroll */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => navigateTo({ page: "employees" })}
+          className="text-left bg-white border border-slate-200 hover:border-brand/50 rounded-lg p-3.5 flex items-center justify-between gap-3 cursor-pointer transition group"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-brand shrink-0" />
+              Master Data &amp; Tambah Staff Internal
             </div>
-            <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <span>
-                Alpa:{" "}
-                <strong className="text-slate-800">
-                  {activePolicy.deductAlpaProrata
-                    ? `Prorata ÷${activePolicy.monthlyWorkingDays} hr`
-                    : "Tidak dipotong"}
-                </strong>
-              </span>
-              <span className="text-slate-300">&bull;</span>
-              <span>
-                BPJS Kantor:{" "}
-                <strong className="text-slate-800">
-                  {[
-                    activePolicy.bpjsJhtEnabled && activePolicy.bpjsJhtPercent > 0
-                      ? `JHT ${activePolicy.bpjsJhtPercent}%`
-                      : null,
-                    activePolicy.bpjsKesEnabled && activePolicy.bpjsKesPercent > 0
-                      ? `Kes ${activePolicy.bpjsKesPercent}%`
-                      : null,
-                    activePolicy.bpjsJpEnabled && activePolicy.bpjsJpPercent > 0
-                      ? `JP ${activePolicy.bpjsJpPercent}%`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(", ") || "Nonaktif"}
-                </strong>
-              </span>
-              <span className="text-slate-300">&bull;</span>
-              <span>
-                Potongan Rutin Seragam:{" "}
-                <strong className="text-slate-800">
-                  {activePolicy.routineDeductions.filter((r) => r.active && r.nominal > 0).length} item
-                </strong>
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={openPolicyEditor}
-            className="px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:border-brand hover:text-brand text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition"
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            {policyOpen ? "Tutup Pengaturan" : "Atur Kebijakan Potongan"}
-          </button>
-        </div>
-
-        {policyOpen && (
-          <form onSubmit={handleSavePolicy} className="border-t border-slate-200 bg-slate-50/70 p-4 space-y-4 text-xs">
-            <p className="text-slate-600 leading-relaxed">
-              Ubah aturan potongan di sini <strong>sekali saja</strong> — otomatis berlaku ke seluruh Staff Internal tanpa perlu edit akun satu per satu. Untuk potongan insidental/bulanan (Seragam, Claim, dll.), gunakan menu <strong>Payroll → Potongan</strong> dengan filter Staff Internal.
+            <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+              Tambah karyawan internal baru, atur shift default, dan kelola profil HR satu pintu di menu Karyawan.
             </p>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {/* Aturan Alpa Terpusat */}
-              <div className="bg-white border border-slate-200 rounded-md p-3 space-y-2.5">
-                <div className="font-semibold text-slate-800">1. Aturan Potongan Alpa (Seragam)</div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setPolicyDraft({ ...policyDraft, deductAlpaProrata: true })}
-                    className={`px-2.5 py-1.5 rounded border font-medium cursor-pointer transition ${
-                      policyDraft.deductAlpaProrata
-                        ? "border-brand bg-brand/5 text-brand font-semibold"
-                        : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    Potong Prorata
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPolicyDraft({ ...policyDraft, deductAlpaProrata: false })}
-                    className={`px-2.5 py-1.5 rounded border font-medium cursor-pointer transition ${
-                      !policyDraft.deductAlpaProrata
-                        ? "border-brand bg-brand/5 text-brand font-semibold"
-                        : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    Tetap Penuh
-                  </button>
-                </div>
-                {policyDraft.deductAlpaProrata && (
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <label className="text-slate-600">Pembagi hari kerja (Gaji Pokok ÷ hari)</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={31}
-                      value={policyDraft.monthlyWorkingDays}
-                      onChange={(e) =>
-                        setPolicyDraft({ ...policyDraft, monthlyWorkingDays: e.target.value })
-                      }
-                      className="w-20 px-2.5 py-1 rounded border border-slate-300 text-right tabular font-semibold"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Tarif BPJS Terpusat */}
-              <div className="bg-white border border-slate-200 rounded-md p-3 space-y-2">
-                <div className="font-semibold text-slate-800">2. Tarif BPJS Karyawan (Standar Kantor)</div>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={policyDraft.bpjsJhtEnabled}
-                        onChange={(e) =>
-                          setPolicyDraft({ ...policyDraft, bpjsJhtEnabled: e.target.checked })
-                        }
-                        className="accent-brand"
-                      />
-                      <span>BPJS TK — JHT Karyawan</span>
-                    </label>
-                    <div className="flex items-center gap-1">
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={0}
-                        max={20}
-                        disabled={!policyDraft.bpjsJhtEnabled}
-                        value={policyDraft.bpjsJhtPercent}
-                        onChange={(e) =>
-                          setPolicyDraft({ ...policyDraft, bpjsJhtPercent: e.target.value })
-                        }
-                        className="w-16 px-2 py-1 rounded border border-slate-300 text-right tabular disabled:bg-slate-100"
-                      />
-                      <span className="text-slate-500">%</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={policyDraft.bpjsKesEnabled}
-                        onChange={(e) =>
-                          setPolicyDraft({ ...policyDraft, bpjsKesEnabled: e.target.checked })
-                        }
-                        className="accent-brand"
-                      />
-                      <span>BPJS Kesehatan Karyawan</span>
-                    </label>
-                    <div className="flex items-center gap-1">
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={0}
-                        max={20}
-                        disabled={!policyDraft.bpjsKesEnabled}
-                        value={policyDraft.bpjsKesPercent}
-                        onChange={(e) =>
-                          setPolicyDraft({ ...policyDraft, bpjsKesPercent: e.target.value })
-                        }
-                        className="w-16 px-2 py-1 rounded border border-slate-300 text-right tabular disabled:bg-slate-100"
-                      />
-                      <span className="text-slate-500">%</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={policyDraft.bpjsJpEnabled}
-                        onChange={(e) =>
-                          setPolicyDraft({ ...policyDraft, bpjsJpEnabled: e.target.checked })
-                        }
-                        className="accent-brand"
-                      />
-                      <span>BPJS TK — Jaminan Pensiun</span>
-                    </label>
-                    <div className="flex items-center gap-1">
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={0}
-                        max={20}
-                        disabled={!policyDraft.bpjsJpEnabled}
-                        value={policyDraft.bpjsJpPercent}
-                        onChange={(e) =>
-                          setPolicyDraft({ ...policyDraft, bpjsJpPercent: e.target.value })
-                        }
-                        className="w-16 px-2 py-1 rounded border border-slate-300 text-right tabular disabled:bg-slate-100"
-                      />
-                      <span className="text-slate-500">%</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
+          </div>
+          <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-brand shrink-0 transition" />
+        </button>
+        <button
+          type="button"
+          onClick={() => navigateTo({ page: "payroll", subTab: "staff_gaji" })}
+          className="text-left bg-white border border-slate-200 hover:border-brand/50 rounded-lg p-3.5 flex items-center justify-between gap-3 cursor-pointer transition group"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+              <Wallet className="w-3.5 h-3.5 text-brand shrink-0" />
+              Paket Gaji Bulanan &amp; Kebijakan Potongan Staff
             </div>
-
-            {/* Potongan Rutin Seragam */}
-            <div className="bg-white border border-slate-200 rounded-md p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-semibold text-slate-800">
-                    3. Potongan Rutin Seragam Bulanan (Opsional — Berlaku ke Semua Staff)
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    Contoh: Admin Bank atau Iuran Koperasi tetap yang dipotong rutin dari semua staff internal tiap bulan.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPolicyDraft({
-                      ...policyDraft,
-                      routineDeductions: [
-                        ...policyDraft.routineDeductions,
-                        { id: `rd-${Date.now()}`, nama: "", nominal: "", active: true },
-                      ],
-                    })
-                  }
-                  className="text-brand font-semibold hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Tambah Baris
-                </button>
-              </div>
-
-              {policyDraft.routineDeductions.length === 0 ? (
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                  <span>Belum ada potongan rutin seragam. Tambah cepat:</span>
-                  {ROUTINE_DEDUCTION_SUGGESTIONS.map((sug) => (
-                    <button
-                      key={sug}
-                      type="button"
-                      onClick={() =>
-                        setPolicyDraft({
-                          ...policyDraft,
-                          routineDeductions: [
-                            ...policyDraft.routineDeductions,
-                            { id: `rd-${Date.now()}`, nama: sug, nominal: "", active: true },
-                          ],
-                        })
-                      }
-                      className="px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-600 hover:border-brand/40 hover:text-brand cursor-pointer"
-                    >
-                      + {sug}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {policyDraft.routineDeductions.map((rd) => (
-                    <div key={rd.id} className="grid grid-cols-12 gap-2 items-center">
-                      <input
-                        type="text"
-                        value={rd.nama}
-                        onChange={(e) =>
-                          setPolicyDraft({
-                            ...policyDraft,
-                            routineDeductions: policyDraft.routineDeductions.map((x) =>
-                              x.id === rd.id ? { ...x, nama: e.target.value } : x
-                            ),
-                          })
-                        }
-                        placeholder="Nama potongan rutin"
-                        className="col-span-7 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                      />
-                      <div className="col-span-4 relative">
-                        <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
-                          Rp
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          step={500}
-                          value={rd.nominal}
-                          onChange={(e) =>
-                            setPolicyDraft({
-                              ...policyDraft,
-                              routineDeductions: policyDraft.routineDeductions.map((x) =>
-                                x.id === rd.id ? { ...x, nominal: e.target.value } : x
-                              ),
-                            })
-                          }
-                          placeholder="Nominal"
-                          className="w-full pl-7 pr-2 py-1.5 rounded border border-slate-300 bg-white text-xs tabular"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPolicyDraft({
-                            ...policyDraft,
-                            routineDeductions: policyDraft.routineDeductions.filter((x) => x.id !== rd.id),
-                          })
-                        }
-                        className="col-span-1 p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
-                        title="Hapus potongan rutin"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setPolicyOpen(false)}
-                className="px-3.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 font-medium hover:bg-slate-50 cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-1.5 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover cursor-pointer"
-              >
-                Simpan Kebijakan Potongan
-              </button>
-            </div>
-          </form>
-        )}
+            <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+              Atur gaji pokok bulanan, tunjangan, lembur, BPJS kantor, dan aturan Alpa di Payroll → Struktur &amp; Paket Gaji (Paket Staff Internal).
+            </p>
+          </div>
+          <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-brand shrink-0 transition" />
+        </button>
       </div>
 
       {formError && !modalOpen && (
@@ -995,7 +556,13 @@ export function StaffManagementPanel() {
                             {pkg.allowOvertime ? ` · Lembur ${fmtRp(pkg.overtimeHourlyRate)}/j` : " · All-in"}
                           </>
                         ) : (
-                          <span className="text-amber-700 font-semibold">Paket Gaji Belum Diatur</span>
+                          <button
+                            type="button"
+                            onClick={() => navigateTo({ page: "payroll", subTab: "staff_gaji" })}
+                            className="text-amber-700 font-semibold hover:underline cursor-pointer"
+                          >
+                            Atur Gaji di Payroll →
+                          </button>
                         )}
                       </span>
                     ) : (
@@ -1121,9 +688,13 @@ export function StaffManagementPanel() {
                                 </div>
                               </div>
                             ) : (
-                              <span className="text-amber-700 font-semibold">
-                                Paket Gaji Belum Diatur — klik Edit
-                              </span>
+                              <button
+                                type="button"
+                                onClick={() => navigateTo({ page: "payroll", subTab: "staff_gaji" })}
+                                className="text-amber-700 font-semibold hover:underline cursor-pointer text-left"
+                              >
+                                Paket Gaji Belum Diatur — Atur di Payroll →
+                              </button>
                             )}
                           </div>
                         </div>
@@ -1198,10 +769,10 @@ export function StaffManagementPanel() {
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
               <div>
                 <h3 className="font-semibold text-base text-slate-900">
-                  {form.id ? "Edit Akun Staff Internal" : "Tambah Staff Internal Baru"}
+                  {form.id ? "Edit Hak Akses & Role Staff" : "Tambah Akses Role Dashboard"}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Atur jabatan, hak akses sistem, mode absensi GPS, dan skema penggajian dalam satu tempat.
+                  Atur role login pengelola, izin modul, dan tautan absensi GPS. Paket gaji bulanan diatur di Payroll → Struktur &amp; Paket Gaji (Paket Staff Internal).
                 </p>
               </div>
               <button
@@ -1222,7 +793,7 @@ export function StaffManagementPanel() {
                 {([
                   { step: 1 as const, label: "Identitas & Login" },
                   { step: 2 as const, label: "Role & Akses" },
-                  { step: 3 as const, label: "Absensi & Gaji" },
+                  { step: 3 as const, label: "Absensi & Penempatan" },
                 ]).map((item) => {
                   const active = staffStep === item.step;
                   const done = staffStep > item.step;
@@ -1276,6 +847,29 @@ export function StaffManagementPanel() {
                   <Briefcase className="w-3.5 h-3.5 text-brand" />
                   1. Identitas &amp; Akun Login
                 </div>
+
+                {!form.id && unlinkedInternalEmps.length > 0 && (
+                  <div className="rounded-md border border-brand/25 bg-brand/[0.03] p-3 space-y-1.5">
+                    <label className="block text-xs font-semibold text-slate-800">
+                      Tautkan dari Staff Internal di Menu Karyawan (Opsional)
+                    </label>
+                    <Select
+                      value={form.linkedEmployeeId || ""}
+                      onChange={(e) => handleLinkExistingEmp(e.target.value)}
+                      className="w-full text-xs border border-slate-300 bg-white"
+                    >
+                      <option value="">— Buat baru atau pilih staff internal yang sudah terdaftar —</option>
+                      {unlinkedInternalEmps.map((emp) => (
+                        <option key={emp.id} value={emp.id}>
+                          {emp.nama} ({emp.jabatan || "Staff Internal"} · NIK {emp.nik})
+                        </option>
+                      ))}
+                    </Select>
+                    <p className="text-[11px] text-slate-500">
+                      Memilih staff yang sudah didaftarkan di menu Karyawan akan mengisi otomatis NIK, jabatan, shift, dan rekening.
+                    </p>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -1489,16 +1083,16 @@ export function StaffManagementPanel() {
                 </div>
               </div>
 
-              {/* Bagian 3: Absensi & Payroll Internal */}
+              {/* Bagian 3: Absensi & Penempatan */}
               <div className={`space-y-3 ${staffStep === 3 ? "block" : "hidden"}`}>
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 text-brand" />
-                      3. Absensi GPS &amp; Payroll Internal
+                      3. Absensi GPS &amp; Penempatan
                     </div>
                     <p className="text-[11px] text-slate-500 mt-0.5">
-                      Aktifkan bila staff ini ikut absen foto+GPS dan masuk daftar penggajian internal (muncul menu &quot;Absen &amp; Slip Saya&quot;).
+                      Aktifkan bila pengelola ini ikut absen foto+GPS dan masuk daftar penggajian internal (muncul menu &quot;Absen &amp; Slip Saya&quot;).
                     </p>
                   </div>
                   <label className="inline-flex items-center gap-2 cursor-pointer shrink-0">
@@ -1514,382 +1108,149 @@ export function StaffManagementPanel() {
                   </label>
                 </div>
 
-                {form.includeInAttendancePayroll && (() => {
-                  const previewBase = Number(form.monthlyBaseSalary.replace(/[^\d]/g, "")) || 0;
-                  const previewAllow = form.allowances.reduce(
-                    (s, a) => s + (a.nama.trim() ? Number(a.nominal.replace(/[^\d]/g, "")) || 0 : 0),
-                    0
-                  );
-                  const previewKotor = previewBase + previewAllow;
-                  const previewBpjsJht =
-                    form.enrollBpjs && activePolicy.bpjsJhtEnabled
-                      ? Math.round((previewBase * activePolicy.bpjsJhtPercent) / 100)
-                      : 0;
-                  const previewBpjsJp =
-                    form.enrollBpjs && activePolicy.bpjsJpEnabled
-                      ? Math.round((previewBase * activePolicy.bpjsJpPercent) / 100)
-                      : 0;
-                  const previewBpjsKes =
-                    form.enrollBpjs && activePolicy.bpjsKesEnabled
-                      ? Math.round((previewBase * activePolicy.bpjsKesPercent) / 100)
-                      : 0;
-                  const previewBpjsTotal = previewBpjsJht + previewBpjsJp + previewBpjsKes;
-                  const previewRoutineTotal = activePolicy.routineDeductions
-                    .filter((r) => r.active && r.nominal > 0)
-                    .reduce((s, r) => s + r.nominal, 0);
-                  const previewBersih = Math.max(0, previewKotor - previewBpjsTotal - previewRoutineTotal);
-
-                  const activeBpjsSummary = [
-                    activePolicy.bpjsJhtEnabled && activePolicy.bpjsJhtPercent > 0
-                      ? `JHT ${activePolicy.bpjsJhtPercent}%`
-                      : null,
-                    activePolicy.bpjsKesEnabled && activePolicy.bpjsKesPercent > 0
-                      ? `Kes ${activePolicy.bpjsKesPercent}%`
-                      : null,
-                    activePolicy.bpjsJpEnabled && activePolicy.bpjsJpPercent > 0
-                      ? `JP ${activePolicy.bpjsJpPercent}%`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" + ");
-
-                  return (
-                    <div className="space-y-4 p-3.5 rounded-md bg-slate-50 border border-slate-200">
-                      {/* Lokasi Utama & Mode GPS */}
-                      <div className="space-y-3">
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1">
-                            Unit / Lokasi Utama Absen
-                          </label>
-                          <Select
-                            value={form.attendanceLokasiId}
-                            onChange={(e) => setForm({ ...form, attendanceLokasiId: e.target.value })}
-                            className="w-full text-xs border border-slate-300"
-                          >
-                            {data.locations.map((l) => (
-                              <option key={l.id} value={l.id}>
-                                {l.nama}
-                              </option>
-                            ))}
-                          </Select>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                            Aturan Radius GPS Absensi Staff
-                          </label>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            {GPS_MODES.map((modeKey) => {
-                              const info = ATTENDANCE_GPS_MODE_LABELS[modeKey];
-                              const selected = form.attendanceGpsMode === modeKey;
-                              return (
-                                <button
-                                  key={modeKey}
-                                  type="button"
-                                  onClick={() => setForm({ ...form, attendanceGpsMode: modeKey })}
-                                  className={`text-left p-2.5 rounded-md border transition cursor-pointer ${
-                                    selected
-                                      ? "border-brand bg-white ring-1 ring-brand/30"
-                                      : "border-slate-200 bg-white/70 hover:border-slate-300"
-                                  }`}
-                                >
-                                  <div className="font-semibold text-xs text-slate-900">{info.shortLabel}</div>
-                                  <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                                    {info.desc}
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {form.attendanceGpsMode === "multi" && (
-                          <div className="space-y-1.5">
-                            <label className="block text-xs font-medium text-slate-700">
-                              Lokasi Tambahan yang Diizinkan untuk Absen
-                            </label>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-32 overflow-y-auto border border-slate-200 rounded p-2 bg-white">
-                              {data.locations
-                                .filter((l) => l.id !== form.attendanceLokasiId)
-                                .map((loc) => {
-                                  const checked = form.allowedAttendanceLokasiIds.includes(loc.id);
-                                  return (
-                                    <label
-                                      key={loc.id}
-                                      className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-0.5"
-                                    >
-                                      <input
-                                        type="checkbox"
-                                        checked={checked}
-                                        onChange={() => toggleMultiAttendanceLoc(loc.id)}
-                                        className="accent-brand"
-                                      />
-                                      <span className="truncate">{loc.nama}</span>
-                                    </label>
-                                  );
-                                })}
-                            </div>
-                          </div>
-                        )}
+                {form.includeInAttendancePayroll && (
+                  <div className="space-y-4 p-3.5 rounded-md bg-slate-50 border border-slate-200">
+                    {/* Lokasi Utama & Shift Default */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Unit / Lokasi Utama Absen
+                        </label>
+                        <Select
+                          value={form.attendanceLokasiId}
+                          onChange={(e) => setForm({ ...form, attendanceLokasiId: e.target.value })}
+                          className="w-full text-xs border border-slate-300"
+                        >
+                          {data.locations.map((l) => (
+                            <option key={l.id} value={l.id}>
+                              {l.nama}
+                            </option>
+                          ))}
+                        </Select>
                       </div>
-
-                      {/* Paket Gaji Individual (Eksplisit per Orang — Tanpa Fallback Template) */}
-                      <div className="space-y-3.5 pt-3.5 border-t border-slate-200">
-                        <div>
-                          <div className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
-                            <Wallet className="w-3.5 h-3.5 text-brand" />
-                            Paket Gaji Individual (Eksplisit per Staff)
-                          </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
-                            Nominal gaji &amp; tunjangan ditetapkan langsung untuk staff ini — tidak mengacu pada template struktur gaji lokasi agar jelas dan bebas salah bayar.
-                          </p>
-                        </div>
-
-                        {/* Gaji Pokok Bulanan Wajib */}
-                        <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1">
-                            Gaji Pokok Bulanan (Rp) <span className="text-red-500">*</span>
-                          </label>
-                          <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
-                              Rp
-                            </span>
-                            <input
-                              type="number"
-                              min={0}
-                              step={50000}
-                              value={form.monthlyBaseSalary}
-                              onChange={(e) => setForm({ ...form, monthlyBaseSalary: e.target.value })}
-                              placeholder="Wajib diisi, misal: 4500000"
-                              className="w-full pl-9 pr-3 py-2 rounded-md border border-slate-300 bg-white text-sm font-semibold tabular focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
-                            />
-                          </div>
-                          {previewBase > 0 && (
-                            <div className="text-[11px] text-slate-500 mt-1 tabular">
-                              Terbaca: <strong className="text-slate-800">{fmtRp(previewBase)}</strong> / bulan
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Tunjangan Tetap Individual */}
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <label className="text-xs font-medium text-slate-700">
-                              Tunjangan Tetap Bulanan{" "}
-                              <span className="font-normal text-slate-400">(opsional — kosong = Rp 0)</span>
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => addAllowanceRow("")}
-                              className="text-[11px] font-semibold text-brand hover:underline inline-flex items-center gap-0.5 cursor-pointer"
-                            >
-                              <Plus className="w-3.5 h-3.5" /> Tambah Baris
-                            </button>
-                          </div>
-
-                          {form.allowances.length === 0 ? (
-                            <div className="border border-dashed border-slate-300 rounded-md p-2.5 bg-white text-[11px] text-slate-500 space-y-2">
-                              <div>Belum ada tunjangan tambahan (otomatis Rp 0). Pilih cepat atau klik Tambah Baris:</div>
-                              <div className="flex flex-wrap gap-1.5">
-                                {ALLOWANCE_SUGGESTIONS.map((sug) => (
-                                  <button
-                                    key={sug}
-                                    type="button"
-                                    onClick={() => addAllowanceRow(sug)}
-                                    className="px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-600 hover:border-brand/40 hover:text-brand cursor-pointer transition"
-                                  >
-                                    + {sug}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="space-y-2">
-                              {form.allowances.map((row) => (
-                                <div key={row.id} className="grid grid-cols-12 gap-2 items-center">
-                                  <input
-                                    type="text"
-                                    value={row.nama}
-                                    onChange={(e) => updateAllowanceRow(row.id, "nama", e.target.value)}
-                                    placeholder="Nama tunjangan (misal: Tunjangan Jabatan)"
-                                    className="col-span-7 px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs"
-                                  />
-                                  <div className="col-span-4 relative">
-                                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">
-                                      Rp
-                                    </span>
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      step={25000}
-                                      value={row.nominal}
-                                      onChange={(e) => updateAllowanceRow(row.id, "nominal", e.target.value)}
-                                      placeholder="Nominal"
-                                      className="w-full pl-7 pr-2 py-1.5 rounded border border-slate-300 bg-white text-xs tabular"
-                                    />
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => removeAllowanceRow(row.id)}
-                                    className="col-span-1 p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center cursor-pointer"
-                                    title="Hapus baris tunjangan"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              ))}
-                              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                {ALLOWANCE_SUGGESTIONS.filter(
-                                  (sug) => !form.allowances.some((r) => r.nama.toLowerCase() === sug.toLowerCase())
-                                )
-                                  .slice(0, 4)
-                                  .map((sug) => (
-                                    <button
-                                      key={sug}
-                                      type="button"
-                                      onClick={() => addAllowanceRow(sug)}
-                                      className="text-[10.5px] px-2 py-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:border-brand/40 hover:text-brand cursor-pointer"
-                                    >
-                                      + {sug}
-                                    </button>
-                                  ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Aturan Lembur & Saklar BPJS Kantor (Ringkas) */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="bg-white border border-slate-200 rounded-md p-2.5 space-y-2">
-                            <div className="text-[11px] font-semibold text-slate-700">Aturan Lembur Staff Ini</div>
-                            <div className="grid grid-cols-2 gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setForm({ ...form, allowOvertime: false, overtimeHourlyRate: "" })}
-                                className={`px-2 py-1.5 rounded border text-[11px] font-medium cursor-pointer transition ${
-                                  !form.allowOvertime
-                                    ? "border-brand bg-brand/5 text-brand font-semibold"
-                                    : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                                }`}
-                              >
-                                All-in (Rp 0)
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setForm({ ...form, allowOvertime: true })}
-                                className={`px-2 py-1.5 rounded border text-[11px] font-medium cursor-pointer transition ${
-                                  form.allowOvertime
-                                    ? "border-brand bg-brand/5 text-brand font-semibold"
-                                    : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                                }`}
-                              >
-                                Dibayar / Jam
-                              </button>
-                            </div>
-                            {form.allowOvertime && (
-                              <div>
-                                <label className="block text-[10.5px] text-slate-500 mb-1">
-                                  Tarif Lembur per Jam (Rp) <span className="text-red-500">*</span>
-                                </label>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step={1000}
-                                  value={form.overtimeHourlyRate}
-                                  onChange={(e) => setForm({ ...form, overtimeHourlyRate: e.target.value })}
-                                  placeholder="Misal: 25000"
-                                  className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs tabular"
-                                />
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="bg-white border border-slate-200 rounded-md p-2.5 space-y-2 flex flex-col justify-between">
-                            <div>
-                              <div className="text-[11px] font-semibold text-slate-700">
-                                Kepesertaan BPJS Kantor
-                              </div>
-                              <p className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
-                                Tarif BPJS, Alpa prorata, &amp; potongan rutin otomatis mengikuti{" "}
-                                <strong>Kebijakan Potongan Terpusat</strong>.
-                              </p>
-                            </div>
-                            <label className="flex items-start gap-2 pt-1 cursor-pointer text-xs">
-                              <input
-                                type="checkbox"
-                                checked={form.enrollBpjs}
-                                onChange={(e) => setForm({ ...form, enrollBpjs: e.target.checked })}
-                                className="mt-0.5 accent-brand"
-                              />
-                              <div>
-                                <div className="font-semibold text-slate-800">
-                                  Ikut BPJS Kantor
-                                </div>
-                                <div className="text-[10.5px] text-slate-500 tabular">
-                                  {activeBpjsSummary
-                                    ? form.enrollBpjs
-                                      ? `${activeBpjsSummary}${previewBase > 0 ? ` (−${fmtRp(previewBpjsTotal)})` : ""}`
-                                      : "Tidak dipotong (mis. masa probation)"
-                                    : "BPJS kantor sedang nonaktif di Kebijakan Potongan"}
-                                </div>
-                              </div>
-                            </label>
-                          </div>
-                        </div>
-
-                        {/* Ringkasan Paket Gaji Live */}
-                        <div className="rounded-md bg-brand/[0.04] border border-brand/20 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="space-y-0.5">
-                            <div className="text-[11px] font-semibold text-brand">
-                              Ringkasan Paket Gaji Bulanan (Hadir Penuh)
-                            </div>
-                            <div className="text-[11px] text-slate-600 tabular">
-                              Pokok {fmtRp(previewBase)} + Tunjangan {fmtRp(previewAllow)}
-                              {previewBpjsTotal > 0 ? ` − BPJS ${fmtRp(previewBpjsTotal)}` : ""}
-                              {previewRoutineTotal > 0 ? ` − Rutin ${fmtRp(previewRoutineTotal)}` : ""}
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <div className="text-[10.5px] text-slate-500">Estimasi Terima Bersih</div>
-                            <div className="text-base font-bold text-slate-900 tabular">{fmtRp(previewBersih)}</div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Rekening Transfer Gaji (NIK otomatis mengikuti NIK Login di atas) */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-200">
-                        <div>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                            Bank Transfer Gaji
-                          </label>
-                          <Select
-                            value={form.bank}
-                            onChange={(e) => setForm({ ...form, bank: e.target.value })}
-                            className="w-full text-xs border border-slate-300"
-                          >
-                            {data.banks.map((b) => (
-                              <option key={b} value={b}>
-                                {b}
-                              </option>
-                            ))}
-                          </Select>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                            No. Rekening
-                          </label>
-                          <input
-                            type="text"
-                            value={form.noRek}
-                            onChange={(e) => setForm({ ...form, noRek: e.target.value })}
-                            placeholder="Nomor rekening"
-                            className="w-full px-2.5 rounded border border-slate-300 bg-white text-xs font-mono"
-                          />
-                        </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Shift Default Absensi
+                        </label>
+                        <Select
+                          value={form.defaultShiftId}
+                          onChange={(e) => setForm({ ...form, defaultShiftId: e.target.value })}
+                          className="w-full text-xs border border-slate-300"
+                        >
+                          {data.shifts.map((sh) => (
+                            <option key={sh.id} value={sh.id}>
+                              {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
+                            </option>
+                          ))}
+                        </Select>
                       </div>
                     </div>
-                  );
-                })()}
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        Aturan Radius GPS Absensi Staff
+                      </label>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {GPS_MODES.map((modeKey) => {
+                          const info = ATTENDANCE_GPS_MODE_LABELS[modeKey];
+                          const selected = form.attendanceGpsMode === modeKey;
+                          return (
+                            <button
+                              key={modeKey}
+                              type="button"
+                              onClick={() => setForm({ ...form, attendanceGpsMode: modeKey })}
+                              className={`text-left p-2.5 rounded-md border transition cursor-pointer ${
+                                selected
+                                  ? "border-brand bg-white ring-1 ring-brand/30"
+                                  : "border-slate-200 bg-white/70 hover:border-slate-300"
+                              }`}
+                            >
+                              <div className="font-semibold text-xs text-slate-900">{info.shortLabel}</div>
+                              <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                                {info.desc}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {form.attendanceGpsMode === "multi" && (
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-medium text-slate-700">
+                          Lokasi Tambahan yang Diizinkan untuk Absen
+                        </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-32 overflow-y-auto border border-slate-200 rounded p-2 bg-white">
+                          {data.locations
+                            .filter((l) => l.id !== form.attendanceLokasiId)
+                            .map((loc) => {
+                              const checked = form.allowedAttendanceLokasiIds.includes(loc.id);
+                              return (
+                                <label
+                                  key={loc.id}
+                                  className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-0.5"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleMultiAttendanceLoc(loc.id)}
+                                    className="accent-brand"
+                                  />
+                                  <span className="truncate">{loc.nama}</span>
+                                </label>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Info paket gaji terpusat di Payroll */}
+                    <div className="rounded-md bg-brand/[0.04] border border-brand/20 p-3 text-xs text-slate-700 flex items-start gap-2">
+                      <Wallet className="w-4 h-4 text-brand shrink-0 mt-0.5" />
+                      <div>
+                        <div className="font-semibold text-slate-900">
+                          Paket Gaji Bulanan Tetap Dikelola di Menu Payroll
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                          Nominal gaji pokok, tunjangan tetap, lembur, dan potongan BPJS/Alpa Staff Internal diatur terpusat di{" "}
+                          <strong>Payroll → Struktur &amp; Paket Gaji (Paket Staff Internal)</strong> agar terpisah dari pengaturan hak akses.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Rekening Transfer Gaji */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-200">
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          Bank Transfer Gaji
+                        </label>
+                        <Select
+                          value={form.bank}
+                          onChange={(e) => setForm({ ...form, bank: e.target.value })}
+                          className="w-full text-xs border border-slate-300"
+                        >
+                          {data.banks.map((b) => (
+                            <option key={b} value={b}>
+                              {b}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          No. Rekening
+                        </label>
+                        <input
+                          type="text"
+                          value={form.noRek}
+                          onChange={(e) => setForm({ ...form, noRek: e.target.value })}
+                          placeholder="Nomor rekening"
+                          className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-200">

@@ -276,6 +276,7 @@ export interface LocationItem {
   earlyOutPenaltyEnabled?: boolean;
   unitType?: LocationUnitType;
   uccConfig?: UccConfig;
+  attendanceRuleNote?: string;
   active: boolean;
 }
 
@@ -381,6 +382,25 @@ export interface AttendanceRecord {
   lngOut?: number;
   distanceOut?: number;
   isSimulatedGps?: boolean;
+  manualOverride?: boolean;
+  manualOverrideBy?: string;
+  manualOverrideAt?: string;
+  manualOverrideReason?: string;
+  manualOverrideLocked?: boolean;
+  archivedEvidence?: {
+    status?: string;
+    jamMasuk?: string;
+    jamPulang?: string;
+    photoIn?: string;
+    photoOut?: string;
+    latIn?: number;
+    lngIn?: number;
+    distanceIn?: number;
+    latOut?: number;
+    lngOut?: number;
+    distanceOut?: number;
+    catatan?: string;
+  };
 }
 
 export interface AttendanceCorrection {
@@ -466,6 +486,8 @@ export interface LoanRequest {
   dicairkanAt: string;
 }
 
+export type ThrPolicyMode = "disabled" | "permenaker" | "custom";
+
 export interface ThrRecord {
   id: string;
   karyawanId: string;
@@ -475,7 +497,9 @@ export interface ThrRecord {
   masaKerjaBulan: number;
   nominalThr: number;
   includeInPayroll: boolean;
-  status: "Draft" | "Dicairkan";
+  isCustomNominal?: boolean;
+  scheme?: ThrPolicyMode; // "permenaker" | "custom" | "disabled"
+  status: "Draft" | "Dicairkan" | "Nonaktif";
   catatan?: string;
   createdAt: string;
   paidAt?: string;
@@ -525,6 +549,12 @@ export interface AppSettings {
   defaultAnnualLeaveQuota?: number; // Kuota cuti tahunan bawaan (default 12 hari/tahun)
   pph21Enabled?: boolean; // Aktifkan perhitungan otomatis PPh 21 skema TER (PMK 168/2023)
   pph21Method?: Pph21Method; // "gross" (potong karyawan) | "company_borne" (ditanggung perusahaan)
+  thrPolicyMode?: ThrPolicyMode; // Legacy global fallback
+  thrPolicyInternal?: ThrPolicyMode; // Kebijakan default THR khusus Staff Internal
+  thrPolicyMitra?: ThrPolicyMode; // Kebijakan default THR khusus Karyawan Mitra
+  thrDefaultFlatNominal?: number; // Legacy global flat fallback
+  thrDefaultFlatInternal?: number; // Nominal flat acuan Staff Internal saat mode = "custom"
+  thrDefaultFlatMitra?: number; // Nominal flat acuan Karyawan Mitra saat mode = "custom"
   minLoan: number;
   loanStep: number;
   flatAdminFee: number;
@@ -540,6 +570,7 @@ export interface AppSettings {
   attendanceReminderMode?: "shift" | "custom";
   attendanceReminderTime?: string;
   attendanceReminderBufferMinutes?: number;
+  attendanceRuleNote?: string;
 }
 
 export interface AuditLog {

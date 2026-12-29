@@ -4,12 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   BarChart3,
-  Calendar,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Download,
   FileText,
   Lock,
@@ -32,6 +28,7 @@ import { FinancePrintModal } from "./FinancePrintModal";
 import { InteractiveReportModal } from "./InteractiveReportModal";
 import Select from "./Select";
 import { NumericInput } from "./NumericInput";
+import { MonthPicker } from "./DateRangePicker";
 
 export function FinanceReportsTab({
   month,
@@ -68,33 +65,6 @@ export function FinanceReportsTab({
   const [backingUp, setBackingUp] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-
-  // Custom Month Picker popover state
-  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
-  const [pickerYear, setPickerYear] = useState<number>(() => {
-    const y = Number(month.slice(0, 4));
-    return Number.isFinite(y) && y > 2000 ? y : new Date().getFullYear();
-  });
-  const monthPickerRef = useRef<HTMLDivElement | null>(null);
-  const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-
-  useEffect(() => {
-    if (!monthPickerOpen) return;
-    const onDocClick = (ev: MouseEvent) => {
-      if (monthPickerRef.current && !monthPickerRef.current.contains(ev.target as Node)) {
-        setMonthPickerOpen(false);
-      }
-    };
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") setMonthPickerOpen(false);
-    };
-    document.addEventListener("mousedown", onDocClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [monthPickerOpen]);
 
   useEffect(() => {
     return () => {
@@ -288,99 +258,17 @@ export function FinanceReportsTab({
       {/* Toolbar Laporan */}
       <div className="bg-white border border-slate-200 rounded-lg p-3.5 sm:p-4">
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:items-center gap-2">
-          {/* Custom Month Picker Popover */}
-          <div className="relative lg:flex-1 lg:max-w-[200px]" ref={monthPickerRef}>
-            <button
-              type="button"
-              onClick={() => {
-                const y = Number(month.slice(0, 4));
-                if (Number.isFinite(y) && y > 2000) setPickerYear(y);
-                setMonthPickerOpen((v) => !v);
+          {/* Custom Month Picker */}
+          <div className="lg:flex-1 lg:max-w-[200px] min-w-0">
+            <MonthPicker
+              value={month}
+              onChange={(ym) => {
+                if (ym) onMonthChange(ym);
               }}
-              aria-expanded={monthPickerOpen}
-              className={`w-full h-9 px-3 rounded-md border text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer whitespace-nowrap ${
-                monthPickerOpen
-                  ? "border-brand bg-brand/5 text-brand ring-2 ring-brand/15"
-                  : "border-slate-300 bg-white text-slate-800 hover:border-slate-400"
-              }`}
-            >
-              <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
-                <Calendar className="w-3.5 h-3.5 text-brand shrink-0" />
-                <span className="truncate">{fmtMonthId(month)}</span>
-              </span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
-                  monthPickerOpen ? "rotate-180 text-brand" : ""
-                }`}
-              />
-            </button>
-            {monthPickerOpen && (
-              <div className="absolute left-0 top-full mt-1.5 z-40 w-64 rounded-xl bg-white border border-slate-200 shadow-xl p-3 space-y-2.5">
-                <div className="flex items-center justify-between px-1">
-                  <button
-                    type="button"
-                    aria-label="Tahun sebelumnya"
-                    onClick={() => setPickerYear((y) => y - 1)}
-                    className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-50 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <div className="text-sm font-bold text-slate-900 tabular">{pickerYear}</div>
-                  <button
-                    type="button"
-                    aria-label="Tahun berikutnya"
-                    onClick={() => setPickerYear((y) => y + 1)}
-                    className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-50 cursor-pointer"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {MONTHS_SHORT.map((lbl, idx) => {
-                    const ym = `${pickerYear}-${String(idx + 1).padStart(2, "0")}`;
-                    const active = ym === month;
-                    return (
-                      <button
-                        key={ym}
-                        type="button"
-                        onClick={() => {
-                          onMonthChange(ym);
-                          setMonthPickerOpen(false);
-                        }}
-                        className={`h-8 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                          active
-                            ? "bg-brand text-white shadow-sm"
-                            : "bg-slate-50 text-slate-700 hover:bg-brand/10 hover:text-brand"
-                        }`}
-                      >
-                        {lbl}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const now = new Date();
-                      const cur = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-                      onMonthChange(cur);
-                      setMonthPickerOpen(false);
-                    }}
-                    className="text-[11px] font-semibold text-brand hover:underline cursor-pointer"
-                  >
-                    Bulan Ini
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMonthPickerOpen(false)}
-                    className="text-[11px] font-medium text-slate-500 hover:text-slate-700 cursor-pointer"
-                  >
-                    Tutup
-                  </button>
-                </div>
-              </div>
-            )}
+              ariaLabel="Pilih periode bulan laporan"
+              title="Pilih Periode Laporan"
+              heightClass="h-9"
+            />
           </div>
 
           {/* Status Periode (uniform h-9) */}

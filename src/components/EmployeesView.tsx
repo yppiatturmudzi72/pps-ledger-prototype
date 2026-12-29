@@ -3,7 +3,7 @@
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
 import React, { useState } from "react";
-import { Plus, Search, Upload, X, Download, Layers, Check, FileText, UserCheck, UserX, CreditCard, Zap, ClipboardList, Trash2 } from "lucide-react";
+import { Plus, Search, Upload, X, Download, Layers, Check, FileText, UserCheck, UserX, CreditCard, Zap, ClipboardList, Trash2, ShieldCheck, Navigation, Wallet } from "lucide-react";
 import { useApp, type EmployeeExcelImportRow } from "@/lib/store";
 import { TODAY_DATE, fmtDateId, fmtRp } from "@/lib/seed";
 import { downloadExcel, readExcelFile } from "@/lib/excel";
@@ -31,6 +31,7 @@ import {
   formatBpjsTkLabel,
 } from "@/lib/employeeMeta";
 import type {
+  AttendanceGpsMode,
   BpjsKesStatus,
   BpjsTkSegment,
   ContractType,
@@ -40,8 +41,15 @@ import type {
   PtkpStatus,
   ReligionType,
   ShirtSize,
+  StaffRoleTemplate,
+  StaffSalaryPackage,
 } from "@/lib/types";
-import { canViewInternalStaff, getSessionScopedLocationIds } from "@/lib/staffConfig";
+import {
+  ATTENDANCE_GPS_MODE_LABELS,
+  canViewInternalStaff,
+  getSessionScopedLocationIds,
+  getStaffRoleMeta,
+} from "@/lib/staffConfig";
 import { resolveEmployeeSalaryStructure } from "@/lib/payrollConfig";
 import { getEmployeeContractStatus } from "@/lib/hrPayrollExtras";
 import { CvPdfPreviewModal, KtpPreviewModal, StatusBadge } from "./ui";
@@ -57,6 +65,7 @@ const ADD_WIZARD_STEPS = [
 ] as const;
 
 type AddEmployeeFormState = {
+  isInternalStaff: boolean;
   noId: string;
   nama: string;
   nik: string;
@@ -92,20 +101,35 @@ type AddEmployeeFormState = {
   salaryStructureId: string;
   workRuleId: string;
   defaultShiftId: string;
+  attendanceGpsMode: AttendanceGpsMode;
+  allowedAttendanceLokasiIds: string[];
+  monthlyBaseSalary: string;
+  allowOvertime: boolean;
+  overtimeHourlyRate: string;
+  enrollBpjs: boolean;
+  grantDashboardAccess: boolean;
+  dashboardRole: StaffRoleTemplate;
+  dashboardLokasiIds: string[];
+  dashboardPassword: string;
   contractNumber: string;
   contractStartDate: string;
   contractEndDate: string;
   annualLeaveQuota: number;
 };
 
-function makeInitialAddForm(lokasiId: string, defaultQuota: number): AddEmployeeFormState {
+function makeInitialAddForm(
+  lokasiId: string,
+  defaultQuota: number,
+  isInternal = false
+): AddEmployeeFormState {
   return {
+    isInternalStaff: isInternal,
     noId: "",
     nama: "",
     nik: "",
     status: "Aktif",
     lokasiId,
-    contractType: "PKWT",
+    contractType: isInternal ? "PKWTT" : "PKWT",
     bagian: "",
     jabatan: "",
     tglJoin: TODAY_DATE,
@@ -113,7 +137,7 @@ function makeInitialAddForm(lokasiId: string, defaultQuota: number): AddEmployee
     statusReason: "",
     tempatLahir: "Bandung",
     tglLahir: "1998-05-10",
-    pendidikan: "SMA/SMK",
+    pendidikan: isInternal ? "S1" : "SMA/SMK",
     agama: "Islam",
     jenisKelamin: "L",
     alamat: "",
@@ -135,6 +159,16 @@ function makeInitialAddForm(lokasiId: string, defaultQuota: number): AddEmployee
     salaryStructureId: "",
     workRuleId: "",
     defaultShiftId: "",
+    attendanceGpsMode: "locked",
+    allowedAttendanceLokasiIds: [],
+    monthlyBaseSalary: "",
+    allowOvertime: false,
+    overtimeHourlyRate: "",
+    enrollBpjs: true,
+    grantDashboardAccess: false,
+    dashboardRole: "hr_admin",
+    dashboardLokasiIds: [],
+    dashboardPassword: "",
     contractNumber: "",
     contractStartDate: TODAY_DATE,
     contractEndDate: "",
@@ -263,14 +297,23 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
 
   const selectedEmp = selectedEmpId ? data.employees.find((e) => e.id === selectedEmpId) : null;
 
+  const defaultHqId =
+    data.locations.find((l) => l.id === "loc-hq")?.id ||
+    data.locations.find((l) => l.unitType === "internal")?.id ||
+    scopedLocs[0]?.id ||
+    "loc-1";
+
   const openAddModal = () => {
     setAddError(null);
     setAddStep(1);
-    const locId = lokasi || scopedLocs[0]?.id || "loc-1";
+    const preferInternal = canSeeInternal && groupFilter === "internal";
+    const locId = preferInternal ? defaultHqId : lokasi || scopedLocs[0]?.id || "loc-1";
     const chosenLoc = data.locations.find((l) => l.id === locId);
     const locShifts = getShiftsForLocation(data.shifts, chosenLoc);
-    const init = makeInitialAddForm(locId, data.settings.defaultAnnualLeaveQuota ?? 12);
-    init.defaultShiftId = locShifts[0]?.id || data.shifts[0]?.id || "";
+    const init = makeInitialAddForm(locId, data.settings.defaultAnnualLeaveQuota ?? 12, preferInternal);
+    init.defaultShiftId = preferInternal
+      ? data.shifts.find((s) => s.id === "shf-pagi-8")?.id || data.shifts[0]?.id || ""
+      : locShifts[0]?.id || data.shifts[0]?.id || "";
     setAddForm(init);
     setShowAdd(true);
   };
@@ -302,17 +345,34 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       if (!addForm.nama.trim()) return "Nama lengkap wajib diisi.";
       if (addForm.nik.length !== 16) return "NIK wajib tepat 16 digit angka.";
       if (!addForm.lokasiId) return "Lokasi penempatan wajib dipilih.";
+      if (addForm.isInternalStaff && !addForm.jabatan.trim()) {
+        return "Jabatan / Posisi wajib diisi untuk Staff Internal.";
+      }
       if (!addForm.tglJoin) return "Tanggal join wajib diisi.";
     } else if (step === 2) {
       if (!addForm.tempatLahir.trim()) return "Tempat lahir wajib diisi.";
       if (!addForm.tglLahir) return "Tanggal lahir wajib diisi.";
-      if (!addForm.alamat.trim()) return "Alamat lengkap wajib diisi.";
+      if (!addForm.isInternalStaff && !addForm.alamat.trim()) return "Alamat lengkap wajib diisi.";
       if (addForm.noHp.length < 10) return "No HP / WA minimal 10 digit angka.";
-      if (addForm.noKk.length !== 16) return "No KK wajib tepat 16 digit angka.";
-      if (!addForm.ibuKandung.trim()) return "Nama ibu kandung wajib diisi.";
+      if (!addForm.isInternalStaff && addForm.noKk.length !== 16) return "No KK wajib tepat 16 digit angka.";
+      if (addForm.isInternalStaff && addForm.noKk.length > 0 && addForm.noKk.length !== 16) {
+        return "Jika diisi, No KK wajib tepat 16 digit angka.";
+      }
+      if (!addForm.isInternalStaff && !addForm.ibuKandung.trim()) return "Nama ibu kandung wajib diisi.";
     } else if (step === 3) {
       if (addForm.noRek.trim() && addForm.noRek.trim().length < 6) {
         return "Jika diisi, No Rekening minimal 6 digit angka (atau kosongkan jika belum punya).";
+      }
+    } else if (step === 5 && addForm.isInternalStaff) {
+      const baseNum = Number(addForm.monthlyBaseSalary.replace(/[^\d]/g, "")) || 0;
+      if (baseNum > 0 && addForm.allowOvertime) {
+        const otRate = Number(addForm.overtimeHourlyRate.replace(/[^\d]/g, "")) || 0;
+        if (otRate <= 0) {
+          return "Tarif Lembur per Jam wajib diisi (> Rp 0) jika aturan lembur dipilih Dibayar.";
+        }
+      }
+      if (addForm.grantDashboardAccess && addForm.dashboardPassword.trim().length > 0 && addForm.dashboardPassword.trim().length < 4) {
+        return "Password akses dashboard minimal 4 karakter (atau kosongkan untuk default 12345).";
       }
     }
     return null;
@@ -334,7 +394,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       goNextAddStep();
       return;
     }
-    for (const s of [1, 2, 3]) {
+    for (const s of [1, 2, 3, 5]) {
       const err = validateAddStep(s);
       if (err) {
         setAddStep(s);
@@ -344,10 +404,24 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
     }
     setAddError(null);
     const isOff = addForm.status === "Resign" || addForm.status === "Nonaktif";
+    const baseSalNum = Number(addForm.monthlyBaseSalary.replace(/[^\d]/g, "")) || 0;
+    const staffPkg: StaffSalaryPackage | undefined =
+      addForm.isInternalStaff && baseSalNum > 0
+        ? {
+            monthlyBaseSalary: baseSalNum,
+            allowances: [],
+            allowOvertime: addForm.allowOvertime,
+            overtimeHourlyRate: addForm.allowOvertime
+              ? Number(addForm.overtimeHourlyRate.replace(/[^\d]/g, "")) || 0
+              : 0,
+            enrollBpjs: addForm.enrollBpjs,
+          }
+        : undefined;
+
     const res = addEmployee({
       noId: addForm.noId.trim() || undefined,
       nik: addForm.nik,
-      noKk: addForm.noKk,
+      noKk: addForm.noKk || (addForm.isInternalStaff ? addForm.nik : ""),
       nama: addForm.nama.trim(),
       status: addForm.status,
       lokasiId: addForm.lokasiId,
@@ -357,15 +431,15 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       tglJoin: addForm.tglJoin,
       tglKeluar: isOff ? addForm.tglKeluar || undefined : undefined,
       statusReason: isOff ? addForm.statusReason.trim() || undefined : undefined,
-      tempatLahir: addForm.tempatLahir.trim(),
+      tempatLahir: addForm.tempatLahir.trim() || "-",
       tglLahir: addForm.tglLahir,
       pendidikan: addForm.pendidikan,
       agama: addForm.agama || undefined,
       jenisKelamin: addForm.jenisKelamin || undefined,
-      alamat: addForm.alamat.trim(),
+      alamat: addForm.alamat.trim() || "-",
       noHp: addForm.noHp,
       email: addForm.email.trim() || undefined,
-      ibuKandung: addForm.ibuKandung.trim(),
+      ibuKandung: addForm.ibuKandung.trim() || "-",
       ptkpStatus: addForm.ptkpStatus,
       bank: addForm.bank.trim(),
       noRek: addForm.noRek.trim(),
@@ -377,14 +451,29 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       bpjsTkNumber: addForm.bpjsTkNumber.trim() || undefined,
       bpjsKesStatus: addForm.bpjsKesStatus,
       bpjsKesNumber: addForm.bpjsKesNumber.trim() || undefined,
-      salaryStructureId: addForm.salaryStructureId || undefined,
-      workRuleId: addForm.workRuleId || undefined,
+      isInternalStaff: addForm.isInternalStaff || undefined,
+      attendanceGpsMode: addForm.isInternalStaff ? addForm.attendanceGpsMode : undefined,
+      allowedAttendanceLokasiIds:
+        addForm.isInternalStaff && addForm.attendanceGpsMode === "multi"
+          ? Array.from(new Set([addForm.lokasiId, ...addForm.allowedAttendanceLokasiIds]))
+          : undefined,
+      staffSalaryPackage: staffPkg,
+      salaryStructureId: addForm.isInternalStaff ? undefined : addForm.salaryStructureId || undefined,
+      workRuleId: addForm.isInternalStaff ? "wr-8h-block" : addForm.workRuleId || undefined,
       defaultShiftId: addForm.defaultShiftId || undefined,
       contractNumber: addForm.contractNumber.trim() || undefined,
       contractStartDate: addForm.contractStartDate || addForm.tglJoin,
       contractEndDate:
         addForm.contractType === "PKWTT" ? undefined : addForm.contractEndDate || undefined,
       annualLeaveQuota: addForm.annualLeaveQuota,
+      dashboardAccess:
+        addForm.isInternalStaff && session.role === "super_admin" && addForm.grantDashboardAccess
+          ? {
+              role: addForm.dashboardRole,
+              lokasiIds: addForm.dashboardLokasiIds.length > 0 ? addForm.dashboardLokasiIds : undefined,
+              password: addForm.dashboardPassword.trim() || "12345",
+            }
+          : undefined,
     });
     if (!res.ok) setAddError(res.error || "Gagal menyimpan");
     else setShowAdd(false);
@@ -1260,7 +1349,9 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
               <div className="px-5 pt-4 pb-3 border-b border-slate-200 space-y-3 shrink-0">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h3 className="font-semibold text-base text-slate-900">Tambah Karyawan Baru</h3>
+                    <h3 className="font-semibold text-base text-slate-900">
+                      {addForm.isInternalStaff ? "Tambah Staff Internal Baru" : "Tambah Karyawan Baru"}
+                    </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Langkah {addStep} dari {ADD_WIZARD_STEPS.length} &bull;{" "}
                       <span className="font-medium text-brand">{activeMeta.title}</span>
@@ -1330,6 +1421,74 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
 
                   {addStep === 1 && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {canSeeInternal && (
+                        <div className="sm:col-span-2">
+                          <label className="block text-[13px] font-medium text-slate-700 mb-1.5">
+                            Kategori Karyawan*
+                          </label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const fallbackMitraLoc =
+                                  scopedLocs.find((l) => l.unitType !== "internal")?.id ||
+                                  scopedLocs[0]?.id ||
+                                  addForm.lokasiId;
+                                const nextLoc = data.locations.find((l) => l.id === fallbackMitraLoc);
+                                const nextShifts = getShiftsForLocation(data.shifts, nextLoc);
+                                setAddForm((prev) => ({
+                                  ...prev,
+                                  isInternalStaff: false,
+                                  lokasiId: fallbackMitraLoc,
+                                  contractType: "PKWT",
+                                  defaultShiftId: nextShifts[0]?.id || data.shifts[0]?.id || "",
+                                  grantDashboardAccess: false,
+                                }));
+                              }}
+                              className={`text-left px-3 py-2.5 rounded-lg border transition cursor-pointer ${
+                                !addForm.isInternalStaff
+                                  ? "border-brand bg-brand/5 ring-1 ring-brand/20"
+                                  : "border-slate-200 bg-white hover:border-slate-300"
+                              }`}
+                            >
+                              <div className="text-[13px] font-semibold text-slate-900">
+                                Karyawan Mitra / Lapangan
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                Upah harian/shift sesuai lokasi penempatan &amp; masuk tagihan UCC mitra.
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAddForm((prev) => ({
+                                  ...prev,
+                                  isInternalStaff: true,
+                                  lokasiId: defaultHqId,
+                                  contractType: "PKWTT",
+                                  pendidikan: prev.pendidikan === "SMA/SMK" ? "S1" : prev.pendidikan,
+                                  defaultShiftId:
+                                    data.shifts.find((s) => s.id === "shf-pagi-8")?.id ||
+                                    data.shifts[0]?.id ||
+                                    "",
+                                }));
+                              }}
+                              className={`text-left px-3 py-2.5 rounded-lg border transition cursor-pointer ${
+                                addForm.isInternalStaff
+                                  ? "border-brand bg-brand/5 ring-1 ring-brand/20"
+                                  : "border-slate-200 bg-white hover:border-slate-300"
+                              }`}
+                            >
+                              <div className="text-[13px] font-semibold text-slate-900">
+                                Staff Internal / Kantor
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                Gaji bulanan tetap, shift fleksibel, dikecualikan dari UCC &amp; invoice mitra.
+                              </div>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       <div>
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">No. ID (Opsional)</label>
                         <input
@@ -1361,7 +1520,12 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                         />
                       </div>
                       <div>
-                        <label className="block text-[13px] font-medium text-slate-700 mb-1">NIK (16 Digit)*</label>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                          NIK (16 Digit)*{" "}
+                          {addForm.isInternalStaff && (
+                            <span className="text-[11px] font-normal text-slate-500">· sekaligus login</span>
+                          )}
+                        </label>
                         <NumericInput
                           value={addForm.nik}
                           onValueChange={(v) => updateAddField("nik", v)}
@@ -1372,7 +1536,9 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                         />
                       </div>
                       <div>
-                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Unit / Lokasi*</label>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                          {addForm.isInternalStaff ? "Unit / Lokasi Utama Absen*" : "Unit / Lokasi*"}
+                        </label>
                         <Select
                           value={addForm.lokasiId}
                           onChange={(e) => {
@@ -1382,7 +1548,9 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                             setAddForm((prev) => ({
                               ...prev,
                               lokasiId: nextLocId,
-                              defaultShiftId: nextShifts[0]?.id || data.shifts[0]?.id || "",
+                              defaultShiftId: prev.isInternalStaff
+                                ? prev.defaultShiftId || data.shifts[0]?.id || ""
+                                : nextShifts[0]?.id || data.shifts[0]?.id || "",
                               salaryStructureId: "",
                             }));
                           }}
@@ -1410,16 +1578,18 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                         <input
                           value={addForm.bagian}
                           onChange={(e) => updateAddField("bagian", e.target.value)}
-                          placeholder="Misal: Operasional / Gudang"
+                          placeholder={addForm.isInternalStaff ? "Misal: HR & GA / Keuangan / Operasional" : "Misal: Operasional / Gudang"}
                           className="w-full px-3 py-2 rounded-md border border-slate-300"
                         />
                       </div>
                       <div>
-                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Jabatan / Posisi (Opsional)</label>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                          {addForm.isInternalStaff ? "Jabatan / Posisi*" : "Jabatan / Posisi (Opsional)"}
+                        </label>
                         <input
                           value={addForm.jabatan}
                           onChange={(e) => updateAddField("jabatan", e.target.value)}
-                          placeholder="Misal: Operator Gudang / Admin"
+                          placeholder={addForm.isInternalStaff ? "Misal: Admin HR, Staff Finance, Korlap" : "Misal: Operator Gudang / Admin"}
                           className="w-full px-3 py-2 rounded-md border border-slate-300"
                         />
                       </div>
@@ -1539,7 +1709,9 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                         />
                       </div>
                       <div className="sm:col-span-2">
-                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Alamat Lengkap*</label>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                          {addForm.isInternalStaff ? "Alamat Lengkap (Opsional)" : "Alamat Lengkap*"}
+                        </label>
                         <textarea
                           rows={2}
                           value={addForm.alamat}
@@ -1559,7 +1731,9 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                         />
                       </div>
                       <div>
-                        <label className="block text-[13px] font-medium text-slate-700 mb-1">No KK (16 Digit)*</label>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                          {addForm.isInternalStaff ? "No KK (16 Digit, Opsional)" : "No KK (16 Digit)*"}
+                        </label>
                         <NumericInput
                           value={addForm.noKk}
                           onValueChange={(v) => updateAddField("noKk", v)}
@@ -1570,7 +1744,9 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                         />
                       </div>
                       <div>
-                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Nama Ibu Kandung*</label>
+                        <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                          {addForm.isInternalStaff ? "Nama Ibu Kandung (Opsional)" : "Nama Ibu Kandung*"}
+                        </label>
                         <input
                           value={addForm.ibuKandung}
                           onChange={(e) => updateAddField("ibuKandung", e.target.value)}
@@ -1764,57 +1940,280 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
 
                   {addStep === 5 && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="sm:col-span-2">
-                        <label className="block text-[13px] font-medium text-slate-700 mb-1">
-                          Struktur Gaji (Tunjangan &amp; BPJS Otomatis)
-                        </label>
-                        <Select
-                          value={addForm.salaryStructureId}
-                          onChange={(e) => updateAddField("salaryStructureId", e.target.value)}
-                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
-                        >
-                          <option value="">Ikuti Struktur Default Perusahaan</option>
-                          {locStructures.map((st) => (
-                            <option key={st.id} value={st.id}>
-                              {st.nama} ({fmtRp(st.dailyRate)}/hr)
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
-                      <div>
-                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Skema Kerja &amp; Upah</label>
-                        <Select
-                          value={addForm.workRuleId}
-                          onChange={(e) => updateAddField("workRuleId", e.target.value)}
-                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
-                        >
-                          <option value="">
-                            Ikuti Default ({defRule.nama} &middot; {fmtRp(defRule.dailyRate)})
-                          </option>
-                          {data.workRules.map((wr) => {
-                            const eff = resolveWorkRuleForLocation(wr, chosenLoc);
-                            return (
-                              <option key={wr.id} value={wr.id}>
-                                Pengecualian: {wr.nama} ({fmtRp(eff.dailyRate)})
+                      {addForm.isInternalStaff ? (
+                        <>
+                          <div>
+                            <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                              Shift Default Staff Internal
+                            </label>
+                            <Select
+                              value={addForm.defaultShiftId || data.shifts[0]?.id || ""}
+                              onChange={(e) => updateAddField("defaultShiftId", e.target.value)}
+                              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                            >
+                              {data.shifts.map((sh) => (
+                                <option key={sh.id} value={sh.id}>
+                                  {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
+                          <div>
+                            <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                              Mode Radius GPS Absensi
+                            </label>
+                            <Select
+                              value={addForm.attendanceGpsMode}
+                              onChange={(e) =>
+                                updateAddField("attendanceGpsMode", e.target.value as AttendanceGpsMode)
+                              }
+                              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                            >
+                              {(["locked", "multi", "mobile"] as AttendanceGpsMode[]).map((m) => (
+                                <option key={m} value={m}>
+                                  {ATTENDANCE_GPS_MODE_LABELS[m].shortLabel}
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
+                          {addForm.attendanceGpsMode === "multi" && (
+                            <div className="sm:col-span-2 rounded-md border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                              <div className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                                <Navigation className="w-3.5 h-3.5 text-brand" />
+                                Lokasi Tambahan yang Diizinkan Absen GPS
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {data.locations
+                                  .filter((l) => l.id !== addForm.lokasiId)
+                                  .map((loc) => {
+                                    const active = addForm.allowedAttendanceLokasiIds.includes(loc.id);
+                                    return (
+                                      <button
+                                        key={loc.id}
+                                        type="button"
+                                        onClick={() =>
+                                          updateAddField(
+                                            "allowedAttendanceLokasiIds",
+                                            active
+                                              ? addForm.allowedAttendanceLokasiIds.filter((id) => id !== loc.id)
+                                              : [...addForm.allowedAttendanceLokasiIds, loc.id]
+                                          )
+                                        }
+                                        className={`px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer transition ${
+                                          active
+                                            ? "border-brand bg-brand/10 text-brand"
+                                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                        }`}
+                                      >
+                                        {loc.nama}
+                                      </button>
+                                    );
+                                  })}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Paket Gaji Bulanan Tetap (Opsional — dapat diatur/diubah kapan saja di Payroll -> Gaji Staff Internal) */}
+                          <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
+                            <div>
+                              <div className="text-[13px] font-semibold text-slate-900 flex items-center gap-1.5">
+                                <Wallet className="w-4 h-4 text-brand" />
+                                Paket Gaji Bulanan Tetap (Opsional)
+                              </div>
+                              <p className="text-[11px] text-slate-500 mt-0.5">
+                                Isi langsung sekarang atau kosongkan jika ingin diatur belakangan oleh Finance/HR di menu{" "}
+                                <strong>Payroll → Struktur &amp; Paket Gaji (Paket Staff Internal)</strong>.
+                              </p>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-xs font-medium text-slate-700 mb-1">
+                                  Gaji Pokok Bulanan (Rp)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={50000}
+                                  value={addForm.monthlyBaseSalary}
+                                  onChange={(e) => updateAddField("monthlyBaseSalary", e.target.value)}
+                                  placeholder="Contoh: 4500000 (atau kosongkan)"
+                                  className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px] tabular"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs font-medium text-slate-700 mb-1">
+                                  Aturan Lembur
+                                </label>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      updateAddField("allowOvertime", false);
+                                      updateAddField("overtimeHourlyRate", "");
+                                    }}
+                                    className={`px-2.5 py-2 rounded-md border text-xs font-medium cursor-pointer transition ${
+                                      !addForm.allowOvertime
+                                        ? "border-brand bg-brand/5 text-brand font-semibold"
+                                        : "border-slate-200 bg-white text-slate-600"
+                                    }`}
+                                  >
+                                    All-in (Rp 0)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateAddField("allowOvertime", true)}
+                                    className={`px-2.5 py-2 rounded-md border text-xs font-medium cursor-pointer transition ${
+                                      addForm.allowOvertime
+                                        ? "border-brand bg-brand/5 text-brand font-semibold"
+                                        : "border-slate-200 bg-white text-slate-600"
+                                    }`}
+                                  >
+                                    Dibayar / Jam
+                                  </button>
+                                </div>
+                              </div>
+                              {addForm.allowOvertime && (
+                                <div>
+                                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                                    Tarif Lembur per Jam (Rp)*
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    step={1000}
+                                    value={addForm.overtimeHourlyRate}
+                                    onChange={(e) => updateAddField("overtimeHourlyRate", e.target.value)}
+                                    placeholder="Contoh: 25000"
+                                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px] tabular"
+                                  />
+                                </div>
+                              )}
+                              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer self-center">
+                                <input
+                                  type="checkbox"
+                                  checked={addForm.enrollBpjs}
+                                  onChange={(e) => updateAddField("enrollBpjs", e.target.checked)}
+                                  className="accent-brand"
+                                />
+                                <span>Ikut potongan BPJS standar kantor</span>
+                              </label>
+                            </div>
+                          </div>
+
+                          {/* Akses Login Dashboard Pengelola (Opsional — khusus Super Admin) */}
+                          {session.role === "super_admin" && (
+                            <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-white p-3.5 space-y-3">
+                              <label className="flex items-start justify-between gap-3 cursor-pointer">
+                                <div>
+                                  <div className="text-[13px] font-semibold text-slate-900 flex items-center gap-1.5">
+                                    <ShieldCheck className="w-4 h-4 text-brand" />
+                                    Berikan Akses Login Dashboard Pengelola (Opsional)
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 mt-0.5">
+                                    Aktifkan hanya jika staff ini juga bertugas mengelola sistem (HR Admin, Korlap, Finance, atau Super Admin). Login menggunakan NIK 16 digit yang sama.
+                                  </p>
+                                </div>
+                                <input
+                                  type="checkbox"
+                                  checked={addForm.grantDashboardAccess}
+                                  onChange={(e) => updateAddField("grantDashboardAccess", e.target.checked)}
+                                  className="mt-1 w-4 h-4 accent-brand shrink-0"
+                                />
+                              </label>
+                              {addForm.grantDashboardAccess && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                                  <div>
+                                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                                      Role Dashboard*
+                                    </label>
+                                    <Select
+                                      value={addForm.dashboardRole}
+                                      onChange={(e) =>
+                                        updateAddField("dashboardRole", e.target.value as StaffRoleTemplate)
+                                      }
+                                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                                    >
+                                      {(["hr_admin", "korlap", "finance", "super_admin"] as StaffRoleTemplate[]).map(
+                                        (r) => (
+                                          <option key={r} value={r}>
+                                            {getStaffRoleMeta(r, data.settings.businessMode || "hybrid").label}
+                                          </option>
+                                        )
+                                      )}
+                                    </Select>
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                                      Password Awal (Opsional)
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={addForm.dashboardPassword}
+                                      onChange={(e) => updateAddField("dashboardPassword", e.target.value)}
+                                      placeholder="Kosong = default 12345"
+                                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                              Struktur Gaji (Tunjangan &amp; BPJS Otomatis)
+                            </label>
+                            <Select
+                              value={addForm.salaryStructureId}
+                              onChange={(e) => updateAddField("salaryStructureId", e.target.value)}
+                              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                            >
+                              <option value="">Ikuti Struktur Default Perusahaan</option>
+                              {locStructures.map((st) => (
+                                <option key={st.id} value={st.id}>
+                                  {st.nama} ({fmtRp(st.dailyRate)}/hr)
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
+                          <div>
+                            <label className="block text-[13px] font-medium text-slate-700 mb-1">Skema Kerja &amp; Upah</label>
+                            <Select
+                              value={addForm.workRuleId}
+                              onChange={(e) => updateAddField("workRuleId", e.target.value)}
+                              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                            >
+                              <option value="">
+                                Ikuti Default ({defRule.nama} &middot; {fmtRp(defRule.dailyRate)})
                               </option>
-                            );
-                          })}
-                        </Select>
-                      </div>
-                      <div>
-                        <label className="block text-[13px] font-medium text-slate-700 mb-1">Shift Default</label>
-                        <Select
-                          value={addForm.defaultShiftId || locShifts[0]?.id || data.shifts[0]?.id || ""}
-                          onChange={(e) => updateAddField("defaultShiftId", e.target.value)}
-                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
-                        >
-                          {locShifts.map((sh) => (
-                            <option key={sh.id} value={sh.id}>
-                              {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
+                              {data.workRules.map((wr) => {
+                                const eff = resolveWorkRuleForLocation(wr, chosenLoc);
+                                return (
+                                  <option key={wr.id} value={wr.id}>
+                                    Pengecualian: {wr.nama} ({fmtRp(eff.dailyRate)})
+                                  </option>
+                                );
+                              })}
+                            </Select>
+                          </div>
+                          <div>
+                            <label className="block text-[13px] font-medium text-slate-700 mb-1">Shift Default</label>
+                            <Select
+                              value={addForm.defaultShiftId || locShifts[0]?.id || data.shifts[0]?.id || ""}
+                              onChange={(e) => updateAddField("defaultShiftId", e.target.value)}
+                              className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                            >
+                              {locShifts.map((sh) => (
+                                <option key={sh.id} value={sh.id}>
+                                  {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
+                        </>
+                      )}
                       <div>
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">No. Kontrak (Opsional)</label>
                         <input

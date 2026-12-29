@@ -32,6 +32,7 @@ import {
 import type { GenderCode, PtkpStatus, ReligionType, ShirtSize } from "@/lib/types";
 import { NumericInput } from "./NumericInput";
 import Select from "./Select";
+import { PWAInstallButton } from "./PWAInstallButton";
 
 const REG_STEPS = [
   { id: 1, title: "Akun & Unit" },
@@ -250,7 +251,8 @@ export function LoginView() {
   };
 
   return (
-    <div className="min-h-dvh w-full max-w-full overflow-x-hidden overscroll-x-none touch-pan-y bg-canvas flex flex-col items-center justify-center px-4 py-8">
+    <div className="min-h-dvh w-full max-w-full overflow-x-hidden overscroll-x-none touch-pan-y bg-canvas flex flex-col items-center justify-center safe-login">
+      <div aria-hidden="true" className="fixed top-0 inset-x-0 z-30 bg-brand safe-top-strip pointer-events-none" />
       <div className="w-full max-w-[440px] min-w-0 space-y-4">
         {/* Main Login Card */}
         <div className="bg-white border border-slate-200 rounded-lg p-6 sm:p-7 space-y-5">
@@ -396,6 +398,9 @@ export function LoginView() {
             <span>Lupa password? Hubungi Admin</span>
           </div>
         </div>
+
+        {/* PWA Install Prompt Card */}
+        <PWAInstallButton variant="card" />
 
         {/* Discreet Demo Accounts Card for Client Testing */}
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">

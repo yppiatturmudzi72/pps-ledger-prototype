@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
+import { MonthPicker } from "./DateRangePicker";
 import { CURRENT_PERIOD, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp } from "@/lib/seed";
 import {
   buildUnifiedLedger,
@@ -566,13 +567,18 @@ function FullFinanceWorkspace({ initialTab }: { initialTab?: string }) {
           </div>
         </div>
         <div className="grid grid-cols-[1fr_auto] sm:flex sm:items-center gap-2 shrink-0">
-          <input
-            type="month"
-            value={month}
-            onChange={(e) => e.target.value && setMonth(e.target.value)}
-            aria-label="Pilih periode bulan"
-            className="w-full sm:w-44 px-3 rounded-md border border-slate-300 text-xs bg-white"
-          />
+          <div className="w-full sm:w-44 min-w-0">
+            <MonthPicker
+              value={month}
+              onChange={(ym) => {
+                if (ym) setMonth(ym);
+              }}
+              ariaLabel="Pilih periode bulan"
+              title="Pilih Periode Bulan"
+              align="right"
+              heightClass="h-[42px] sm:h-10"
+            />
+          </div>
           <button
             type="button"
             disabled={locked}

@@ -28,6 +28,7 @@ import { EmployeePhotoAttendance } from "./EmployeePhotoAttendance";
 import { EmployeeDashboardView } from "./EmployeeDashboardView";
 import { EmployeeLeaveStatusSection, LeaveRequestModal } from "./EmployeeLeavePanel";
 import { KasbonDocumentPrintModal, type KasbonDocMode } from "./KasbonDocumentPrintModal";
+import { MonthPicker } from "./DateRangePicker";
 
 const WEEK_DAYS_SHORT = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
@@ -365,12 +366,14 @@ export function EmployeePortalView({
 
                 {/* Filter Ukuran Ringkas (.compact-controls) */}
                 <div className="compact-controls grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input
-                    type="month"
+                  <MonthPicker
                     value={histMonth}
-                    onChange={(e) => setHistMonth(e.target.value)}
-                    aria-label="Filter bulan riwayat absensi"
-                    className="w-full border border-slate-300 bg-white tabular"
+                    onChange={(ym) => {
+                      if (ym) setHistMonth(ym);
+                    }}
+                    ariaLabel="Filter bulan riwayat absensi"
+                    title="Pilih Bulan Riwayat"
+                    heightClass="h-[38px] sm:h-9"
                   />
 
                   <Select
@@ -475,7 +478,14 @@ export function EmployeePortalView({
                               {a.shiftName ? ` · ${a.shiftName}` : ""}
                             </div>
                           </div>
-                          <StatusBadge status={a.status} />
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <StatusBadge status={a.status} />
+                            {a.manualOverride && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 whitespace-nowrap">
+                                Diubah Admin
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         {((a.overtimeHours || 0) > 0 || (a.lateMinutes || 0) > 0) && (
@@ -493,19 +503,45 @@ export function EmployeePortalView({
                           </div>
                         )}
 
-                        {a.catatan && (
+                        {a.manualOverride && (
+                          <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded px-2.5 py-2 leading-relaxed">
+                            <span className="font-semibold">Diubah manual oleh {a.manualOverrideBy || "Admin"}</span>
+                            {a.manualOverrideReason ? `: ${a.manualOverrideReason}` : ""}
+                          </div>
+                        )}
+
+                        {a.catatan && (!a.manualOverride || a.catatan !== a.manualOverrideReason) && (
                           <div className="text-xs text-slate-600 bg-slate-50 border border-slate-100 rounded px-2.5 py-2 leading-relaxed">
                             {a.catatan}
                           </div>
                         )}
 
                         <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                          <div>
-                            <div className="text-xs text-slate-500">Estimasi Upah</div>
-                            <div className="text-[15px] font-bold tabular text-slate-900">{fmtRp(a.nominalUpah)}</div>
-                          </div>
+                          {emp.isInternalStaff || sum.salaryType === "monthly_fixed" ? (
+                            <div>
+                              <div className="text-xs text-slate-500">Kedisiplinan</div>
+                              <div className="text-[13px] font-semibold tabular">
+                                {a.status === "Alpa" ? (
+                                  <span className="text-red-700">Alpa (Prorata)</span>
+                                ) : (a.lateMinutes || 0) > 0 ? (
+                                  <span className="text-amber-800">Telat {a.lateMinutes} mnt</span>
+                                ) : a.durasiJam > 0 || ["Masuk", "Penuh", "Setengah Hari", "Kurang Jam"].includes(a.status) ? (
+                                  <span className="text-emerald-700">
+                                    Tepat Waktu{a.durasiJam > 0 ? ` · ${a.durasiJam}j` : ""}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-600">{a.status}</span>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <div>
+                              <div className="text-xs text-slate-500">Estimasi Upah</div>
+                              <div className="text-[15px] font-bold tabular text-slate-900">{fmtRp(a.nominalUpah)}</div>
+                            </div>
+                          )}
                           <div className="flex items-center gap-2">
-                            {(a.photoIn || a.photoOut) && (
+                            {(a.photoIn || a.photoOut) ? (
                               <button
                                 type="button"
                                 onClick={() => setPhotoViewRec(a)}
@@ -513,7 +549,15 @@ export function EmployeePortalView({
                               >
                                 <ImageIcon className="w-3.5 h-3.5 text-brand" /> Foto
                               </button>
-                            )}
+                            ) : (a.archivedEvidence?.photoIn || a.archivedEvidence?.photoOut) ? (
+                              <button
+                                type="button"
+                                onClick={() => setPhotoViewRec(a)}
+                                className="px-3 py-1.5 rounded-md border border-amber-200 bg-amber-50 text-[13px] text-amber-900 font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <ImageIcon className="w-3.5 h-3.5 text-amber-700" /> Arsip Bukti
+                              </button>
+                            ) : null}
                             {!data.settings.payrollLocked && (
                               <button
                                 type="button"
@@ -544,7 +588,9 @@ export function EmployeePortalView({
                             <th className="py-3 px-3.5 whitespace-nowrap">Lembur / Telat</th>
                             <th className="py-3 px-3.5 whitespace-nowrap">Status</th>
                             <th className="py-3 px-3.5 whitespace-nowrap">Bukti</th>
-                            <th className="py-3 px-3.5 whitespace-nowrap text-right">Upah</th>
+                            <th className="py-3 px-3.5 whitespace-nowrap text-right">
+                              {emp.isInternalStaff || sum.salaryType === "monthly_fixed" ? "Kedisiplinan" : "Upah"}
+                            </th>
                             <th className="py-3 px-3.5 whitespace-nowrap text-right">Aksi</th>
                           </tr>
                         </thead>
@@ -597,7 +643,17 @@ export function EmployeePortalView({
                                 )}
                               </td>
                               <td className="py-3 px-3.5 whitespace-nowrap">
-                                <StatusBadge status={a.status} />
+                                <div className="flex flex-col items-start gap-1">
+                                  <StatusBadge status={a.status} />
+                                  {a.manualOverride && (
+                                    <span
+                                      className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800"
+                                      title={a.manualOverrideReason || `Diubah manual oleh ${a.manualOverrideBy || "Admin"}`}
+                                    >
+                                      Diubah Admin
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-3 px-3.5 whitespace-nowrap">
                                 {a.photoIn || a.photoOut ? (
@@ -608,12 +664,36 @@ export function EmployeePortalView({
                                   >
                                     <ImageIcon className="w-3.5 h-3.5 text-brand" /> Foto Selfie
                                   </button>
+                                ) : a.archivedEvidence?.photoIn || a.archivedEvidence?.photoOut ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPhotoViewRec(a)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-200 bg-amber-50 text-xs text-amber-900 hover:bg-amber-100 font-medium cursor-pointer"
+                                  >
+                                    <ImageIcon className="w-3.5 h-3.5 text-amber-700" /> Arsip Bukti
+                                  </button>
                                 ) : (
                                   <span className="text-xs text-slate-400">Input Korlap</span>
                                 )}
                               </td>
-                              <td className="py-3 px-3.5 whitespace-nowrap text-right tabular font-semibold text-slate-900">
-                                {fmtRp(a.nominalUpah)}
+                              <td className="py-3 px-3.5 whitespace-nowrap text-right tabular">
+                                {emp.isInternalStaff || sum.salaryType === "monthly_fixed" ? (
+                                  a.status === "Alpa" ? (
+                                    <span className="text-xs font-semibold text-red-700">Alpa (Prorata)</span>
+                                  ) : (a.lateMinutes || 0) > 0 ? (
+                                    <span className="text-xs font-semibold text-amber-800">
+                                      Telat {a.lateMinutes} mnt
+                                    </span>
+                                  ) : a.durasiJam > 0 || ["Masuk", "Penuh", "Setengah Hari", "Kurang Jam"].includes(a.status) ? (
+                                    <span className="text-xs font-semibold text-emerald-700">
+                                      Tepat Waktu{a.durasiJam > 0 ? ` · ${a.durasiJam}j` : ""}
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-slate-500">{a.status}</span>
+                                  )
+                                ) : (
+                                  <span className="font-semibold text-slate-900">{fmtRp(a.nominalUpah)}</span>
+                                )}
                               </td>
                               <td className="py-3 px-3.5 whitespace-nowrap text-right">
                                 {!data.settings.payrollLocked ? (
@@ -1068,6 +1148,36 @@ export function EmployeePortalView({
                 <div className="tabular font-medium text-slate-800">
                   {emp.bank} &bull; {emp.noRek}
                 </div>
+              </div>
+            </div>
+
+            {/* PENGINGAT ATURAN & PANDUAN ABSENSI FOTO DARI ADMIN */}
+            <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 space-y-1.5 text-xs">
+              <div className="font-semibold text-amber-900 flex items-center gap-1.5">
+                <Camera className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                Aturan &amp; Panduan Absensi Foto
+              </div>
+              {loc?.attendanceRuleNote?.trim() && (
+                <div className="leading-relaxed">
+                  <span className="font-semibold text-amber-900">Khusus {loc.nama}:</span>{" "}
+                  {loc.attendanceRuleNote.trim()}
+                </div>
+              )}
+              {data.settings.attendanceRuleNote?.trim() && (
+                <div className="leading-relaxed">
+                  {loc?.attendanceRuleNote?.trim() ? (
+                    <span className="font-semibold text-amber-900">Aturan Umum: </span>
+                  ) : null}
+                  {data.settings.attendanceRuleNote.trim()}
+                </div>
+              )}
+              {!loc?.attendanceRuleNote?.trim() && !data.settings.attendanceRuleNote?.trim() && (
+                <div className="leading-relaxed text-amber-900/90">
+                  Ambil foto selfie langsung dari kamera depan di dalam area radius geofence ({loc?.radiusMeters || 150} m) sesuai jadwal shift Anda.
+                </div>
+              )}
+              <div className="text-[11px] text-amber-800/90 pt-1 border-t border-amber-200/70">
+                Ada kendala di lapangan (hujan, gerbang terkunci, renovasi, atau pindah area)? Tetap absen di area aman terdekat lalu tulis alasannya di kolom Catatan, atau ajukan Koreksi Absensi.
               </div>
             </div>
           </div>

@@ -96,6 +96,14 @@ export function EmployeePhotoAttendance({
 }) {
   const { data, submitPhotoAttendance, showToast } = useApp();
   const locked = data.settings.payrollLocked;
+  const overrideLocked = Boolean(todayRec?.manualOverrideLocked);
+  const effectiveLocked = locked || overrideLocked;
+  const companyRuleNote = data.settings.attendanceRuleNote?.trim() || "";
+  const locRuleNote = loc.attendanceRuleNote?.trim() || "";
+  const hasCustomRule = Boolean(companyRuleNote || locRuleNote);
+  const hasArchivedTodayPhoto = Boolean(
+    todayRec?.archivedEvidence?.photoIn || todayRec?.archivedEvidence?.photoOut
+  );
 
   const locLat = Number.isFinite(loc.lat) ? loc.lat : -6.99325;
   const locLng = Number.isFinite(loc.lng) ? loc.lng : 107.56214;
@@ -460,10 +468,10 @@ export function EmployeePhotoAttendance({
     return `Luar radius (${gps.distanceMeters.toLocaleString("id-ID")} m / maks ${locRadius} m)`;
   })();
 
-  const canSubmit = !locked && isInsideRadius && !!photoDataUrl && attendanceStage !== "done";
+  const canSubmit = !effectiveLocked && isInsideRadius && !!photoDataUrl && attendanceStage !== "done";
 
   const handleSubmitAttendance = () => {
-    if (!gps || !photoDataUrl || attendanceStage === "done") return;
+    if (effectiveLocked || !gps || !photoDataUrl || attendanceStage === "done") return;
     setSubmitErr(null);
     const res = submitPhotoAttendance({
       karyawanId: emp.id,
@@ -488,7 +496,7 @@ export function EmployeePhotoAttendance({
   };
 
   const openMobileForStage = (overrideStage?: "in" | "out") => {
-    if (locked) return;
+    if (effectiveLocked) return;
     if (overrideStage) setReopenMode(overrideStage);
     void startSelfieCamera("mobile");
   };
@@ -540,6 +548,63 @@ export function EmployeePhotoAttendance({
             </div>
           </div>
         </div>
+
+        {/* PENGINGAT ATURAN ABSENSI FOTO DARI ADMIN (NON-BLOKIR) */}
+        {hasCustomRule && (
+          <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 space-y-1.5 text-xs">
+            <div className="font-semibold text-amber-900 flex items-center gap-1.5">
+              <Camera className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              Pengingat Aturan Absensi Foto
+            </div>
+            {locRuleNote && (
+              <div className="leading-relaxed">
+                <span className="font-semibold text-amber-900">Khusus {loc.nama}:</span> {locRuleNote}
+              </div>
+            )}
+            {companyRuleNote && (
+              <div className="leading-relaxed">
+                {locRuleNote ? <span className="font-semibold text-amber-900">Aturan Umum: </span> : null}
+                {companyRuleNote}
+              </div>
+            )}
+            <div className="text-[11px] text-amber-800/90 pt-1 border-t border-amber-200/70">
+              Ada halangan di lapangan (hujan, gerbang terkunci, renovasi, atau pindah area)? Tetap absen di titik aman terdekat lalu tulis alasannya di kolom <strong>Catatan</strong>.
+            </div>
+          </div>
+        )}
+
+        {/* BANNER KUNCI OVERRIDE MANUAL ADMIN */}
+        {overrideLocked && todayRec && (
+          <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-900 space-y-2 text-xs">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2 min-w-0">
+                <Lock className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="font-semibold text-red-800">
+                    Absensi Hari Ini Ditetapkan &amp; Dikunci Admin ({todayRec.status})
+                  </div>
+                  <div className="text-red-700 leading-relaxed">
+                    Status diubah manual oleh <strong>{todayRec.manualOverrideBy || "Admin"}</strong>
+                    {todayRec.manualOverrideAt ? ` pada ${todayRec.manualOverrideAt}` : ""}.
+                    {todayRec.manualOverrideReason ? ` Alasan: ${todayRec.manualOverrideReason}.` : ""}
+                  </div>
+                  <div className="text-[11px] text-red-700/90">
+                    Absen foto hari ini dinonaktifkan agar keputusan verifikasi tidak tertimpa. Jika ada kekeliruan atau kendala di lapangan, ajukan <strong>Koreksi Absensi</strong> di tab Riwayat atau hubungi Admin/Korlap.
+                  </div>
+                </div>
+              </div>
+              {hasArchivedTodayPhoto && (
+                <button
+                  type="button"
+                  onClick={() => onOpenPhoto(todayRec)}
+                  className="px-2.5 py-1.5 rounded-md border border-red-300 bg-white text-red-800 text-[11px] font-semibold hover:bg-red-50 cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  Arsip Bukti
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* KOTAK KETERANGAN ABSEN MASUK & ABSEN PULANG */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
@@ -648,7 +713,7 @@ export function EmployeePhotoAttendance({
 
         {/* KHUSUS HP (< md): TOMBOL LANGSUNG BUKA KAMERA SELFIE LAYAR PENUH + PENGAJUAN DI BAWAHNYA */}
         <div className="md:hidden pt-1 space-y-2.5">
-          {!locked && attendanceStage !== "done" && (
+          {!effectiveLocked && attendanceStage !== "done" && (
             <button
               type="button"
               onClick={() => openMobileForStage()}
@@ -668,7 +733,7 @@ export function EmployeePhotoAttendance({
               >
                 <ImageIcon className="w-4 h-4" /> Lihat Foto
               </button>
-              {!locked && (
+              {!effectiveLocked && (
                 <button
                   type="button"
                   onClick={() => openMobileForStage("out")}
@@ -720,7 +785,7 @@ export function EmployeePhotoAttendance({
             >
               <ImageIcon className="w-4 h-4" /> Lihat Bukti Foto &amp; GPS
             </button>
-            {!locked && (
+            {!effectiveLocked && (
               <button
                 type="button"
                 onClick={() => setReopenMode("out")}
@@ -750,7 +815,7 @@ export function EmployeePhotoAttendance({
       )}
 
       {/* PANEL KAMERA SELFIE LAPTOP & TABLET (>= md) — TANPA KOTAK VERIFIKASI GPS TERPISAH, STATUS GPS MENYATU DI LAYAR KAMERA */}
-      <div className={attendanceStage === "done" ? "hidden" : "hidden md:block"}>
+      <div className={attendanceStage === "done" || effectiveLocked ? "hidden" : "hidden md:block"}>
         <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-4 text-sm">
           {/* Header Kamera + Status GPS Ringkas */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
@@ -988,12 +1053,12 @@ export function EmployeePhotoAttendance({
                 )}
 
                 <div>
-                  <label className="block text-[13px] font-medium text-slate-700 mb-1.5">Catatan Kehadiran (Opsional)</label>
+                  <label className="block text-[13px] font-medium text-slate-700 mb-1.5">Catatan Kehadiran / Kendala Lapangan (Opsional)</label>
                   <input
                     type="text"
                     value={catatan}
                     onChange={(e) => setCatatan(e.target.value)}
-                    placeholder="Misal: Shift Pagi Jalur B..."
+                    placeholder="Misal: Shift Pagi Jalur B, atau tulis kendala jika tidak bisa foto di spot biasa..."
                     className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
                   />
                 </div>
@@ -1031,8 +1096,9 @@ export function EmployeePhotoAttendance({
       {/* OVERLAY KAMERA SELFIE LAYAR PENUH TEMA BERSIH — KHUSUS HP (< md) */}
       {mobileCamOpen && (
         <div className="md:hidden fixed inset-0 z-50 bg-canvas flex flex-col text-slate-900">
+          <div aria-hidden="true" className="shrink-0 bg-brand safe-top-strip" />
           {/* Header Bersih Sesuai Tema Aplikasi */}
-          <div className="shrink-0 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-2">
+          <div className="shrink-0 bg-white border-b border-slate-200 py-3 safe-px-edge flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-base font-bold text-slate-900 truncate">
                 Selfie {attendanceStage === "in" ? "Absen Masuk" : "Absen Pulang"}
@@ -1072,6 +1138,15 @@ export function EmployeePhotoAttendance({
               </button>
             </div>
           </div>
+
+          {hasCustomRule && (
+            <div className="shrink-0 bg-amber-50 border-b border-amber-200 px-4 py-2 text-[11px] text-amber-900 flex items-center gap-1.5">
+              <Camera className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span className="truncate">
+                <strong>Aturan Foto:</strong> {locRuleNote || companyRuleNote}
+              </span>
+            </div>
+          )}
 
           {/* Bingkai Viewfinder Kamera Tema Bersih */}
           <div className="flex-1 min-h-0 p-3 flex flex-col">
@@ -1142,7 +1217,7 @@ export function EmployeePhotoAttendance({
             </div>
           </div>
 
-            <div className="shrink-0 bg-white border-t border-slate-200 px-4 pt-3 pb-5 safe-pb space-y-3">
+            <div className="shrink-0 bg-white border-t border-slate-200 pt-3 safe-px-edge safe-pb-lg space-y-3">
             {!photoDataUrl ? (
               <div className="flex flex-col items-center gap-2">
                 <button
@@ -1205,7 +1280,7 @@ export function EmployeePhotoAttendance({
                   type="text"
                   value={catatan}
                   onChange={(e) => setCatatan(e.target.value)}
-                  placeholder="Catatan singkat (opsional)..."
+                  placeholder="Catatan / kendala lapangan jika ada (opsional)..."
                   className="w-full px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 text-sm"
                 />
 
