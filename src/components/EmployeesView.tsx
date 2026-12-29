@@ -2,12 +2,14 @@
 
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
-import React, { useState } from "react";
-import { Plus, Search, Upload, X, Download, Layers, Check, FileText, UserCheck, UserX, CreditCard, Zap, ClipboardList, Trash2, ShieldCheck, Navigation, Wallet } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Plus, Search, Upload, X, Download, Layers, Check, FileText, UserCheck, UserX, CreditCard, Zap, ClipboardList, Trash2, ShieldCheck, Navigation, Wallet, MessageCircle, AlertTriangle, CheckCircle2, Copy, ExternalLink } from "lucide-react";
 import { useApp, type EmployeeExcelImportRow } from "@/lib/store";
 import { TODAY_DATE, fmtDateId, fmtRp } from "@/lib/seed";
 import { downloadExcel, readExcelFile } from "@/lib/excel";
 import { formatFileSize } from "@/lib/imageUtils";
+import { getMissingEmployeeFields, validateEmployeeExcelRows } from "@/lib/employeeExcelValidator";
+import { SingleDatePicker } from "./DateRangePicker";
 import {
   getShiftsForLocation,
   resolveEmployeeWorkRule,
@@ -55,6 +57,65 @@ import { getEmployeeContractStatus } from "@/lib/hrPayrollExtras";
 import { CvPdfPreviewModal, KtpPreviewModal, StatusBadge } from "./ui";
 import { NumericInput } from "./NumericInput";
 import { AdminEmployeeDetailView } from "./AdminEmployeeDetailView";
+
+type WaApplicantTemplateType = "accepted" | "rejected" | "followup";
+
+function formatWhatsAppPhone(raw?: string): string | null {
+  const digits = (raw || "").replace(/\D/g, "");
+  if (digits.length < 9) return null;
+  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
+  if (digits.startsWith("8")) return `62${digits}`;
+  return digits;
+}
+
+function buildApplicantWaTemplate(
+  type: WaApplicantTemplateType,
+  params: {
+    nama: string;
+    nik?: string;
+    companyName: string;
+    lokasiName: string;
+    reason?: string;
+  }
+): string {
+  const nama = params.nama.trim() || "Calon Karyawan";
+  const company = params.companyName.trim() || "Perusahaan";
+  const unit = params.lokasiName.trim() || "Unit Penempatan";
+  if (type === "accepted") {
+    return [
+      `Halo ${nama},`,
+      ``,
+      `Selamat! Pendaftaran Anda sebagai karyawan di ${company} (Penempatan: ${unit}) telah DITERIMA / DISETUJUI.`,
+      ``,
+      `Akun Anda sudah aktif dan dapat masuk ke aplikasi menggunakan:`,
+      `- NIK: ${params.nik || "(sesuai NIK 16 digit yang didaftarkan)"}`,
+      `- Password: sesuai password yang Anda buat saat mendaftar`,
+      ``,
+      `Mohon konfirmasi kesiapan dan jadwal mulai kerja Anda kepada tim HR/Korlap. Terima kasih.`,
+    ].join("\n");
+  }
+  if (type === "rejected") {
+    const reasonText = params.reason?.trim()
+      ? ` dikarenakan: ${params.reason.trim()}`
+      : "";
+    return [
+      `Halo ${nama},`,
+      ``,
+      `Terima kasih telah mendaftar dan melamar di ${company} (Penempatan: ${unit}).`,
+      ``,
+      `Setelah dilakukan peninjauan terhadap berkas pendaftaran Anda, mohon maaf untuk saat ini Anda BELUM DAPAT KAMI TERIMA${reasonText}.`,
+      ``,
+      `Terima kasih atas minat dan waktu Anda. Semoga sukses di kesempatan berikutnya.`,
+    ].join("\n");
+  }
+  return [
+    `Halo ${nama},`,
+    ``,
+    `Kami dari tim HR ${company} telah menerima pendaftaran Anda untuk penempatan ${unit}.`,
+    ``,
+    `Saat ini berkas pendaftaran Anda sedang dalam tahap verifikasi. Mohon kesediaannya untuk konfirmasi data / jadwal tindak lanjut bersama tim kami. Terima kasih.`,
+  ].join("\n");
+}
 
 const ADD_WIZARD_STEPS = [
   { id: 1, title: "Identitas & Status" },
@@ -184,7 +245,6 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
     approveEmployee,
     rejectEmployee,
     bulkUpdateEmployeeWorkRule,
-    importSampleEmployees,
     importEmployeesFromExcel,
     resetEmployeePassword,
     showToast,
@@ -214,9 +274,33 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const [importInputKey, setImportInputKey] = useState(0);
   const [importFileName, setImportFileName] = useState("");
   const [importRows, setImportRows] = useState<EmployeeExcelImportRow[]>([]);
+  const [importPreviewFilter, setImportPreviewFilter] = useState<"all" | "invalid" | "valid">("all");
   const [importParseErr, setImportParseErr] = useState<string | null>(null);
   const [importResultErrors, setImportResultErrors] = useState<string[]>([]);
   const [addError, setAddError] = useState<string | null>(null);
+
+  // WhatsApp chat modal for registered applicants (Diterima / Belum Diterima / Konfirmasi)
+  const [waChatEmp, setWaChatEmp] = useState<Employee | null>(null);
+  const [waTemplateType, setWaTemplateType] = useState<WaApplicantTemplateType>("accepted");
+  const [waMessage, setWaMessage] = useState("");
+  const [waCopied, setWaCopied] = useState(false);
+
+  const openWaChatModal = (emp: Employee, defaultType: WaApplicantTemplateType, overrideReason?: string) => {
+    const locName = data.locations.find((l) => l.id === emp.lokasiId)?.nama || "Unit Penempatan";
+    const companyName = data.settings.companyName || "Perusahaan";
+    setWaChatEmp(emp);
+    setWaTemplateType(defaultType);
+    setWaCopied(false);
+    setWaMessage(
+      buildApplicantWaTemplate(defaultType, {
+        nama: emp.nama,
+        nik: emp.nik,
+        companyName,
+        lokasiName: locName,
+        reason: overrideReason ?? emp.statusReason,
+      })
+    );
+  };
 
   // Bulk work rule assignment & delete selection
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
@@ -228,7 +312,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const [addStep, setAddStep] = useState<number>(1);
   const [addForm, setAddForm] = useState<AddEmployeeFormState>(() =>
     makeInitialAddForm(
-      scopedLocIds?.[0] || data.locations[0]?.id || "loc-1",
+      scopedLocIds?.[0] || data.locations[0]?.id || "",
       data.settings.defaultAnnualLeaveQuota ?? 12
     )
   );
@@ -242,9 +326,49 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const scopedLocs = scopedLocIds
     ? data.locations.filter((l) => scopedLocIds.includes(l.id))
     : data.locations;
+
+  const validatedImportRows = useMemo(() => {
+    if (!importMode || importRows.length === 0) return [];
+    const defaultLocId =
+      scopedLocs[0]?.id || session.lokasiId || data.locations[0]?.id || "";
+    return validateEmployeeExcelRows(importRows, {
+      mode: importMode,
+      existingEmployees: data.employees,
+      availableLocations: scopedLocs,
+      allLocations: data.locations,
+      defaultLocId,
+      banks: data.banks,
+      salaryStructures: data.salaryStructures || [],
+      workRules: data.workRules,
+      shifts: data.shifts,
+    });
+  }, [
+    importMode,
+    importRows,
+    scopedLocs,
+    session.lokasiId,
+    data.locations,
+    data.employees,
+    data.banks,
+    data.salaryStructures,
+    data.workRules,
+    data.shifts,
+  ]);
+
+  const importValidCount = useMemo(
+    () => validatedImportRows.filter((r) => r.valid).length,
+    [validatedImportRows]
+  );
+  const importInvalidCount = validatedImportRows.length - importValidCount;
+  const filteredValidatedImportRows = useMemo(() => {
+    if (importPreviewFilter === "invalid") return validatedImportRows.filter((r) => !r.valid);
+    if (importPreviewFilter === "valid") return validatedImportRows.filter((r) => r.valid);
+    return validatedImportRows;
+  }, [validatedImportRows, importPreviewFilter]);
+
   const allScoped = data.employees.filter((e) => {
     if (!canSeeInternal && e.isInternalStaff) return false;
-    if (scopedLocIds && !scopedLocIds.includes(e.lokasiId)) return false;
+    if (scopedLocIds && e.lokasiId && !scopedLocIds.includes(e.lokasiId)) return false;
     return true;
   });
   const pendingList = allScoped
@@ -301,13 +425,13 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
     data.locations.find((l) => l.id === "loc-hq")?.id ||
     data.locations.find((l) => l.unitType === "internal")?.id ||
     scopedLocs[0]?.id ||
-    "loc-1";
+    "";
 
   const openAddModal = () => {
     setAddError(null);
     setAddStep(1);
     const preferInternal = canSeeInternal && groupFilter === "internal";
-    const locId = preferInternal ? defaultHqId : lokasi || scopedLocs[0]?.id || "loc-1";
+    const locId = preferInternal ? defaultHqId : lokasi || scopedLocs[0]?.id || "";
     const chosenLoc = data.locations.find((l) => l.id === locId);
     const locShifts = getShiftsForLocation(data.shifts, chosenLoc);
     const init = makeInitialAddForm(locId, data.settings.defaultAnnualLeaveQuota ?? 12, preferInternal);
@@ -617,7 +741,14 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 ml-auto">
+                      <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                        <button
+                          type="button"
+                          onClick={() => openWaChatModal(e, "accepted")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" /> Chat WA
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -657,7 +788,14 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                         NIK {e.nik} {e.statusReason ? `• Alasan: ${e.statusReason}` : ""}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openWaChatModal(e, "rejected")}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" /> Chat WA
+                      </button>
                       {e.cvDataUrl && (
                         <button
                           type="button"
@@ -978,7 +1116,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                     )}
                     <div className="min-w-0">
                       <div className="font-semibold text-[15px] text-slate-900 truncate flex items-center gap-1.5">
-                        <span className="truncate">{e.nama}</span>
+                        <span className="truncate">{e.nama || "(Nama belum diisi)"}</span>
                         {e.isInternalStaff && (
                           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-brand/10 text-brand shrink-0">
                             Staff Internal
@@ -988,7 +1126,18 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                       {e.jabatan && (
                         <div className="text-xs font-medium text-slate-600 truncate">{e.jabatan}</div>
                       )}
-                      <div className="text-xs text-slate-500 tabular mt-0.5">NIK: {e.nik}</div>
+                      <div className="text-xs tabular mt-0.5 flex flex-wrap items-center gap-1.5">
+                        {e.nik ? (
+                          <span className="text-slate-500">NIK: {e.nik}</span>
+                        ) : (
+                          <span className="text-amber-700 font-semibold">NIK belum diisi</span>
+                        )}
+                        {getMissingEmployeeFields(e).length > 0 && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800">
+                            Perlu dilengkapi
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                   <StatusBadge status={e.status} />
@@ -996,7 +1145,9 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                 <div className="grid grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-100 text-[13px]">
                   <div className="min-w-0">
                     <div className="text-xs text-slate-500">Lokasi &amp; Skema</div>
-                    <div className="font-medium text-slate-900 truncate">{loc?.nama}</div>
+                    <div className={`font-medium truncate ${loc ? "text-slate-900" : "text-amber-700"}`}>
+                      {loc?.nama || "Lokasi belum dipilih"}
+                    </div>
                     <div className="text-xs text-slate-500 tabular truncate">
                       {e.isInternalStaff ? (
                         e.staffSalaryPackage && e.staffSalaryPackage.monthlyBaseSalary > 0 ? (
@@ -1132,22 +1283,31 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                       )}
                       <div className="min-w-0">
                         <div className="font-semibold text-slate-900 truncate flex items-center gap-1.5">
-                          <span className="truncate">{e.nama}</span>
+                          <span className="truncate">{e.nama || "(Nama belum diisi)"}</span>
                           {e.isInternalStaff && (
                             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-brand/10 text-brand shrink-0">
                               Internal
+                            </span>
+                          )}
+                          {getMissingEmployeeFields(e).length > 0 && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 shrink-0">
+                              Belum lengkap
                             </span>
                           )}
                         </div>
                         {e.jabatan && (
                           <div className="text-[11px] font-medium text-slate-600 truncate">{e.jabatan}</div>
                         )}
-                        <div className="text-xs text-slate-500 tabular">{e.nik}</div>
+                        <div className={`text-xs tabular ${e.nik ? "text-slate-500" : "text-amber-700 font-semibold"}`}>
+                          {e.nik || "NIK belum diisi"}
+                        </div>
                       </div>
                     </div>
                   </td>
                   <td className="py-3 px-2.5 2xl:px-3.5">
-                    <div className="text-slate-900">{loc?.nama}</div>
+                    <div className={loc ? "text-slate-900" : "text-amber-700 font-medium"}>
+                      {loc?.nama || "Lokasi belum dipilih"}
+                    </div>
                     <div className="text-xs text-slate-500 tabular">
                       {(() => {
                         if (e.isInternalStaff) {
@@ -1290,13 +1450,30 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                 className="w-full p-3 rounded-md border border-slate-300"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setRejectTarget(null)}
                 className="px-3.5 py-2 rounded-md border border-slate-200 text-[13px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = rejectTarget;
+                  const reason = rejectReason.trim();
+                  if (!reason) {
+                    showToast("Isi alasan penolakan terlebih dahulu.");
+                    return;
+                  }
+                  rejectEmployee(target.id, reason);
+                  setRejectTarget(null);
+                  openWaChatModal(target, "rejected", reason);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-800 text-[13px] font-semibold hover:bg-emerald-100 cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5" /> Tolak &amp; Chat WA
               </button>
               <button
                 type="submit"
@@ -1308,6 +1485,183 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
           </form>
         </div>
       )}
+
+      {/* Modal Chat WhatsApp Calon Karyawan (Template Diterima / Belum Diterima) */}
+      {waChatEmp && (() => {
+        const waPhone = formatWhatsAppPhone(waChatEmp.noHp);
+        const locName = data.locations.find((l) => l.id === waChatEmp.lokasiId)?.nama || "Unit Penempatan";
+        const companyName = data.settings.companyName || "Perusahaan";
+        const waUrl = waPhone
+          ? `https://wa.me/${waPhone}?text=${encodeURIComponent(waMessage)}`
+          : null;
+        const switchTemplate = (nextType: WaApplicantTemplateType) => {
+          setWaTemplateType(nextType);
+          setWaCopied(false);
+          setWaMessage(
+            buildApplicantWaTemplate(nextType, {
+              nama: waChatEmp.nama,
+              nik: waChatEmp.nik,
+              companyName,
+              lokasiName: locName,
+              reason: waChatEmp.statusReason,
+            })
+          );
+        };
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+            onClick={(e) => e.target === e.currentTarget && setWaChatEmp(null)}
+          >
+            <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden shadow-xl text-sm">
+              <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                    <MessageCircle className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-semibold text-base text-slate-900 truncate">
+                      Chat WhatsApp Calon Karyawan
+                    </h3>
+                    <div className="text-xs text-slate-500 truncate tabular">
+                      {waChatEmp.nama} &bull; {waChatEmp.noHp || "Nomor WA belum diisi"} &bull; {locName}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Tutup"
+                  onClick={() => setWaChatEmp(null)}
+                  className="p-1.5 rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-3.5 flex-1">
+                {!waPhone && (
+                  <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                    <span>
+                      Nomor HP/WA pendaftar belum valid atau belum diisi. Anda tetap dapat menyalin pesan di bawah ini secara manual.
+                    </span>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-600">Pilih Template Jawaban:</div>
+                  <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-slate-100 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => switchTemplate("accepted")}
+                      className={`px-2.5 py-2 rounded-md text-xs font-semibold cursor-pointer transition ${
+                        waTemplateType === "accepted"
+                          ? "bg-emerald-600 text-white shadow-xs"
+                          : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
+                      }`}
+                    >
+                      Diterima (ACC)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => switchTemplate("rejected")}
+                      className={`px-2.5 py-2 rounded-md text-xs font-semibold cursor-pointer transition ${
+                        waTemplateType === "rejected"
+                          ? "bg-red-600 text-white shadow-xs"
+                          : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
+                      }`}
+                    >
+                      Belum Diterima
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => switchTemplate("followup")}
+                      className={`px-2.5 py-2 rounded-md text-xs font-semibold cursor-pointer transition ${
+                        waTemplateType === "followup"
+                          ? "bg-brand text-white shadow-xs"
+                          : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
+                      }`}
+                    >
+                      Konfirmasi Data
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-700">
+                      Isi Pesan WhatsApp (dapat diubah sebelum dikirim):
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => switchTemplate(waTemplateType)}
+                      className="text-[11px] font-medium text-brand hover:underline cursor-pointer"
+                    >
+                      Reset Template
+                    </button>
+                  </div>
+                  <textarea
+                    rows={8}
+                    value={waMessage}
+                    onChange={(e) => {
+                      setWaMessage(e.target.value);
+                      setWaCopied(false);
+                    }}
+                    className="w-full p-3 rounded-lg border border-slate-300 text-[13px] leading-relaxed text-slate-800 focus:border-brand focus:ring-2 focus:ring-brand/15 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="px-5 py-3 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof navigator !== "undefined" && navigator.clipboard) {
+                      navigator.clipboard.writeText(waMessage).then(() => {
+                        setWaCopied(true);
+                        showToast("Pesan WhatsApp berhasil disalin.");
+                      });
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  {waCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  {waCopied ? "Tersalin" : "Salin Pesan"}
+                </button>
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setWaChatEmp(null)}
+                    className="px-3.5 py-2 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                  {waUrl ? (
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      Buka Chat WhatsApp
+                      <ExternalLink className="w-3 h-3 opacity-80" />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-slate-300 text-slate-500 text-xs font-semibold cursor-not-allowed"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      Nomor WA Tidak Valid
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {previewCvEmp?.cvDataUrl && (
         <CvPdfPreviewModal
@@ -1593,24 +1947,33 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           className="w-full px-3 py-2 rounded-md border border-slate-300"
                         />
                       </div>
-                      <div className="min-w-0 overflow-hidden">
+                      <div className="min-w-0">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Join*</label>
-                        <input
-                          type="date"
+                        <SingleDatePicker
                           value={addForm.tglJoin}
-                          onChange={(e) => updateAddField("tglJoin", e.target.value)}
-                          className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          onChange={(iso) => updateAddField("tglJoin", iso)}
+                          title="Pilih Tanggal Join"
+                          ariaLabel="Tanggal Join"
+                          placeholder="Pilih Tanggal Join"
+                          className="w-full"
+                          heightClass="h-[38px]"
                         />
                       </div>
                       {isOffStatus && (
                         <>
-                          <div className="min-w-0 overflow-hidden">
+                          <div className="min-w-0">
                             <label className="block text-[13px] font-medium text-red-700 mb-1">Tanggal Keluar (OFF)</label>
-                            <input
-                              type="date"
+                            <SingleDatePicker
                               value={addForm.tglKeluar}
-                              onChange={(e) => updateAddField("tglKeluar", e.target.value)}
-                              className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-red-300 bg-white"
+                              onChange={(iso) => updateAddField("tglKeluar", iso)}
+                              allowClear
+                              clearLabel="Kosongkan"
+                              title="Pilih Tanggal Keluar (OFF)"
+                              ariaLabel="Tanggal Keluar"
+                              placeholder="Pilih Tanggal Keluar"
+                              borderClass="border-red-300 hover:border-red-400"
+                              className="w-full"
+                              heightClass="h-[38px]"
                             />
                           </div>
                           <div className="sm:col-span-2">
@@ -1644,18 +2007,21 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           className="w-full px-3 py-2 rounded-md border border-slate-300"
                         />
                       </div>
-                      <div className="min-w-0 overflow-hidden">
+                      <div className="min-w-0">
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-[13px] font-medium text-slate-700">Tanggal Lahir*</label>
                           <span className="text-[11px] font-medium text-brand tabular">
                             Usia: {computeAgeYears(addForm.tglLahir, TODAY_DATE)}
                           </span>
                         </div>
-                        <input
-                          type="date"
+                        <SingleDatePicker
                           value={addForm.tglLahir}
-                          onChange={(e) => updateAddField("tglLahir", e.target.value)}
-                          className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          onChange={(iso) => updateAddField("tglLahir", iso)}
+                          title="Pilih Tanggal Lahir"
+                          ariaLabel="Tanggal Lahir"
+                          placeholder="Pilih Tanggal Lahir"
+                          className="w-full"
+                          heightClass="h-[38px]"
                         />
                       </div>
                       <div>
@@ -2236,25 +2602,33 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
                         />
                       </div>
-                      <div className="min-w-0 overflow-hidden">
+                      <div className="min-w-0">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Mulai Kontrak</label>
-                        <input
-                          type="date"
+                        <SingleDatePicker
                           value={addForm.contractStartDate}
-                          onChange={(e) => updateAddField("contractStartDate", e.target.value)}
-                          className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          onChange={(iso) => updateAddField("contractStartDate", iso)}
+                          title="Pilih Tanggal Mulai Kontrak"
+                          ariaLabel="Mulai Kontrak"
+                          placeholder="Pilih Mulai Kontrak"
+                          className="w-full"
+                          heightClass="h-[38px]"
                         />
                       </div>
-                      <div className="min-w-0 overflow-hidden">
+                      <div className="min-w-0">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">
                           Berakhir Kontrak {addForm.contractType === "PKWTT" ? "(Tetap)" : ""}
                         </label>
-                        <input
-                          type="date"
-                          disabled={addForm.contractType === "PKWTT"}
+                        <SingleDatePicker
                           value={addForm.contractType === "PKWTT" ? "" : addForm.contractEndDate}
-                          onChange={(e) => updateAddField("contractEndDate", e.target.value)}
-                          className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white disabled:bg-slate-50"
+                          onChange={(iso) => updateAddField("contractEndDate", iso)}
+                          disabled={addForm.contractType === "PKWTT"}
+                          allowClear
+                          clearLabel="Kosongkan"
+                          title="Pilih Tanggal Berakhir Kontrak"
+                          ariaLabel="Berakhir Kontrak"
+                          placeholder={addForm.contractType === "PKWTT" ? "Karyawan Tetap" : "Pilih Berakhir Kontrak"}
+                          className="w-full"
+                          heightClass="h-[38px]"
                         />
                       </div>
                     </div>
@@ -2305,7 +2679,11 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
           className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
           onClick={(e) => e.target === e.currentTarget && setShowImport(false)}
         >
-          <div className="bg-white border border-slate-200 rounded-lg w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden text-sm">
+          <div
+            className={`bg-white border border-slate-200 rounded-lg w-full ${
+              validatedImportRows.length > 0 ? "max-w-4xl" : "max-w-2xl"
+            } max-h-[90dvh] flex flex-col overflow-hidden text-sm transition-all`}
+          >
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="font-semibold text-base text-slate-900">
@@ -2401,7 +2779,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                   </div>
 
                   <div className="bg-slate-50 border border-slate-200 rounded-md p-3 text-xs text-slate-600 leading-relaxed">
-                    Masing-masing mode menyediakan <strong>template Excel (.xlsx) berbeda</strong> dengan format kolom teks otomatis agar NIK 16 digit, No KK, No HP, dan No Rekening tidak berubah menjadi notasi ilmiah (3.20401E+15).
+                    Masing-masing mode menyediakan <strong>template Excel (.xlsx)</strong> lengkap dengan <strong>baris catatan pengisian di setiap kolom</strong> (otomatis dilewati saat unggah), <strong>dropdown pilihan langsung di sel Excel</strong>, sheet <strong>Panduan Pengisian &amp; Daftar Pilihan</strong>, serta format teks otomatis agar NIK/No KK/No HP/No Rekening tidak berubah menjadi E+15.
                   </div>
                 </div>
               ) : (
@@ -2458,6 +2836,9 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           <code>nik</code>, <code>no_kk</code>, <code>nama</code>, <code>lokasi</code>,{" "}
                           <code>bank</code>, <code>no_rek</code>, <code>no_hp</code>, <code>tgl_join</code>.
                         </div>
+                        <div className="text-[11px] text-slate-500">
+                          File template sudah memuat <strong>catatan pengisian di baris ke-2</strong> (tidak perlu dihapus saat unggah), <strong>dropdown pilihan lokasi &amp; bank</strong>, serta sheet <strong>Panduan Pengisian</strong>.
+                        </div>
                       </>
                     ) : (
                       <>
@@ -2478,8 +2859,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           <code>kuota_cuti</code>.
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          Kolom <strong>bank</strong> &amp; <strong>no_rek</strong> bersifat opsional.{" "}
-                          <strong>Usia</strong> &amp; <strong>Lama Bekerja</strong> dihitung otomatis oleh sistem. Format tanggal: <code>YYYY-MM-DD</code> atau <code>DD/MM/YYYY</code>.
+                          File template sudah memuat <strong>catatan pengisian pada semua 39 kolom</strong> (baris ke-2 kuning, otomatis dilewati saat unggah), <strong>dropdown pilihan Excel</strong> untuk seluruh kolom pilihan, serta sheet <strong>Panduan Pengisian &amp; Daftar Pilihan</strong>. Format tanggal: <code>YYYY-MM-DD</code> atau <code>DD/MM/YYYY</code>.
                         </div>
                       </>
                     )}
@@ -2503,6 +2883,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           return;
                         }
                         setImportFileName(file.name);
+                        setImportPreviewFilter("all");
                         try {
                           const parsed = await readExcelFile(file);
                           const mapped: EmployeeExcelImportRow[] = parsed.rows.map((r) => ({
@@ -2571,76 +2952,173 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                     </div>
                   )}
 
-                  {importRows.length > 0 && (
-                    <div className="bg-slate-50 border border-slate-200 rounded-md p-3.5 space-y-2 text-[13px]">
-                      <div className="font-semibold text-slate-900">
-                        Pratinjau {importRows.length} Baris dari {importFileName}
+                  {validatedImportRows.length > 0 && (
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-3 text-[13px]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 truncate">
+                            Pratinjau Validasi — {importFileName}
+                          </div>
+                          <div className="text-xs text-slate-500 mt-0.5 tabular">
+                            Total {validatedImportRows.length} baris &bull;{" "}
+                            <span className="text-emerald-700 font-semibold">{importValidCount} sesuai</span>
+                            {importInvalidCount > 0 && (
+                              <>
+                                {" "}&bull;{" "}
+                                <span className="text-red-700 font-semibold">
+                                  {importInvalidCount} ada kesalahan isian
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {importInvalidCount > 0 && (
+                          <div className="inline-flex items-center gap-1 p-0.5 rounded-md bg-white border border-slate-200 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => setImportPreviewFilter("all")}
+                              className={`px-2 py-1 rounded font-semibold cursor-pointer ${
+                                importPreviewFilter === "all"
+                                  ? "bg-brand text-white"
+                                  : "text-slate-600 hover:bg-slate-100"
+                              }`}
+                            >
+                              Semua ({validatedImportRows.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setImportPreviewFilter("invalid")}
+                              className={`px-2 py-1 rounded font-semibold cursor-pointer ${
+                                importPreviewFilter === "invalid"
+                                  ? "bg-red-600 text-white"
+                                  : "text-red-700 hover:bg-red-50"
+                              }`}
+                            >
+                              Salah ({importInvalidCount})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setImportPreviewFilter("valid")}
+                              className={`px-2 py-1 rounded font-semibold cursor-pointer ${
+                                importPreviewFilter === "valid"
+                                  ? "bg-emerald-600 text-white"
+                                  : "text-emerald-700 hover:bg-emerald-50"
+                              }`}
+                            >
+                              Sesuai ({importValidCount})
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      <div className="overflow-x-auto max-h-48 overflow-y-auto border border-slate-200 rounded bg-white">
-                        <table className="w-full text-xs">
-                          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+
+                      {importInvalidCount > 0 ? (
+                        <div className="p-2.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2 leading-relaxed">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                          <div>
+                            Ditemukan <strong>{importInvalidCount} baris</strong> dengan data yang tidak sesuai. Anda dapat memilih{" "}
+                            <strong>Masukan yang Berhasil Saja</strong> atau{" "}
+                            <strong>Tetap Masukan Semua</strong> (isian yang salah akan otomatis <strong>dikosongkan</strong> di aplikasi agar dapat Anda lengkapi secara manual).
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="p-2.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>Seluruh {importValidCount} baris sudah sesuai format dan siap dimasukkan ke data karyawan.</span>
+                        </div>
+                      )}
+
+                      <div className="overflow-x-auto max-h-64 overflow-y-auto border border-slate-200 rounded-md bg-white">
+                        <table className="w-full text-xs border-collapse">
+                          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0 z-10">
                             <tr>
-                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Nama</th>
-                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">NIK</th>
-                              {importMode === "lengkap" && (
-                                <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Jabatan</th>
-                              )}
-                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Lokasi</th>
-                              {importMode === "lengkap" && (
-                                <>
-                                  <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">TTL</th>
-                                  <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Pend.</th>
-                                </>
-                              )}
-                              <th className="text-left px-2.5 py-1.5 font-semibold whitespace-nowrap">Rekening</th>
+                              <th className="text-left px-2.5 py-2 font-semibold whitespace-nowrap">#</th>
+                              <th className="text-left px-2.5 py-2 font-semibold whitespace-nowrap">Status</th>
+                              <th className="text-left px-2.5 py-2 font-semibold whitespace-nowrap">Nama</th>
+                              <th className="text-left px-2.5 py-2 font-semibold whitespace-nowrap">NIK</th>
+                              <th className="text-left px-2.5 py-2 font-semibold whitespace-nowrap">Lokasi</th>
+                              <th className="text-left px-2.5 py-2 font-semibold whitespace-nowrap">Keterangan Validasi</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {importRows.slice(0, 8).map((r, i) => (
-                              <tr key={`${r.nik}-${i}`}>
-                                <td className="px-2.5 py-1.5 font-medium text-slate-800 whitespace-nowrap">
-                                  {r.nama || "(Tanpa Nama)"}
-                                </td>
-                                <td className="px-2.5 py-1.5 tabular text-slate-600 whitespace-nowrap">
-                                  {r.nik || "-"}
-                                </td>
-                                {importMode === "lengkap" && (
-                                  <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
-                                    {r.jabatan || "-"}
+                            {filteredValidatedImportRows.map((row) => {
+                              const hasErr = (f: string) => row.invalidFields.includes(f);
+                              return (
+                                <tr
+                                  key={`${row.index}-${row.raw.nik}`}
+                                  className={row.valid ? "hover:bg-slate-50/70" : "bg-red-50/35 hover:bg-red-50/60"}
+                                >
+                                  <td className="px-2.5 py-2 text-slate-400 tabular align-top whitespace-nowrap">
+                                    #{row.rowNumber}
                                   </td>
-                                )}
-                                <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
-                                  {r.lokasi || "Default"}
-                                </td>
-                                {importMode === "lengkap" && (
-                                  <>
-                                    <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap tabular">
-                                      {[r.tempatLahir, r.tglLahir].filter(Boolean).join(", ") || "-"}
-                                    </td>
-                                    <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap">
-                                      {r.pendidikan || "SMA/SMK"}
-                                    </td>
-                                  </>
-                                )}
-                                <td className="px-2.5 py-1.5 text-slate-600 whitespace-nowrap tabular">
-                                  {formatBankDisplay(r.bank, r.noRek, r.namaRek)}
-                                </td>
-                              </tr>
-                            ))}
+                                  <td className="px-2.5 py-2 align-top whitespace-nowrap">
+                                    {row.valid ? (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold text-[11px]">
+                                        <CheckCircle2 className="w-3 h-3" /> Sesuai
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-50 border border-red-200 text-red-700 font-semibold text-[11px]">
+                                        <AlertTriangle className="w-3 h-3" /> {row.issues.length} Salah
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td
+                                    className={`px-2.5 py-2 align-top whitespace-nowrap font-medium ${
+                                      hasErr("nama") ? "text-red-700 bg-red-50/70" : "text-slate-800"
+                                    }`}
+                                  >
+                                    {row.raw.nama?.trim() || "(Kosong)"}
+                                  </td>
+                                  <td
+                                    className={`px-2.5 py-2 align-top whitespace-nowrap tabular ${
+                                      hasErr("nik") ? "text-red-700 bg-red-50/70 font-semibold" : "text-slate-600"
+                                    }`}
+                                  >
+                                    <div>{row.raw.nik?.trim() || "(Kosong)"}</div>
+                                    {hasErr("nik") && (
+                                      <div className="text-[10px] font-medium text-amber-700">
+                                        &rarr; dikosongkan bila tetap masuk
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td
+                                    className={`px-2.5 py-2 align-top whitespace-nowrap ${
+                                      hasErr("lokasi") ? "text-red-700 bg-red-50/70 font-semibold" : "text-slate-600"
+                                    }`}
+                                  >
+                                    <div>{row.raw.lokasi?.trim() || row.sanitized.lokasiLabel || "Default"}</div>
+                                    {hasErr("lokasi") && (
+                                      <div className="text-[10px] font-medium text-amber-700">
+                                        &rarr; dikosongkan bila tetap masuk
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="px-2.5 py-2 align-top min-w-[230px]">
+                                    {row.valid ? (
+                                      <span className="text-emerald-700">Semua isian valid</span>
+                                    ) : (
+                                      <ul className="space-y-1 text-[11px] text-red-700">
+                                        {row.issues.map((iss, j) => (
+                                          <li key={`${iss.field}-${j}`} className="leading-snug">
+                                            <span className="font-semibold text-red-800">{iss.label}:</span>{" "}
+                                            {iss.reason}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
-                      {importRows.length > 8 && (
-                        <div className="text-xs text-slate-500">
-                          +{importRows.length - 8} baris lainnya siap divalidasi saat import.
-                        </div>
-                      )}
                     </div>
                   )}
 
                   {importResultErrors.length > 0 && (
                     <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-xs space-y-1 max-h-36 overflow-y-auto">
-                      <div className="font-semibold">Catatan Validasi:</div>
+                      <div className="font-semibold">Ringkasan Baris Dilewati:</div>
                       <ul className="list-disc pl-4 space-y-0.5">
                         {importResultErrors.map((msg, i) => (
                           <li key={i}>{msg}</li>
@@ -2649,23 +3127,6 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                     </div>
                   )}
 
-                  {importRows.length === 0 && !importParseErr && importMode === "cepat" && (
-                    <div className="bg-slate-50 border border-slate-200 rounded-md p-3 flex items-center justify-between gap-2 text-xs">
-                      <span className="text-slate-600">
-                        Ingin langsung uji coba tanpa unggah file?
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          importSampleEmployees();
-                          setShowImport(false);
-                        }}
-                        className="font-semibold text-brand underline hover:text-brand-hover cursor-pointer whitespace-nowrap"
-                      >
-                        Coba 2 Data Contoh
-                      </button>
-                    </div>
-                  )}
 
                   <div className="flex flex-wrap justify-between items-center gap-2 pt-3 border-t border-slate-100 text-[13px]">
                     <button
@@ -2674,19 +3135,82 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                         try {
                           const defaultLoc = scopedLocs[0] || data.locations[0];
                           const defaultBank = data.banks[0] || "BCA";
+                          const locationOptions = (scopedLocs.length > 0 ? scopedLocs : data.locations)
+                            .filter((l) => l.active)
+                            .map((l) => l.nama);
+                          const bankOptions = data.banks.length > 0 ? data.banks : ["BCA", "BRI", "BNI", "Mandiri"];
                           if (importMode === "cepat") {
                             await downloadExcel({
                               filename: "template_import_karyawan_cepat.xlsx",
                               sheetName: "Template Cepat",
+                              includeGuide: true,
                               columns: [
-                                { header: "nik", kind: "text", minWidth: 20 },
-                                { header: "no_kk", kind: "text", minWidth: 20 },
-                                { header: "nama", kind: "text", minWidth: 24 },
-                                { header: "lokasi", kind: "text", minWidth: 22 },
-                                { header: "bank", kind: "text", minWidth: 12 },
-                                { header: "no_rek", kind: "text", minWidth: 20 },
-                                { header: "no_hp", kind: "text", minWidth: 16 },
-                                { header: "tgl_join", kind: "date", minWidth: 14 },
+                                {
+                                  header: "nik",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: true,
+                                  note: "Tepat 16 digit angka KTP tanpa spasi/tanda baca (harus unik).",
+                                  example: "3204120102990021",
+                                },
+                                {
+                                  header: "no_kk",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: false,
+                                  note: "16 digit angka No. KK (kosongkan = otomatis mengikuti NIK).",
+                                  example: "3204120102990099",
+                                },
+                                {
+                                  header: "nama",
+                                  kind: "text",
+                                  minWidth: 24,
+                                  required: true,
+                                  note: "Nama lengkap karyawan sesuai KTP.",
+                                  example: "Ilham Maulana",
+                                },
+                                {
+                                  header: "lokasi",
+                                  kind: "text",
+                                  minWidth: 26,
+                                  required: false,
+                                  note: "Pilih nama/kode lokasi penempatan di sistem (kosongkan = lokasi default pertama).",
+                                  options: locationOptions,
+                                  example: defaultLoc?.nama || "DC JNT KATAPANG",
+                                },
+                                {
+                                  header: "bank",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Pilih nama bank transfer gaji (kosongkan jika belum ada rekening).",
+                                  options: bankOptions,
+                                  example: defaultBank,
+                                },
+                                {
+                                  header: "no_rek",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: false,
+                                  note: "Nomor rekening bank 6–20 digit angka tanpa spasi (kosongkan jika belum ada).",
+                                  example: "2820410099",
+                                },
+                                {
+                                  header: "no_hp",
+                                  kind: "text",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Nomor HP/WhatsApp aktif 10–15 digit angka (awalan 08...).",
+                                  example: "081220110021",
+                                },
+                                {
+                                  header: "tgl_join",
+                                  kind: "date",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Tanggal mulai kerja format YYYY-MM-DD atau DD/MM/YYYY (kosongkan = hari ini).",
+                                  example: TODAY_DATE,
+                                },
                               ],
                               rows: [
                                 [
@@ -2703,56 +3227,350 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                               preformatBlankRows: 200,
                               autoFilter: false,
                             });
-                            showToast("Template Import Cepat (.xlsx) berhasil diunduh.");
+                            showToast("Template Import Cepat (.xlsx) beserta catatan & panduan berhasil diunduh.");
                           } else {
                             const locShifts = getShiftsForLocation(data.shifts, defaultLoc);
-                            const locStruct = (data.salaryStructures || []).find(
-                              (s) => s.active && (!s.lokasiId || s.lokasiId === defaultLoc?.id)
+                            const activeStructs = (data.salaryStructures || []).filter((s) => s.active);
+                            const locStruct = activeStructs.find(
+                              (s) => !s.lokasiId || s.lokasiId === defaultLoc?.id
                             );
                             const defRule = resolveLocationDefaultWorkRule(data.workRules, defaultLoc);
+                            const structOptions = ["Default", ...activeStructs.map((s) => s.nama)];
+                            const workRuleOptions = ["Default", ...data.workRules.map((w) => w.nama)];
+                            const shiftOptions = ["Default", ...data.shifts.map((sh) => sh.nama)];
                             await downloadExcel({
                               filename: "template_import_karyawan_lengkap_39_kolom.xlsx",
                               sheetName: "Template Lengkap",
+                              includeGuide: true,
                               columns: [
-                                { header: "no_id", kind: "text", minWidth: 12 },
-                                { header: "nama", kind: "text", minWidth: 24 },
-                                { header: "nik", kind: "text", minWidth: 20 },
-                                { header: "status", kind: "text", minWidth: 11 },
-                                { header: "unit", kind: "text", minWidth: 22 },
-                                { header: "status_pekerja", kind: "text", minWidth: 14 },
-                                { header: "bagian", kind: "text", minWidth: 16 },
-                                { header: "jabatan", kind: "text", minWidth: 18 },
-                                { header: "tgl_join", kind: "date", minWidth: 13 },
-                                { header: "tgl_keluar", kind: "date", minWidth: 13 },
-                                { header: "alasan_keluar", kind: "text", minWidth: 18 },
-                                { header: "tempat_lahir", kind: "text", minWidth: 15 },
-                                { header: "tgl_lahir", kind: "date", minWidth: 13 },
-                                { header: "pendidikan", kind: "text", minWidth: 12 },
-                                { header: "agama", kind: "text", minWidth: 11 },
-                                { header: "jenis_kelamin", kind: "text", minWidth: 12 },
-                                { header: "alamat", kind: "text", minWidth: 32 },
-                                { header: "no_hp", kind: "text", minWidth: 15 },
-                                { header: "email", kind: "text", minWidth: 22 },
-                                { header: "no_kk", kind: "text", minWidth: 20 },
-                                { header: "ibu_kandung", kind: "text", minWidth: 18 },
-                                { header: "ptkp", kind: "text", minWidth: 9 },
-                                { header: "bank", kind: "text", minWidth: 11 },
-                                { header: "no_rek", kind: "text", minWidth: 18 },
-                                { header: "nama_rek", kind: "text", minWidth: 20 },
-                                { header: "ukuran_baju", kind: "text", minWidth: 12 },
-                                { header: "seragam", kind: "text", minWidth: 10 },
-                                { header: "name_tag", kind: "text", minWidth: 10 },
-                                { header: "bpjs_tk_segmen", kind: "text", minWidth: 15 },
-                                { header: "no_bpjs_tk", kind: "text", minWidth: 16 },
-                                { header: "bpjs_kes_status", kind: "text", minWidth: 15 },
-                                { header: "no_bpjs_kes", kind: "text", minWidth: 16 },
-                                { header: "struktur_gaji", kind: "text", minWidth: 22 },
-                                { header: "skema_kerja", kind: "text", minWidth: 20 },
-                                { header: "shift_default", kind: "text", minWidth: 16 },
-                                { header: "no_kontrak", kind: "text", minWidth: 18 },
-                                { header: "mulai_kontrak", kind: "date", minWidth: 14 },
-                                { header: "berakhir_kontrak", kind: "date", minWidth: 14 },
-                                { header: "kuota_cuti", kind: "text", minWidth: 10 },
+                                {
+                                  header: "no_id",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Nomor ID / No. Scan / NIP internal karyawan (bebas, boleh dikosongkan).",
+                                  example: "10042",
+                                },
+                                {
+                                  header: "nama",
+                                  kind: "text",
+                                  minWidth: 24,
+                                  required: true,
+                                  note: "Nama lengkap karyawan sesuai KTP.",
+                                  example: "Ilham Maulana",
+                                },
+                                {
+                                  header: "nik",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: true,
+                                  note: "Tepat 16 digit angka NIK KTP tanpa spasi (harus unik, belum terdaftar).",
+                                  example: "3204120102990021",
+                                },
+                                {
+                                  header: "status",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Status kerja karyawan (default: Aktif).",
+                                  options: [...EMPLOYEE_STATUS_OPTIONS],
+                                  example: "Aktif",
+                                },
+                                {
+                                  header: "unit",
+                                  kind: "text",
+                                  minWidth: 26,
+                                  required: false,
+                                  note: "Pilih nama/kode unit atau lokasi penempatan di sistem (kosongkan = lokasi default).",
+                                  options: locationOptions,
+                                  example: defaultLoc?.nama || "DC JNT KATAPANG",
+                                },
+                                {
+                                  header: "status_pekerja",
+                                  kind: "text",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Jenis hubungan kerja: PKWT (Kontrak), PKWTT (Tetap), atau Harian (Lepas).",
+                                  options: CONTRACT_TYPE_OPTIONS.map((o) => o.value),
+                                  example: "PKWT",
+                                },
+                                {
+                                  header: "bagian",
+                                  kind: "text",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Nama divisi / departemen / bagian kerja.",
+                                  example: "Operasional",
+                                },
+                                {
+                                  header: "jabatan",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: false,
+                                  note: "Nama posisi / jabatan karyawan.",
+                                  example: "Operator Gudang",
+                                },
+                                {
+                                  header: "tgl_join",
+                                  kind: "date",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Tanggal masuk kerja format YYYY-MM-DD atau DD/MM/YYYY (kosongkan = hari ini).",
+                                  example: TODAY_DATE,
+                                },
+                                {
+                                  header: "tgl_keluar",
+                                  kind: "date",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Tanggal keluar/OFF format YYYY-MM-DD atau DD/MM/YYYY (khusus status Resign/Nonaktif; kosongkan jika Aktif).",
+                                  example: "",
+                                },
+                                {
+                                  header: "alasan_keluar",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: false,
+                                  note: "Alasan keluar / cuti / nonaktif (kosongkan jika status Aktif).",
+                                  example: "",
+                                },
+                                {
+                                  header: "tempat_lahir",
+                                  kind: "text",
+                                  minWidth: 20,
+                                  required: true,
+                                  note: "Kota/kabupaten tempat lahir sesuai KTP.",
+                                  example: "Bandung",
+                                },
+                                {
+                                  header: "tgl_lahir",
+                                  kind: "date",
+                                  minWidth: 20,
+                                  required: true,
+                                  note: "Tanggal lahir format YYYY-MM-DD atau DD/MM/YYYY (usia dihitung otomatis oleh sistem).",
+                                  example: "1998-05-10",
+                                },
+                                {
+                                  header: "pendidikan",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Pendidikan terakhir (default: SMA/SMK).",
+                                  options: [...EDUCATION_OPTIONS],
+                                  example: "SMA/SMK",
+                                },
+                                {
+                                  header: "agama",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Agama sesuai KTP (dipakai juga untuk referensi THR keagamaan).",
+                                  options: [...RELIGION_OPTIONS],
+                                  example: "Islam",
+                                },
+                                {
+                                  header: "jenis_kelamin",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Isi L (Laki-laki) atau P (Perempuan).",
+                                  options: GENDER_OPTIONS.map((g) => g.value),
+                                  example: "L",
+                                },
+                                {
+                                  header: "alamat",
+                                  kind: "text",
+                                  minWidth: 34,
+                                  required: true,
+                                  note: "Alamat lengkap domisili / sesuai KTP.",
+                                  example: "Jl. Raya Katapang No. 12, Kab. Bandung",
+                                },
+                                {
+                                  header: "no_hp",
+                                  kind: "text",
+                                  minWidth: 20,
+                                  required: true,
+                                  note: "Nomor HP/WhatsApp aktif 10–15 digit angka (awalan 08...).",
+                                  example: "081220110021",
+                                },
+                                {
+                                  header: "email",
+                                  kind: "text",
+                                  minWidth: 24,
+                                  required: false,
+                                  note: "Alamat email karyawan (boleh dikosongkan).",
+                                  example: "ilham@contoh.id",
+                                },
+                                {
+                                  header: "no_kk",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: true,
+                                  note: "Tepat 16 digit angka Nomor Kartu Keluarga tanpa spasi.",
+                                  example: "3204120102990099",
+                                },
+                                {
+                                  header: "ibu_kandung",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: true,
+                                  note: "Nama lengkap ibu kandung (untuk keperluan administrasi HR & BPJS).",
+                                  example: "Siti Aminah",
+                                },
+                                {
+                                  header: "ptkp",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Status pajak PPh 21 (default: TK/0). TK=Tidak Kawin, K=Kawin, angka=jumlah tanggungan.",
+                                  options: [...PTKP_OPTIONS],
+                                  example: "TK/0",
+                                },
+                                {
+                                  header: "bank",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Pilih nama bank transfer gaji (kosongkan jika belum ada rekening).",
+                                  options: bankOptions,
+                                  example: defaultBank,
+                                },
+                                {
+                                  header: "no_rek",
+                                  kind: "text",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Nomor rekening bank 6–20 digit angka tanpa spasi (kosongkan jika belum ada).",
+                                  example: "2820410099",
+                                },
+                                {
+                                  header: "nama_rek",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: false,
+                                  note: "Nama pemilik rekening sesuai buku tabungan (kosongkan jika sama/belum ada).",
+                                  example: "Ilham Maulana",
+                                },
+                                {
+                                  header: "ukuran_baju",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Ukuran seragam/baju kerja.",
+                                  options: [...SHIRT_SIZE_OPTIONS],
+                                  example: "L",
+                                },
+                                {
+                                  header: "seragam",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Status terima seragam kerja (Sudah / Belum).",
+                                  options: ["Sudah", "Belum"],
+                                  example: "Sudah",
+                                },
+                                {
+                                  header: "name_tag",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Status terima ID Card / Name Tag (Sudah / Belum).",
+                                  options: ["Sudah", "Belum"],
+                                  example: "Sudah",
+                                },
+                                {
+                                  header: "bpjs_tk_segmen",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: false,
+                                  note: "Segmen BPJS TK: PU (Penerima Upah), BPU (Bukan Penerima Upah), atau Belum.",
+                                  options: ["PU", "BPU", "Belum"],
+                                  example: "PU",
+                                },
+                                {
+                                  header: "no_bpjs_tk",
+                                  kind: "text",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Nomor kartu BPJS Ketenagakerjaan / KPJ (isi jika sudah terdaftar).",
+                                  example: "23045678901",
+                                },
+                                {
+                                  header: "bpjs_kes_status",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: false,
+                                  note: "Status BPJS Kesehatan: PPU (Perusahaan), Mandiri/PBI, atau Belum.",
+                                  options: ["PPU", "Mandiri/PBI", "Belum"],
+                                  example: "PPU",
+                                },
+                                {
+                                  header: "no_bpjs_kes",
+                                  kind: "text",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Nomor kartu BPJS Kesehatan (isi jika sudah terdaftar).",
+                                  example: "0001234567890",
+                                },
+                                {
+                                  header: "struktur_gaji",
+                                  kind: "text",
+                                  minWidth: 26,
+                                  required: false,
+                                  note: "Pilih nama Struktur Gaji di sistem (kosongkan atau pilih Default untuk ikuti lokasi).",
+                                  options: structOptions,
+                                  example: locStruct?.nama || "Default",
+                                },
+                                {
+                                  header: "skema_kerja",
+                                  kind: "text",
+                                  minWidth: 24,
+                                  required: false,
+                                  note: "Pilih nama Skema Kerja/Upah di sistem (kosongkan atau pilih Default untuk ikuti lokasi).",
+                                  options: workRuleOptions,
+                                  example: defRule?.nama || "Default",
+                                },
+                                {
+                                  header: "shift_default",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: false,
+                                  note: "Pilih nama Shift bawaan karyawan (kosongkan = shift pertama lokasi).",
+                                  options: shiftOptions,
+                                  example: locShifts[0]?.nama || data.shifts[0]?.nama || "Default",
+                                },
+                                {
+                                  header: "no_kontrak",
+                                  kind: "text",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Nomor surat kontrak PKWT/PKWTT (boleh dikosongkan).",
+                                  example: "PKWT/2026/001",
+                                },
+                                {
+                                  header: "mulai_kontrak",
+                                  kind: "date",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Tanggal mulai kontrak format YYYY-MM-DD atau DD/MM/YYYY (boleh kosong).",
+                                  example: TODAY_DATE,
+                                },
+                                {
+                                  header: "berakhir_kontrak",
+                                  kind: "date",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Tanggal berakhir kontrak PKWT format YYYY-MM-DD atau DD/MM/YYYY (kosongkan jika PKWTT/tetap).",
+                                  example: "",
+                                },
+                                {
+                                  header: "kuota_cuti",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Jatah cuti tahunan berupa angka 0–60 hari (kosongkan = default perusahaan).",
+                                  example: String(data.settings.defaultAnnualLeaveQuota ?? 12),
+                                },
                               ],
                               rows: [
                                 [
@@ -2800,7 +3618,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                               preformatBlankRows: 200,
                               autoFilter: false,
                             });
-                            showToast("Template Import Lengkap 39 Kolom (.xlsx) berhasil diunduh.");
+                            showToast("Template Import Lengkap 39 Kolom (.xlsx) beserta catatan & panduan berhasil diunduh.");
                           }
                         } catch {
                           showToast("Gagal membuat template Excel.");
@@ -2811,22 +3629,72 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                       <Download className="w-4 h-4" />
                       {importMode === "cepat" ? "Download Template Cepat" : "Download Template Lengkap"}
                     </button>
-                    <button
-                      type="button"
-                      disabled={importRows.length === 0}
-                      onClick={() => {
-                        const res = importEmployeesFromExcel(importRows, { mode: importMode });
-                        if (res.errors.length > 0) {
-                          setImportResultErrors(res.errors);
-                          if (res.added > 0) setImportRows([]);
-                        } else {
-                          setShowImport(false);
-                        }
-                      }}
-                      className="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
-                    >
-                      Konfirmasi Import
-                    </button>
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
+                      {importRows.length > 0 && importInvalidCount > 0 ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={importValidCount === 0}
+                            onClick={() => {
+                              const res = importEmployeesFromExcel(importRows, {
+                                mode: importMode,
+                                policy: "valid_only",
+                              });
+                              if (res.added > 0) {
+                                setImportRows([]);
+                                setImportFileName("");
+                                setImportInputKey((k) => k + 1);
+                                setShowImport(false);
+                              } else if (res.errors.length > 0) {
+                                setImportResultErrors(res.errors);
+                              }
+                            }}
+                            className="px-3.5 py-2 rounded-md border border-brand bg-white text-brand font-semibold hover:bg-brand/5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                          >
+                            Masukan yang Berhasil Saja ({importValidCount})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = importEmployeesFromExcel(importRows, {
+                                mode: importMode,
+                                policy: "include_invalid",
+                              });
+                              if (res.added > 0) {
+                                setImportRows([]);
+                                setImportFileName("");
+                                setImportInputKey((k) => k + 1);
+                                setShowImport(false);
+                              }
+                            }}
+                            className="px-4 py-2 rounded-md bg-amber-600 text-white font-semibold hover:bg-amber-700 cursor-pointer whitespace-nowrap"
+                          >
+                            Tetap Masukan Semua ({validatedImportRows.length})
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={importRows.length === 0}
+                          onClick={() => {
+                            const res = importEmployeesFromExcel(importRows, {
+                              mode: importMode,
+                              policy: "valid_only",
+                            });
+                            if (res.errors.length > 0) {
+                              setImportResultErrors(res.errors);
+                              if (res.added > 0) setImportRows([]);
+                            } else {
+                              setShowImport(false);
+                            }
+                          }}
+                          className="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                        >
+                          {importValidCount > 0 ? `Konfirmasi Import (${importValidCount})` : "Konfirmasi Import"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </>
               )}

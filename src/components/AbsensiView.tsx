@@ -114,7 +114,7 @@ export function AbsensiView({
     initialTab === "shift" ? "master" : "roster"
   );
   const [dStr, setDStr] = useState(initialDate || TODAY_DATE);
-  const [locId, setLocId] = useState(isKorlap ? session.lokasiId || "loc-1" : initialLokasi || scopedLocs[0]?.id || "loc-1");
+  const [locId, setLocId] = useState(isKorlap ? session.lokasiId || "" : initialLokasi || scopedLocs[0]?.id || "");
   const [rosterMonday, setRosterMonday] = useState(() => getWeekMondayIso(TODAY_DATE));
   const [expandedRosterIds, setExpandedRosterIds] = useState<string[]>([]);
 
@@ -136,7 +136,7 @@ export function AbsensiView({
   const [lapPreset, setLapPreset] = useState<"hari_ini" | "minggu_ini" | "bulan_ini" | "custom">("bulan_ini");
   const [lapDari, setLapDari] = useState(`${CURRENT_PERIOD}-01`);
   const [lapSampai, setLapSampai] = useState(TODAY_DATE);
-  const [lapLokasi, setLapLokasi] = useState(isKorlap ? session.lokasiId || "loc-1" : "");
+  const [lapLokasi, setLapLokasi] = useState(isKorlap ? session.lokasiId || "" : "");
   const [lapStatusFilter, setLapStatusFilter] = useState<
     "all" | "hadir" | "telat" | "lembur" | "izin_sakit" | "libur"
   >("all");

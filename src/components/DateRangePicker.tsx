@@ -174,13 +174,25 @@ function CalendarMonthHeader({
   onNext: () => void;
   onJump: (year: number, month: number) => void;
 }) {
-  const [pickerMode, setPickerMode] = useState(false);
+  const [pickerView, setPickerView] = useState<"none" | "month" | "year">("none");
   const currentYear = parseIso(TODAY_DATE).year;
-  const years = useMemo(() => {
+  const minYear = 1940;
+  const maxYear = currentYear + 20;
+  const [decadeStart, setDecadeStart] = useState(() => Math.floor(viewYear / 12) * 12);
+
+  useEffect(() => {
+    setDecadeStart(Math.floor(viewYear / 12) * 12);
+  }, [viewYear]);
+
+  const yearGrid = useMemo(() => {
     const arr: number[] = [];
-    for (let y = currentYear - 3; y <= currentYear + 1; y++) arr.push(y);
+    for (let y = decadeStart; y < decadeStart + 12; y++) {
+      arr.push(y);
+    }
     return arr;
-  }, [currentYear]);
+  }, [decadeStart]);
+
+  const isOpen = pickerView !== "none";
 
   return (
     <div className="space-y-2">
@@ -195,14 +207,14 @@ function CalendarMonthHeader({
         </button>
         <button
           type="button"
-          onClick={() => setPickerMode((v) => !v)}
+          onClick={() => setPickerView((v) => (v === "none" ? "month" : "none"))}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-slate-100 text-sm font-semibold text-slate-900 cursor-pointer transition"
         >
           <span>
             {MONTHS_ID[viewMonth]} {viewYear}
           </span>
           <ChevronDown
-            className={`w-3.5 h-3.5 text-slate-400 transition-transform ${pickerMode ? "rotate-180" : ""}`}
+            className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
           />
         </button>
         <button
@@ -215,23 +227,35 @@ function CalendarMonthHeader({
         </button>
       </div>
 
-      {pickerMode && (
+      {pickerView === "month" && (
         <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-          <div className="flex items-center justify-between gap-1">
-            {years.map((y) => (
-              <button
-                key={y}
-                type="button"
-                onClick={() => onJump(y, viewMonth)}
-                className={`flex-1 py-1 rounded-md text-xs font-semibold tabular cursor-pointer transition ${
-                  y === viewYear
-                    ? "bg-brand text-white"
-                    : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                {y}
-              </button>
-            ))}
+          <div className="flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              onClick={() => onJump(Math.max(minYear, viewYear - 1), viewMonth)}
+              disabled={viewYear <= minYear}
+              aria-label="Tahun sebelumnya"
+              className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPickerView("year")}
+              className="flex-1 py-1 px-2.5 rounded-md bg-white border border-slate-200 hover:border-brand/50 text-xs font-bold text-slate-800 tabular inline-flex items-center justify-center gap-1 cursor-pointer transition"
+            >
+              <span>Tahun {viewYear}</span>
+              <ChevronDown className="w-3 h-3 text-slate-400" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onJump(Math.min(maxYear, viewYear + 1), viewMonth)}
+              disabled={viewYear >= maxYear}
+              aria-label="Tahun berikutnya"
+              className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
           </div>
           <div className="grid grid-cols-4 gap-1">
             {MONTHS_SHORT_ID.map((mLabel, idx) => (
@@ -240,7 +264,7 @@ function CalendarMonthHeader({
                 type="button"
                 onClick={() => {
                   onJump(viewYear, idx);
-                  setPickerMode(false);
+                  setPickerView("none");
                 }}
                 className={`py-1.5 rounded-md text-xs font-medium cursor-pointer transition ${
                   idx === viewMonth
@@ -251,6 +275,61 @@ function CalendarMonthHeader({
                 {mLabel}
               </button>
             ))}
+          </div>
+        </div>
+      )}
+
+      {pickerView === "year" && (
+        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <div className="flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              onClick={() => setDecadeStart((d) => Math.max(minYear, d - 12))}
+              disabled={decadeStart <= minYear}
+              aria-label="12 tahun sebelumnya"
+              className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPickerView("month")}
+              className="text-xs font-bold text-slate-800 tabular px-2 py-1 rounded-md hover:bg-slate-200/70 cursor-pointer"
+            >
+              {yearGrid[0]} – {yearGrid[yearGrid.length - 1]}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDecadeStart((d) => Math.min(maxYear - 11, d + 12))}
+              disabled={decadeStart + 11 >= maxYear}
+              aria-label="12 tahun berikutnya"
+              className="w-7 h-7 rounded-md border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="grid grid-cols-4 gap-1">
+            {yearGrid.map((y) => {
+              const outOfRange = y < minYear || y > maxYear;
+              return (
+                <button
+                  key={y}
+                  type="button"
+                  disabled={outOfRange}
+                  onClick={() => {
+                    onJump(y, viewMonth);
+                    setPickerView("month");
+                  }}
+                  className={`py-1.5 rounded-md text-xs font-semibold tabular cursor-pointer transition disabled:opacity-30 ${
+                    y === viewYear
+                      ? "bg-brand text-white"
+                      : "bg-white border border-slate-200/80 text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  {y}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -613,20 +692,26 @@ export function SingleDatePicker({
   ariaLabel = "Pilih tanggal",
   placeholder = "Pilih Tanggal",
   allowClear = false,
+  clearLabel,
+  disabled = false,
   align = "left",
-  title = "Pilih Tanggal Absensi",
+  title = "Pilih Tanggal",
   className = "w-full lg:w-48",
   heightClass = "h-[var(--field-h)]",
+  borderClass,
 }: {
   value: string;
   onChange: (iso: string) => void;
   ariaLabel?: string;
   placeholder?: string;
   allowClear?: boolean;
+  clearLabel?: string;
+  disabled?: boolean;
   align?: "left" | "right";
   title?: string;
   className?: string;
   heightClass?: string;
+  borderClass?: string;
 }) {
   const [open, setOpen] = useState(false);
   const initialView = parseIso(value || TODAY_DATE);
@@ -635,6 +720,10 @@ export function SingleDatePicker({
   const [popPos, setPopPos] = useState<{ top: number; left: number } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (disabled && open) setOpen(false);
+  }, [disabled, open]);
 
   useEffect(() => {
     if (open) {
@@ -650,7 +739,7 @@ export function SingleDatePicker({
       if (!containerRef.current) return;
       const rect = containerRef.current.getBoundingClientRect();
       const panelW = 320;
-      const panelH = 360;
+      const panelH = 395;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       let left = align === "right" ? rect.right - panelW : rect.left;
@@ -725,7 +814,7 @@ export function SingleDatePicker({
           <X className="w-4 h-4" />
         </button>
       </div>
-      <div className="p-3.5 sm:p-4 space-y-3">
+      <div className="p-3.5 safe-pb-lg sm:p-4 space-y-3">
         <CalendarMonthHeader
           viewYear={viewYear}
           viewMonth={viewMonth}
@@ -783,7 +872,7 @@ export function SingleDatePicker({
               }}
               className="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
             >
-              {placeholder}
+              {clearLabel || "Kosongkan"}
             </button>
           ) : (
             <button
@@ -816,20 +905,25 @@ export function SingleDatePicker({
     <div ref={containerRef} className="relative min-w-0">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        disabled={disabled}
+        onClick={() => {
+          if (!disabled) setOpen((v) => !v);
+        }}
         aria-expanded={open}
         aria-label={ariaLabel}
-        className={`${className} ${heightClass} inline-flex items-center justify-between gap-1.5 px-2.5 sm:px-3 rounded-md border bg-white text-xs sm:text-[13px] cursor-pointer transition min-w-0 ${
-          open
-            ? "border-brand ring-2 ring-brand/15 text-slate-900"
-            : "border-slate-300 hover:border-brand/60 text-slate-800"
+        className={`${className} ${heightClass} inline-flex items-center justify-between gap-1.5 px-2.5 sm:px-3 rounded-md border text-xs sm:text-[13px] transition min-w-0 ${
+          disabled
+            ? "bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed"
+            : open
+              ? "bg-white border-brand ring-2 ring-brand/15 text-slate-900 cursor-pointer"
+              : `bg-white ${borderClass || "border-slate-300 hover:border-brand/60"} text-slate-800 cursor-pointer`
         }`}
       >
         <span className="inline-flex items-center gap-1.5 sm:gap-2 min-w-0">
-          <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-brand shrink-0" />
+          <Calendar className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${disabled ? "text-slate-400" : "text-brand"}`} />
           <span
             className={`tabular truncate ${
-              value ? "font-medium text-slate-900" : "font-normal text-slate-500"
+              value && !disabled ? "font-medium text-slate-900" : "font-normal text-slate-500"
             }`}
           >
             {value ? fmtShortDate(value) : placeholder}
@@ -841,11 +935,12 @@ export function SingleDatePicker({
       </button>
 
       {open &&
+        !disabled &&
         typeof document !== "undefined" &&
         createPortal(
           <>
             <div
-              className="sm:hidden fixed inset-0 z-[70] bg-slate-900/45 backdrop-blur-[2px] flex items-end justify-center overflow-hidden overscroll-none"
+              className="sm:hidden fixed inset-0 z-[90] bg-slate-900/45 backdrop-blur-[2px] flex items-end justify-center overflow-hidden overscroll-none"
               onClick={(e) => {
                 if (e.target === e.currentTarget) setOpen(false);
               }}
@@ -856,7 +951,7 @@ export function SingleDatePicker({
               <div
                 ref={popoverRef}
                 style={{ top: popPos.top, left: popPos.left }}
-                className="hidden sm:block fixed z-[70]"
+                className="hidden sm:block fixed z-[90]"
               >
                 {panelContent}
               </div>

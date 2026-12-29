@@ -1503,7 +1503,7 @@ export function StaffManagementPanel() {
                       </>
                     )}
                     <div className="text-[11px] text-slate-500">
-                      Format kolom <strong>tunjangan</strong>: <code>Tunjangan Jabatan:500000; Tunjangan Makan:300000</code> (kosongkan bila Rp 0). Kolom multi-lokasi dipisah titik koma (<code>;</code>).
+                      File template sudah memuat <strong>catatan pengisian pada setiap kolom</strong> (baris ke-2 kuning, otomatis dilewati saat unggah), <strong>dropdown pilihan Excel</strong> (role, lokasi, mode GPS, bank, Ya/Tidak), serta sheet <strong>Panduan Pengisian &amp; Daftar Pilihan</strong>. Format <strong>tunjangan</strong>: <code>Tunjangan Jabatan:500000; Tunjangan Makan:300000</code>.
                     </div>
                   </div>
 
@@ -1669,21 +1669,97 @@ export function StaffManagementPanel() {
                           const hqLoc =
                             data.locations.find((l) => l.id === defaultHqId) || data.locations[0];
                           const defaultBank = data.banks[0] || "BCA";
+                          const allLocNames = data.locations.filter((l) => l.active).map((l) => l.nama);
+                          const bankOptions = data.banks.length > 0 ? data.banks : ["BCA", "BRI", "BNI", "Mandiri"];
+                          const roleOptions = ["super_admin", "hr_admin", "korlap", "finance"];
                           if (staffImportMode === "cepat") {
                             await downloadExcel({
                               filename: "template_import_staff_tetap_cepat.xlsx",
                               sheetName: "Staff Tetap Cepat",
+                              includeGuide: true,
                               columns: [
-                                { header: "nama", kind: "text", minWidth: 24 },
-                                { header: "jabatan", kind: "text", minWidth: 22 },
-                                { header: "nik", kind: "text", minWidth: 20 },
-                                { header: "password", kind: "text", minWidth: 14 },
-                                { header: "role", kind: "text", minWidth: 14 },
-                                { header: "no_hp", kind: "text", minWidth: 16 },
-                                { header: "gaji_pokok_bulanan", kind: "currency", minWidth: 18 },
-                                { header: "tunjangan", kind: "text", minWidth: 34 },
-                                { header: "bank", kind: "text", minWidth: 12 },
-                                { header: "no_rek", kind: "text", minWidth: 20 },
+                                {
+                                  header: "nama",
+                                  kind: "text",
+                                  minWidth: 24,
+                                  required: true,
+                                  note: "Nama lengkap staff internal / karyawan tetap.",
+                                  example: "Rina Kartika",
+                                },
+                                {
+                                  header: "jabatan",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: true,
+                                  note: "Jabatan / posisi kerja staff.",
+                                  example: "Staff HRD & Rekrutmen",
+                                },
+                                {
+                                  header: "nik",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: true,
+                                  note: "Tepat 16 digit angka NIK KTP (dipakai sebagai ID Login & data karyawan, harus unik).",
+                                  example: "3273010101960011",
+                                },
+                                {
+                                  header: "password",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: true,
+                                  note: "Kata sandi login awal minimal 4 karakter.",
+                                  example: "staff123",
+                                },
+                                {
+                                  header: "role",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: true,
+                                  note: "Hak akses: super_admin (Admin Perusahaan), hr_admin (Admin HR), korlap (Korlap), finance (Admin Keuangan).",
+                                  options: roleOptions,
+                                  example: "hr_admin",
+                                },
+                                {
+                                  header: "no_hp",
+                                  kind: "text",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Nomor HP/WhatsApp aktif 10–15 digit angka (awalan 08...).",
+                                  example: "081220110088",
+                                },
+                                {
+                                  header: "gaji_pokok_bulanan",
+                                  kind: "currency",
+                                  minWidth: 22,
+                                  required: true,
+                                  note: "Gaji pokok bulanan berupa angka bulat tanpa titik/Rp (wajib > 0).",
+                                  example: "4500000",
+                                },
+                                {
+                                  header: "tunjangan",
+                                  kind: "text",
+                                  minWidth: 34,
+                                  required: false,
+                                  note: "Format Nama:Nominal dipisah titik koma (;) — kosongkan bila Rp 0.",
+                                  example: "Tunjangan Jabatan:500000; Tunjangan Makan:300000",
+                                },
+                                {
+                                  header: "bank",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Pilih nama bank penerima gaji.",
+                                  options: bankOptions,
+                                  example: defaultBank,
+                                },
+                                {
+                                  header: "no_rek",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: false,
+                                  note: "Nomor rekening bank 6–20 digit angka tanpa spasi.",
+                                  example: "2820410088",
+                                },
                               ],
                               rows: [
                                 [
@@ -1702,31 +1778,174 @@ export function StaffManagementPanel() {
                               preformatBlankRows: 100,
                               autoFilter: false,
                             });
-                            showToast("Template Import Cepat Karyawan Tetap (.xlsx) berhasil diunduh.");
+                            showToast("Template Import Cepat Karyawan Tetap (.xlsx) beserta catatan & panduan berhasil diunduh.");
                           } else {
                             await downloadExcel({
                               filename: "template_import_staff_tetap_lengkap.xlsx",
                               sheetName: "Staff Tetap Lengkap",
+                              includeGuide: true,
                               columns: [
-                                { header: "nama", kind: "text", minWidth: 24 },
-                                { header: "jabatan", kind: "text", minWidth: 22 },
-                                { header: "no_hp", kind: "text", minWidth: 16 },
-                                { header: "nik", kind: "text", minWidth: 20 },
-                                { header: "password", kind: "text", minWidth: 14 },
-                                { header: "role", kind: "text", minWidth: 14 },
-                                { header: "cakupan_lokasi", kind: "text", minWidth: 24 },
-                                { header: "ikut_absensi_payroll", kind: "text", minWidth: 18 },
-                                { header: "lokasi_absen", kind: "text", minWidth: 24 },
-                                { header: "mode_gps", kind: "text", minWidth: 12 },
-                                { header: "lokasi_absen_tambahan", kind: "text", minWidth: 24 },
-                                { header: "gaji_pokok_bulanan", kind: "currency", minWidth: 18 },
-                                { header: "tunjangan", kind: "text", minWidth: 36 },
-                                { header: "lembur_dibayar", kind: "text", minWidth: 14 },
-                                { header: "tarif_lembur_per_jam", kind: "currency", minWidth: 18 },
-                                { header: "ikut_bpjs", kind: "text", minWidth: 12 },
-                                { header: "bank", kind: "text", minWidth: 12 },
-                                { header: "no_rek", kind: "text", minWidth: 20 },
-                                { header: "tgl_join", kind: "date", minWidth: 14 },
+                                {
+                                  header: "nama",
+                                  kind: "text",
+                                  minWidth: 24,
+                                  required: true,
+                                  note: "Nama lengkap staff internal / karyawan tetap.",
+                                  example: "Rina Kartika",
+                                },
+                                {
+                                  header: "jabatan",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: true,
+                                  note: "Jabatan / posisi kerja staff.",
+                                  example: "Staff HRD & Rekrutmen",
+                                },
+                                {
+                                  header: "no_hp",
+                                  kind: "text",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Nomor HP/WhatsApp aktif 10–15 digit angka (awalan 08...).",
+                                  example: "081220110088",
+                                },
+                                {
+                                  header: "nik",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: true,
+                                  note: "Tepat 16 digit angka NIK KTP (ID Login & data karyawan, harus unik).",
+                                  example: "3273010101960011",
+                                },
+                                {
+                                  header: "password",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: true,
+                                  note: "Kata sandi login awal minimal 4 karakter.",
+                                  example: "staff123",
+                                },
+                                {
+                                  header: "role",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: true,
+                                  note: "Hak akses: super_admin (Admin Perusahaan), hr_admin (Admin HR), korlap (Korlap), finance (Admin Keuangan).",
+                                  options: roleOptions,
+                                  example: "hr_admin",
+                                },
+                                {
+                                  header: "cakupan_lokasi",
+                                  kind: "text",
+                                  minWidth: 26,
+                                  required: false,
+                                  note: "Lokasi yang dikelola staff (kosongkan/pilih Semua untuk semua lokasi; multi-lokasi pisah dengan ;).",
+                                  options: ["Semua", ...allLocNames],
+                                  example: "Semua",
+                                },
+                                {
+                                  header: "ikut_absensi_payroll",
+                                  kind: "text",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Ikut absensi & payroll internal? Pilih Ya atau Tidak (default: Ya).",
+                                  options: ["Ya", "Tidak"],
+                                  example: "Ya",
+                                },
+                                {
+                                  header: "lokasi_absen",
+                                  kind: "text",
+                                  minWidth: 26,
+                                  required: false,
+                                  note: "Lokasi utama absensi GPS (kosongkan = Kantor Pusat / HQ).",
+                                  options: allLocNames,
+                                  example: hqLoc?.nama || "Kantor Pusat",
+                                },
+                                {
+                                  header: "mode_gps",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: false,
+                                  note: "Aturan GPS: locked (1 lokasi), multi (beberapa lokasi), mobile (bebas/lapangan).",
+                                  options: ["locked", "multi", "mobile"],
+                                  example: "locked",
+                                },
+                                {
+                                  header: "lokasi_absen_tambahan",
+                                  kind: "text",
+                                  minWidth: 26,
+                                  required: false,
+                                  note: "Khusus mode_gps = multi: daftar lokasi tambahan dipisah titik koma (;) — kosongkan jika bukan multi.",
+                                  options: allLocNames,
+                                  example: "",
+                                },
+                                {
+                                  header: "gaji_pokok_bulanan",
+                                  kind: "currency",
+                                  minWidth: 22,
+                                  required: true,
+                                  note: "Gaji pokok bulanan angka bulat tanpa Rp (wajib > 0 jika ikut_absensi_payroll = Ya).",
+                                  example: "4500000",
+                                },
+                                {
+                                  header: "tunjangan",
+                                  kind: "text",
+                                  minWidth: 36,
+                                  required: false,
+                                  note: "Format Nama:Nominal dipisah titik koma (;) — kosongkan bila Rp 0.",
+                                  example: "Tunjangan Jabatan:500000; Tunjangan Makan:300000",
+                                },
+                                {
+                                  header: "lembur_dibayar",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Apakah lembur dibayar per jam? Pilih Ya atau Tidak (default: Tidak / All-In).",
+                                  options: ["Ya", "Tidak"],
+                                  example: "Tidak",
+                                },
+                                {
+                                  header: "tarif_lembur_per_jam",
+                                  kind: "currency",
+                                  minWidth: 22,
+                                  required: false,
+                                  note: "Tarif lembur per jam angka bulat tanpa Rp (isi 0 jika lembur_dibayar = Tidak).",
+                                  example: "0",
+                                },
+                                {
+                                  header: "ikut_bpjs",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Ikut potongan & iuran BPJS kantor? Pilih Ya atau Tidak (default: Ya).",
+                                  options: ["Ya", "Tidak"],
+                                  example: "Ya",
+                                },
+                                {
+                                  header: "bank",
+                                  kind: "text",
+                                  minWidth: 18,
+                                  required: false,
+                                  note: "Pilih nama bank penerima gaji.",
+                                  options: bankOptions,
+                                  example: defaultBank,
+                                },
+                                {
+                                  header: "no_rek",
+                                  kind: "text",
+                                  minWidth: 22,
+                                  required: false,
+                                  note: "Nomor rekening bank 6–20 digit angka tanpa spasi.",
+                                  example: "2820410088",
+                                },
+                                {
+                                  header: "tgl_join",
+                                  kind: "date",
+                                  minWidth: 20,
+                                  required: false,
+                                  note: "Tanggal mulai kerja format YYYY-MM-DD atau DD/MM/YYYY (kosongkan = hari ini).",
+                                  example: TODAY_DATE,
+                                },
                               ],
                               rows: [
                                 [
@@ -1754,7 +1973,7 @@ export function StaffManagementPanel() {
                               preformatBlankRows: 100,
                               autoFilter: false,
                             });
-                            showToast("Template Import Lengkap Karyawan Tetap (.xlsx) berhasil diunduh.");
+                            showToast("Template Import Lengkap Karyawan Tetap (.xlsx) beserta catatan & panduan berhasil diunduh.");
                           }
                         } catch {
                           showToast("Gagal membuat template Excel.");

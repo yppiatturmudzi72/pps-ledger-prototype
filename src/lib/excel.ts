@@ -6,6 +6,14 @@ export interface ExcelColumnSpec {
   minWidth?: number;
   maxWidth?: number;
   align?: "left" | "center" | "right";
+  /** Tandai apakah kolom wajib diisi (untuk baris catatan & sheet Panduan Pengisian). */
+  required?: boolean;
+  /** Catatan petunjuk pengisian untuk kolom ini (format, aturan, arti kode, atau opsi). */
+  note?: string;
+  /** Daftar pilihan valid (dropdown) — otomatis dibuatkan dropdown Excel & dimasukkan ke sheet Daftar Pilihan. */
+  options?: string[];
+  /** Contoh isi singkat untuk ditampilkan di sheet Panduan Pengisian. */
+  example?: string;
 }
 
 export interface ExcelExportOptions {
@@ -30,6 +38,10 @@ export interface ExcelExportOptions {
   /** Warna judul opsional di atas tabel (baris banner). */
   title?: string;
   subtitle?: string;
+  /** Tampilkan baris catatan pengisian di bawah header, komentar sel, dropdown pilihan, serta sheet Panduan & Daftar Pilihan. */
+  includeGuide?: boolean;
+  /** Daftar poin pengantar opsional pada bagian atas sheet Panduan Pengisian. */
+  guideIntro?: string[];
 }
 
 export const DEFAULT_HEADER_COLOR = "0F2D52"; // --color-brand (navy)
@@ -56,6 +68,61 @@ export function sanitizeSheetName(name?: string): string {
 
 function normalizeColumnSpec(col: string | ExcelColumnSpec): Required<Pick<ExcelColumnSpec, "header">> & ExcelColumnSpec {
   return typeof col === "string" ? { header: col } : col;
+}
+
+function excelColLetter(colNum1Based: number): string {
+  let n = colNum1Based;
+  let out = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out || "A";
+}
+
+function cleanUniqueOptions(options?: string[]): string[] {
+  if (!options || options.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of options) {
+    const v = String(raw || "").trim();
+    if (!v) continue;
+    const key = v.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(v);
+  }
+  return out;
+}
+
+function buildColumnGuideCellText(spec: ExcelColumnSpec, cleanOpts: string[]): string {
+  const tag = spec.required ? "[WAJIB]" : "[OPSIONAL]";
+  const parts: string[] = [];
+  if (spec.note && spec.note.trim()) {
+    parts.push(spec.note.trim());
+  }
+  if (cleanOpts.length > 0) {
+    const shown = cleanOpts.slice(0, 8).join(" | ");
+    const extra = cleanOpts.length > 8 ? ` | +${cleanOpts.length - 8} lainnya (lihat sheet Daftar Pilihan)` : "";
+    const optLine = `Pilihan: ${shown}${extra}`;
+    if (!parts.some((p) => p.toLowerCase().includes("pilihan:"))) {
+      parts.push(optLine);
+    }
+  }
+  if (parts.length === 0) {
+    return `${tag} Isi sesuai kolom ${spec.header}.`;
+  }
+  return `${tag} ${parts.join("\n")}`;
+}
+
+function isGuideNoteRow(values: string[]): boolean {
+  const nonEmpty = values.map((v) => v.trim()).filter(Boolean);
+  if (nonEmpty.length === 0) return false;
+  const tagMatches = nonEmpty.filter((v) =>
+    /^\[(WAJIB|OPSIONAL|CATATAN|PETUNJUK|INFO|CONTOH)\]/i.test(v)
+  ).length;
+  return tagMatches >= Math.max(2, Math.ceil(nonEmpty.length * 0.4));
 }
 
 function inferColumnKind(header: string, samples: (string | number | null | undefined)[]): ExcelColumnKind {
@@ -258,6 +325,60 @@ export async function downloadExcel(opts: ExcelExportOptions): Promise<void> {
     cell.border = thinBorder("0A213D");
   });
 
+  const hasGuide = Boolean(opts.includeGuide || colSpecs.some((s) => Boolean(s.note || (s.options && s.options.length > 0))));
+  const cleanOptionsByCol = colSpecs.map((spec) => cleanUniqueOptions(spec.options));
+
+  // Tambahkan catatan (comment/note) pada tiap sel header jika mode panduan aktif
+  if (hasGuide) {
+    colSpecs.forEach((spec, idx) => {
+      const cell = headerRow.getCell(idx + 1);
+      const fullGuide = buildColumnGuideCellText(spec, cleanOptionsByCol[idx]);
+      const exLine = spec.example ? `\nContoh: ${spec.example}` : "";
+      cell.note = `${spec.header}\n${fullGuide}${exLine}`;
+    });
+  }
+
+  // Baris 2 (tepat di bawah header): Baris Catatan / Petunjuk Pengisian per kolom (otomatis dilewati saat import)
+  let dataStartRowIdx = headerRowIdx + 1;
+  let guideRowIdx = 0;
+  if (hasGuide) {
+    guideRowIdx = headerRowIdx + 1;
+    dataStartRowIdx = guideRowIdx + 1;
+    const guideRow = sheet.getRow(guideRowIdx);
+    let maxEstimatedLines = 2;
+
+    colSpecs.forEach((spec, idx) => {
+      const cell = guideRow.getCell(idx + 1);
+      const text = buildColumnGuideCellText(spec, cleanOptionsByCol[idx]);
+      cell.value = text;
+      cell.numFmt = "@";
+      cell.font = {
+        name: "Calibri",
+        size: 8.5,
+        italic: true,
+        color: { argb: spec.required ? "FF92400E" : "FF475569" },
+      };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: spec.required ? "FFFEF3C7" : "FFFFFBEB" },
+      };
+      cell.alignment = { vertical: "top", horizontal: "left", wrapText: true };
+      cell.border = {
+        top: { style: "thin", color: { argb: "FFF59E0B" } },
+        bottom: { style: "medium", color: { argb: "FFF59E0B" } },
+        left: { style: "thin", color: { argb: "FFFDE68A" } },
+        right: { style: "thin", color: { argb: "FFFDE68A" } },
+      };
+
+      const targetW = Math.max(spec.minWidth ?? 18, 22);
+      const lines = text.split(/\r?\n/).reduce((sum, seg) => sum + Math.max(1, Math.ceil(seg.length / Math.max(14, targetW - 2))), 0);
+      if (lines > maxEstimatedLines) maxEstimatedLines = lines;
+    });
+
+    guideRow.height = Math.min(78, Math.max(36, maxEstimatedLines * 12 + 8));
+  }
+
   // Set default numFmt pada definisi kolom agar saat user mengetik/paste NIK baru di template Excel tetap teks
   colSpecs.forEach((spec, idx) => {
     const col = sheet.getColumn(idx + 1);
@@ -275,7 +396,7 @@ export async function downloadExcel(opts: ExcelExportOptions): Promise<void> {
 
   // Isi baris data
   opts.rows.forEach((rowData, rIdx) => {
-    const excelRowIdx = headerRowIdx + 1 + rIdx;
+    const excelRowIdx = dataStartRowIdx + rIdx;
     const row = sheet.getRow(excelRowIdx);
     const isTotal = totalSet.has(rIdx);
     const isHighlight = highlightSet.has(rIdx);
@@ -375,9 +496,10 @@ export async function downloadExcel(opts: ExcelExportOptions): Promise<void> {
   });
 
   // Pra-format baris kosong sebagai teks pada template import supaya user mengetik NIK/No KK tidak jadi E+15
-  if (opts.preformatBlankRows && opts.preformatBlankRows > 0) {
-    const startBlank = headerRowIdx + 1 + opts.rows.length;
-    for (let i = 0; i < opts.preformatBlankRows; i++) {
+  const blankCount = opts.preformatBlankRows && opts.preformatBlankRows > 0 ? opts.preformatBlankRows : 0;
+  if (blankCount > 0) {
+    const startBlank = dataStartRowIdx + opts.rows.length;
+    for (let i = 0; i < blankCount; i++) {
       const r = sheet.getRow(startBlank + i);
       colKinds.forEach((kind, cIdx) => {
         if (kind === "text" || kind === "date") {
@@ -390,14 +512,16 @@ export async function downloadExcel(opts: ExcelExportOptions): Promise<void> {
   // Hitung otomatis lebar kolom agar sesuai isi tanpa terpotong / ###
   colSpecs.forEach((spec, cIdx) => {
     const col = sheet.getColumn(cIdx + 1);
-    const minW = spec.minWidth ?? (colKinds[cIdx] === "integer" ? 7 : 11);
+    const guideFloor = hasGuide ? 20 : 11;
+    const minW = spec.minWidth ?? (colKinds[cIdx] === "integer" ? 7 : guideFloor);
+    const effectiveMinW = hasGuide ? Math.max(minW, 18) : minW;
     const maxW = spec.maxWidth ?? 56;
     const computed = Math.ceil(maxLengths[cIdx] * 1.08) + 4;
-    col.width = Math.min(maxW, Math.max(minW, computed));
+    col.width = Math.min(maxW, Math.max(effectiveMinW, computed));
   });
 
-  // Bekukan baris header agar nyaman saat di-scroll di Excel
-  sheet.views = [{ state: "frozen", ySplit: headerRowIdx }];
+  // Bekukan baris header (+ baris catatan jika ada) agar nyaman saat di-scroll di Excel
+  sheet.views = [{ state: "frozen", ySplit: hasGuide ? guideRowIdx : headerRowIdx }];
 
   // Aktifkan filter otomatis jika tidak ada baris total/ringkasan di bawah
   const enableFilter =
@@ -407,8 +531,184 @@ export async function downloadExcel(opts: ExcelExportOptions): Promise<void> {
   if (enableFilter && colCount > 0) {
     sheet.autoFilter = {
       from: { row: headerRowIdx, column: 1 },
-      to: { row: headerRowIdx + opts.rows.length, column: colCount },
+      to: { row: dataStartRowIdx + opts.rows.length - 1, column: colCount },
     };
+  }
+
+  // Jika mode panduan aktif: buat sheet "Panduan Pengisian" & "Daftar Pilihan" + pasang dropdown validasi di Excel
+  if (hasGuide) {
+    const guideSheet = wb.addWorksheet("Panduan Pengisian");
+    guideSheet.getRow(1).height = 26;
+    guideSheet.mergeCells("A1:E1");
+    const gTitle = guideSheet.getCell("A1");
+    gTitle.value = `PANDUAN PENGISIAN — ${sanitizeSheetName(opts.sheetName).toUpperCase()}`;
+    gTitle.font = { name: "Calibri", size: 13, bold: true, color: { argb: "FFFFFFFF" } };
+    gTitle.fill = { type: "pattern", pattern: "solid", fgColor: { argb: headerArgb } };
+    gTitle.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+
+    const introLines = opts.guideIntro && opts.guideIntro.length > 0
+      ? opts.guideIntro
+      : [
+          "1. Baris ke-2 berwarna kuning pada sheet pertama adalah baris catatan petunjuk pengisian — TIDAK PERLU dihapus, sistem otomatis melewatinya saat file diunggah.",
+          "2. Baris ke-3 berisi 1 contoh data. Anda dapat menimpa atau menghapus baris contoh tersebut lalu mulai mengisi data dari baris ke-3 ke bawah.",
+          "3. Kolom bertanda WAJIB harus diisi; kolom OPSIONAL boleh dikosongkan (sistem akan memakai nilai bawaan).",
+          "4. Kolom berbentuk pilihan (dropdown) sudah dilengkapi menu pilih langsung di sel Excel serta daftar lengkapnya pada sheet 'Daftar Pilihan'.",
+          "5. Format tanggal: YYYY-MM-DD (contoh: 2026-01-15) atau DD/MM/YYYY (contoh: 15/01/2026). Kolom NIK, No KK, No HP, dan No Rekening sudah diformat Teks agar tidak berubah menjadi E+15.",
+        ];
+
+    let gRowIdx = 2;
+    introLines.forEach((line) => {
+      const r = guideSheet.getRow(gRowIdx);
+      guideSheet.mergeCells(gRowIdx, 1, gRowIdx, 5);
+      const c = r.getCell(1);
+      c.value = line;
+      c.font = { name: "Calibri", size: 9.5, color: { argb: "FF334155" } };
+      c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
+      c.alignment = { vertical: "middle", horizontal: "left", wrapText: true, indent: 1 };
+      r.height = line.length > 110 ? 28 : 20;
+      gRowIdx += 1;
+    });
+
+    guideSheet.getRow(gRowIdx).height = 8;
+    gRowIdx += 1;
+
+    const gHeaderRowIdx = gRowIdx;
+    const gHeaderRow = guideSheet.getRow(gHeaderRowIdx);
+    gHeaderRow.height = 24;
+    const guideHeaders = ["No", "Nama Kolom", "Sifat", "Pilihan / Format Isi", "Contoh & Catatan Tambahan"];
+    guideHeaders.forEach((label, i) => {
+      const cell = gHeaderRow.getCell(i + 1);
+      cell.value = label;
+      cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: headerArgb } };
+      cell.alignment = { vertical: "middle", horizontal: i === 0 || i === 2 ? "center" : "left" };
+      cell.border = thinBorder("0A213D");
+    });
+
+    colSpecs.forEach((spec, idx) => {
+      const r = guideSheet.getRow(gHeaderRowIdx + 1 + idx);
+      const optsList = cleanOptionsByCol[idx];
+      const sampleFromRow = opts.rows[0]?.[idx];
+      const exampleText = spec.example ?? (sampleFromRow !== undefined && sampleFromRow !== null && String(sampleFromRow).trim() !== "" ? String(sampleFromRow) : "-");
+      const pilihanText = optsList.length > 0
+        ? `Dropdown: ${optsList.join(" | ")}`
+        : colKinds[idx] === "date"
+          ? "Tanggal (YYYY-MM-DD atau DD/MM/YYYY)"
+          : colKinds[idx] === "currency"
+            ? "Angka bulat Rupiah tanpa titik/Rp"
+            : "Teks bebas";
+      const noteText = [spec.note || `Isian untuk kolom ${spec.header}.`, exampleText && exampleText !== "-" ? `Contoh: ${exampleText}` : ""]
+        .filter(Boolean)
+        .join("\n");
+
+      const vals = [idx + 1, spec.header, spec.required ? "WAJIB" : "OPSIONAL", pilihanText, noteText];
+      vals.forEach((val, cI) => {
+        const cell = r.getCell(cI + 1);
+        cell.value = val;
+        cell.font = {
+          name: "Calibri",
+          size: 9.5,
+          bold: cI === 1 || cI === 2,
+          color: {
+            argb:
+              cI === 2
+                ? spec.required
+                  ? "FFB91C1C"
+                  : "FF475569"
+                : "FF0F172A",
+          },
+        };
+        if (cI === 2) {
+          cell.fill = {
+            type: "pattern",
+            pattern: "solid",
+            fgColor: { argb: spec.required ? "FFFEE2E2" : "FFF1F5F9" },
+          };
+        } else if (idx % 2 === 1) {
+          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
+        }
+        cell.alignment = {
+          vertical: "top",
+          horizontal: cI === 0 || cI === 2 ? "center" : "left",
+          wrapText: true,
+        };
+        cell.border = thinBorder("E2E8F0");
+      });
+
+      const lineCount = Math.max(
+        Math.ceil(pilihanText.length / 42),
+        noteText.split(/\r?\n/).reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / 48)), 0)
+      );
+      r.height = Math.max(22, Math.min(84, lineCount * 14 + 6));
+    });
+
+    guideSheet.getColumn(1).width = 6;
+    guideSheet.getColumn(2).width = 24;
+    guideSheet.getColumn(3).width = 12;
+    guideSheet.getColumn(4).width = 44;
+    guideSheet.getColumn(5).width = 52;
+    guideSheet.views = [{ state: "frozen", ySplit: gHeaderRowIdx }];
+
+    // Sheet 3: "Daftar Pilihan" — menyimpan seluruh pilihan valid untuk dropdown dataValidation di Sheet 1
+    const dropdownCols = colSpecs
+      .map((spec, idx) => ({ spec, idx, options: cleanOptionsByCol[idx] }))
+      .filter((item) => item.options.length > 0);
+
+    if (dropdownCols.length > 0) {
+      const optSheetName = "Daftar Pilihan";
+      const optSheet = wb.addWorksheet(optSheetName);
+      const optHeaderRow = optSheet.getRow(1);
+      optHeaderRow.height = 24;
+
+      const totalValidationRows = Math.max(opts.rows.length + blankCount, 50);
+      const lastDataRowIdx = dataStartRowIdx + totalValidationRows - 1;
+
+      dropdownCols.forEach((item, listColIdx) => {
+        const colNumber = listColIdx + 1;
+        const colLet = excelColLetter(colNumber);
+
+        // Header di sheet Daftar Pilihan
+        const hCell = optHeaderRow.getCell(colNumber);
+        hCell.value = item.spec.header;
+        hCell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+        hCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: headerArgb } };
+        hCell.alignment = { vertical: "middle", horizontal: "left" };
+        hCell.border = thinBorder("0A213D");
+
+        let maxOptLen = item.spec.header.length + 2;
+        item.options.forEach((optVal, oIdx) => {
+          const oCell = optSheet.getRow(oIdx + 2).getCell(colNumber);
+          oCell.value = optVal;
+          oCell.numFmt = "@";
+          oCell.font = { name: "Calibri", size: 9.5, color: { argb: "FF0F172A" } };
+          oCell.border = thinBorder("E2E8F0");
+          if (optVal.length > maxOptLen) maxOptLen = optVal.length;
+        });
+        optSheet.getColumn(colNumber).width = Math.min(44, Math.max(16, maxOptLen + 4));
+
+        // Pasang Excel dropdown list + prompt hint pada sel-sel data Sheet 1
+        const formulaRef = `'${optSheetName}'!$${colLet}$2:$${colLet}$${item.options.length + 1}`;
+        const promptTitle = `${item.spec.required ? "WAJIB" : "OPSIONAL"}: ${item.spec.header}`.slice(0, 32);
+        const promptBody = (
+          item.spec.note ||
+          `Pilih dari daftar: ${item.options.slice(0, 6).join(", ")}`
+        ).slice(0, 245);
+
+        for (let rNum = dataStartRowIdx; rNum <= lastDataRowIdx; rNum++) {
+          sheet.getRow(rNum).getCell(item.idx + 1).dataValidation = {
+            type: "list",
+            allowBlank: true,
+            formulae: [formulaRef],
+            showInputMessage: true,
+            promptTitle,
+            prompt: promptBody,
+            showErrorMessage: false,
+          };
+        }
+      });
+
+      optSheet.views = [{ state: "frozen", ySplit: 1 }];
+    }
   }
 
   const buffer = await wb.xlsx.writeBuffer();
@@ -504,15 +804,22 @@ export async function readExcelFile(file: File): Promise<ParsedExcelSheet> {
   sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
     if (rowNumber <= headerRowNum) return;
     const rec: Record<string, string> = {};
+    const rawVals: string[] = [];
     let hasValue = false;
     for (let c = 1; c <= headers.length; c++) {
       const key = headers[c - 1];
       if (!key) continue;
       const val = cellValueToCleanString(row.getCell(c).value);
       rec[key] = val;
+      rawVals.push(val);
       if (val) hasValue = true;
     }
-    if (hasValue) rows.push(rec);
+    if (!hasValue) return;
+    // Lewati otomatis baris catatan pengisian (baris ke-2 kuning bertanda [WAJIB]/[OPSIONAL])
+    if (rowNumber === headerRowNum + 1 && isGuideNoteRow(rawVals)) {
+      return;
+    }
+    rows.push(rec);
   });
 
   return { headers: headers.filter(Boolean), rows };

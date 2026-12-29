@@ -49,6 +49,7 @@ import type {
   UccDocumentRecord,
   WorkRule,
 } from "./types";
+import { validateEmployeeExcelRows } from "./employeeExcelValidator";
 import {
   CURRENT_PERIOD,
   STAFF_ACCOUNTS,
@@ -59,7 +60,6 @@ import {
   createSeedData,
   fmtRp,
   getPayrollSummary,
-  getWeekMondayIso,
   haversineMeters,
 } from "./seed";
 import {
@@ -104,11 +104,6 @@ import {
   DEFAULT_FINANCE_CATEGORIES,
   DEFAULT_FINANCE_SETTINGS,
   computeAccountBalances,
-  createDefaultFinanceAccounts,
-  createDefaultFinanceLiabilities,
-  createDefaultFixedAssets,
-  createDefaultRecurringExpenses,
-  createSeedFinanceTransactions,
   isFinanceMonthLocked,
   resolveFinanceAccounts,
   resolveFinanceCategories,
@@ -131,7 +126,8 @@ import {
   normalizeShirtSize,
 } from "./employeeMeta";
 
-const STORAGE_KEY = "pps_ledger_app_v2";
+const STORAGE_KEY = "pps_ledger_app_v3";
+const LEGACY_STORAGE_KEYS = ["pps_ledger_app_v2"];
 
 export interface EmployeeExcelImportRow {
   noId?: string;
@@ -260,6 +256,8 @@ interface AppContextValue {
     empId: string,
     patch: {
       noId?: string;
+      nik?: string;
+      lokasiId?: string;
       bagian?: string;
       jabatan?: string;
       nama?: string;
@@ -293,15 +291,14 @@ interface AppContextValue {
       ptkpStatus?: PtkpStatus;
       annualLeaveQuota?: number;
     }
-  ) => void;
+  ) => { ok: boolean; error?: string };
   updateEmployeePhoto: (empId: string, photoDataUrl?: string) => void;
   updateAccountPhoto: (photoDataUrl?: string) => void;
   bulkUpdateEmployeeWorkRule: (empIds: string[], workRuleId: string) => { ok: boolean; error?: string; count?: number };
-  importSampleEmployees: () => number;
   importEmployeesFromExcel: (
     rows: EmployeeExcelImportRow[],
-    options?: { mode?: "cepat" | "lengkap" }
-  ) => { added: number; skipped: number; errors: string[] };
+    options?: { mode?: "cepat" | "lengkap"; policy?: "valid_only" | "include_invalid" }
+  ) => { added: number; skipped: number; partialCount: number; errors: string[] };
   resetEmployeePassword: (empId: string) => string | null;
   changeEmployeePassword: (empId: string, oldPw: string, newPw: string) => { ok: boolean; error?: string };
   changeAccountPassword: (oldPw: string, newPw: string) => { ok: boolean; error?: string };
@@ -592,6 +589,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
+      // Bersihkan cache versi lama yang masih berisi data dummy
+      LEGACY_STORAGE_KEYS.forEach((oldKey) => {
+        try {
+          localStorage.removeItem(oldKey);
+        } catch {
+          // ignore
+        }
+      });
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as AppDataState;
@@ -605,72 +610,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (parsed.settings && !parsed.settings.businessMode) {
             parsed.settings.businessMode = "hybrid";
           }
-          // Migrasi otomatis koordinat, radius geofence, multi-shift, tipe unit & UCC kustom untuk data lama di localStorage
           const seedFresh = createSeedData();
           if (Array.isArray(parsed.locations)) {
-            const seedLocs = seedFresh.locations;
-            const seedMap = new Map(seedLocs.map((l) => [l.id, l]));
-            parsed.locations = parsed.locations.map((loc, idx) => {
-              const fallback = seedMap.get(loc.id) || seedLocs[idx % seedLocs.length];
-              return {
-                ...loc,
-                alamat: typeof loc.alamat === "string" && loc.alamat ? loc.alamat : fallback.alamat,
-                lat: typeof loc.lat === "number" && Number.isFinite(loc.lat) ? loc.lat : fallback.lat,
-                lng: typeof loc.lng === "number" && Number.isFinite(loc.lng) ? loc.lng : fallback.lng,
-                radiusMeters: typeof loc.radiusMeters === "number" && loc.radiusMeters > 0 ? loc.radiusMeters : fallback.radiusMeters,
-                shiftIds:
-                  Array.isArray(loc.shiftIds) && loc.shiftIds.length > 0
-                    ? loc.shiftIds
-                    : fallback.shiftIds || DEFAULT_SHIFTS.map((s) => s.id),
-                defaultWorkRuleId:
-                  loc.defaultWorkRuleId || fallback.defaultWorkRuleId || DEFAULT_WORK_RULES[0].id,
-                graceMinutes:
-                  typeof loc.graceMinutes === "number" ? loc.graceMinutes : fallback.graceMinutes ?? 10,
-                latePenaltyMode: loc.latePenaltyMode ?? fallback.latePenaltyMode ?? "per_minute",
-                latePenaltyPerMinute:
-                  typeof loc.latePenaltyPerMinute === "number"
-                    ? loc.latePenaltyPerMinute
-                    : fallback.latePenaltyPerMinute ?? 500,
-                latePenaltyBlockMinutes:
-                  typeof loc.latePenaltyBlockMinutes === "number" && loc.latePenaltyBlockMinutes > 0
-                    ? loc.latePenaltyBlockMinutes
-                    : fallback.latePenaltyBlockMinutes ?? 30,
-                latePenaltyPerBlock:
-                  typeof loc.latePenaltyPerBlock === "number"
-                    ? loc.latePenaltyPerBlock
-                    : fallback.latePenaltyPerBlock ?? 15000,
-                earlyOutPenaltyEnabled:
-                  typeof loc.earlyOutPenaltyEnabled === "boolean"
-                    ? loc.earlyOutPenaltyEnabled
-                    : fallback.earlyOutPenaltyEnabled ?? false,
-                unitType: loc.unitType || fallback.unitType || "mitra",
-                uccConfig: loc.uccConfig
-                  ? resolveLocationUccConfig(loc)
-                  : fallback.uccConfig || createPresetUccConfig(loc, "simple_mandays"),
-              };
-            });
-            // Pastikan Kantor Pusat (Staff Internal) tersedia bila belum ada
-            if (!parsed.locations.some((l) => l.id === "loc-hq")) {
-              const hqSeed = seedLocs.find((l) => l.id === "loc-hq");
-              if (hqSeed) {
-                parsed.locations = [hqSeed, ...parsed.locations];
-              }
-            }
+            parsed.locations = parsed.locations.map((loc) => ({
+              ...loc,
+              alamat: typeof loc.alamat === "string" ? loc.alamat : "",
+              lat: typeof loc.lat === "number" && Number.isFinite(loc.lat) ? loc.lat : -6.9175,
+              lng: typeof loc.lng === "number" && Number.isFinite(loc.lng) ? loc.lng : 107.6191,
+              radiusMeters: typeof loc.radiusMeters === "number" && loc.radiusMeters > 0 ? loc.radiusMeters : 150,
+              shiftIds:
+                Array.isArray(loc.shiftIds) && loc.shiftIds.length > 0
+                  ? loc.shiftIds
+                  : DEFAULT_SHIFTS.map((s) => s.id),
+              defaultWorkRuleId: loc.defaultWorkRuleId || DEFAULT_WORK_RULES[0].id,
+              graceMinutes: typeof loc.graceMinutes === "number" ? loc.graceMinutes : 10,
+              latePenaltyMode: loc.latePenaltyMode ?? "per_minute",
+              latePenaltyPerMinute: typeof loc.latePenaltyPerMinute === "number" ? loc.latePenaltyPerMinute : 500,
+              latePenaltyBlockMinutes:
+                typeof loc.latePenaltyBlockMinutes === "number" && loc.latePenaltyBlockMinutes > 0
+                  ? loc.latePenaltyBlockMinutes
+                  : 30,
+              latePenaltyPerBlock: typeof loc.latePenaltyPerBlock === "number" ? loc.latePenaltyPerBlock : 15000,
+              earlyOutPenaltyEnabled: typeof loc.earlyOutPenaltyEnabled === "boolean" ? loc.earlyOutPenaltyEnabled : false,
+              unitType: loc.unitType || "mitra",
+              uccConfig: loc.uccConfig
+                ? resolveLocationUccConfig(loc)
+                : createPresetUccConfig(loc, "simple_mandays"),
+            }));
+          } else {
+            parsed.locations = [];
           }
-          // Migrasi otomatis pengajuan izin/sakit/cuti bila belum ada di localStorage lama
-          if (!Array.isArray(parsed.leaveRequests)) {
-            parsed.leaveRequests = seedFresh.leaveRequests;
-          }
-          if (!Array.isArray(parsed.mitraAccounts)) {
-            parsed.mitraAccounts = seedFresh.mitraAccounts;
-          }
-          if (!Array.isArray(parsed.uccRecords)) {
-            parsed.uccRecords = seedFresh.uccRecords;
-          }
+          if (!Array.isArray(parsed.leaveRequests)) parsed.leaveRequests = [];
+          if (!Array.isArray(parsed.mitraAccounts)) parsed.mitraAccounts = [];
+          if (!Array.isArray(parsed.uccRecords)) parsed.uccRecords = [];
           if (!Array.isArray(parsed.salaryComponents) || parsed.salaryComponents.length === 0) {
             parsed.salaryComponents = DEFAULT_SALARY_COMPONENTS.map((c) => ({ ...c }));
           } else {
-            // Pastikan komponen BPJS BPU Flat & Jaminan Pensiun tersedia & bersihkan seragam manual lama
             const comps = [...parsed.salaryComponents];
             const existingIds = new Set(comps.map((c) => c.id));
             ["cmp-bpjs-jp", "cmp-bpjs-bpu"].forEach((cid) => {
@@ -683,88 +658,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               (c) => !(c.id === "cmp-seragam" && c.calcType === "manual")
             );
           }
-          if (!Array.isArray(parsed.salaryStructures) || parsed.salaryStructures.length === 0) {
-            parsed.salaryStructures = createDefaultSalaryStructures(
-              parsed.locations || seedFresh.locations,
-              parsed.workRules || seedFresh.workRules
-            );
+          if (!Array.isArray(parsed.salaryStructures)) {
+            parsed.salaryStructures = [];
           } else {
-            // Hapus template generik lama str-staff-bulanan yang tidak dipakai unit lapangan agar Struktur Gaji bersih khusus lapangan/mitra
             parsed.salaryStructures = parsed.salaryStructures.filter((s) => s.id !== "str-staff-bulanan");
           }
-          // Migrasi otomatis akun Staff Internal + profil karyawan internal yang terhubung
           if (!Array.isArray(parsed.staffAccounts) || parsed.staffAccounts.length === 0) {
-            const defaultStaff = createDefaultStaffAccounts().map((acc) => ({
+            parsed.staffAccounts = createDefaultStaffAccounts().map((acc) => ({
               ...acc,
               password: parsed.settings?.accountPasswords?.[acc.id] ?? acc.password,
               photo: parsed.settings?.accountPhotos?.[acc.id] ?? acc.photo,
             }));
-            parsed.staffAccounts = defaultStaff;
-            const existingEmpIds = new Set(parsed.employees.map((e) => e.id));
-            const internalSeedEmps = seedFresh.employees.filter(
-              (e) => e.isInternalStaff && !existingEmpIds.has(e.id)
-            );
-            if (internalSeedEmps.length > 0) {
-              parsed.employees = [...internalSeedEmps, ...parsed.employees];
-            }
-          } else {
-            // Migrasi username staff internal lama (non-16-digit seperti admin/hrd/korlap/keuangan) ke NIK 16 digit
-            const legacyNikMap: Record<string, string> = {
-              admin: "3204990101850000",
-              hrd: "3204990105940001",
-              korlap: "3204990208910002",
-              keuangan: "3204990311930003",
-            };
-            const empById = new Map(parsed.employees.map((e) => [e.id, e]));
-            const usedNiks = new Set<string>([
-              ...parsed.employees.map((e) => e.nik).filter((n) => /^\d{16}$/.test(n)),
-              ...parsed.staffAccounts.map((a) => a.username).filter((u) => /^\d{16}$/.test(u)),
-            ]);
-            let fallbackSeq = 1;
-            parsed.staffAccounts = parsed.staffAccounts.map((acc) => {
-              if (/^\d{16}$/.test(acc.username)) return acc;
-              const linkedNik = acc.linkedEmployeeId ? empById.get(acc.linkedEmployeeId)?.nik : undefined;
-              if (linkedNik && /^\d{16}$/.test(linkedNik)) {
-                usedNiks.add(linkedNik);
-                return { ...acc, username: linkedNik };
-              }
-              const mapped = legacyNikMap[acc.username.toLowerCase()];
-              if (mapped && !usedNiks.has(mapped)) {
-                usedNiks.add(mapped);
-                return { ...acc, username: mapped };
-              }
-              let generated = `320499990000${String(fallbackSeq).padStart(4, "0")}`;
-              while (usedNiks.has(generated)) {
-                fallbackSeq += 1;
-                generated = `320499990000${String(fallbackSeq).padStart(4, "0")}`;
-              }
-              usedNiks.add(generated);
-              return { ...acc, username: generated };
-            });
           }
-          // Migrasi otomatis Staff Internal lama agar memiliki staffSalaryPackage eksplisit (tanpa ketergantungan template)
-          const seedInternalById = new Map(
-            seedFresh.employees.filter((e) => e.isInternalStaff).map((e) => [e.id, e])
-          );
-          parsed.employees = parsed.employees.map((e) => {
-            if (!e.isInternalStaff) return e;
-            if (e.staffSalaryPackage && e.staffSalaryPackage.monthlyBaseSalary > 0) {
-              return { ...e, salaryStructureId: undefined };
-            }
-            const seedMatch = seedInternalById.get(e.id);
-            if (seedMatch?.staffSalaryPackage) {
-              return {
-                ...e,
-                staffSalaryPackage: {
-                  ...seedMatch.staffSalaryPackage,
-                  allowances: seedMatch.staffSalaryPackage.allowances.map((a) => ({ ...a })),
-                },
-                salaryStructureId: undefined,
-              };
-            }
-            return { ...e, salaryStructureId: undefined };
-          });
-          // Sinkronkan session lama dengan staffAccount terbaru bila ada
           if (parsed.session && parsed.session.role !== "employee" && parsed.session.role !== "mitra") {
             const matchedStaff = (parsed.staffAccounts || []).find((a) => a.id === parsed.session?.id);
             if (matchedStaff) {
@@ -800,9 +705,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             parsed.activePayrollPeriodId =
               parsed.payrollPeriods[0]?.id || `per-${CURRENT_PERIOD}-all`;
           }
-          // Migrasi anti-dobel BPJS & seed potongan rutin bulan lalu
-          if (Array.isArray(parsed.deductions)) {
-            const prevPeriod = getPreviousMonthStr(CURRENT_PERIOD);
+          if (!Array.isArray(parsed.deductions)) {
+            parsed.deductions = [];
+          } else {
             const empMap = new Map(parsed.employees.map((e) => [e.id, e]));
             parsed.deductions = parsed.deductions.filter((d) => {
               if (d.id === `pot-${d.karyawanId}-bpu`) {
@@ -813,64 +718,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               }
               return true;
             });
-            if (!parsed.deductions.some((d) => d.periode === prevPeriod)) {
-              const prevSeed = seedFresh.deductions.filter((d) => d.periode === prevPeriod);
-              parsed.deductions = [...prevSeed, ...parsed.deductions];
-            }
           }
-          // Migrasi otomatis multi-shift, skema kerja/upah (workRules), dan roster mingguan
           if (!Array.isArray(parsed.shifts) || parsed.shifts.length === 0) {
             parsed.shifts = seedFresh.shifts;
           }
           if (!Array.isArray(parsed.workRules) || parsed.workRules.length === 0) {
             parsed.workRules = seedFresh.workRules;
-          } else {
-            if (!parsed.workRules.some((r) => r.id === "wr-12h-block")) {
-              const preset12Block = DEFAULT_WORK_RULES.find((r) => r.id === "wr-12h-block");
-              if (preset12Block) {
-                parsed.workRules = [parsed.workRules[0], { ...preset12Block }, ...parsed.workRules.slice(1)];
-              }
-            }
-            parsed.workRules = parsed.workRules.map((r) => {
-              if (r.id === "wr-8h-block" && r.nama === "8 Jam — Gaji Blok (Denda Per 30 Mnt)") {
-                return { ...r, nama: "8 Jam — Gaji Blok (4j = Setengah)" };
-              }
-              if (r.id === "wr-8h-hourly" && r.nama === "8 Jam — Proporsional (Denda Per Menit)") {
-                return { ...r, nama: "8 Jam — Proporsional Per Jam" };
-              }
-              return r;
-            });
           }
           if (!Array.isArray(parsed.shiftSchedules)) {
-            parsed.shiftSchedules = seedFresh.shiftSchedules;
-          } else {
-            const curMon = getWeekMondayIso(TODAY_DATE);
-            const curSun = addDaysIso(curMon, 6);
-            const hasCurrentWeek = parsed.shiftSchedules.some(
-              (s) => s.tanggal >= curMon && s.tanggal <= curSun
-            );
-            if (!hasCurrentWeek) {
-              const curSeed = seedFresh.shiftSchedules.filter(
-                (s) => s.tanggal >= curMon && s.tanggal <= curSun
-              );
-              parsed.shiftSchedules = [...parsed.shiftSchedules, ...curSeed];
-            }
+            parsed.shiftSchedules = [];
           }
-          const seedEmpMap = new Map(seedFresh.employees.map((e) => [e.id, e]));
           const locDefaultRuleMap = new Map((parsed.locations || []).map((l) => [l.id, l.defaultWorkRuleId]));
           parsed.employees = parsed.employees.map((e) => {
-            const se = seedEmpMap.get(e.id);
             const locDefRuleId = locDefaultRuleMap.get(e.lokasiId);
-            // Jika workRuleId karyawan sama dengan default perusahaan, kosongkan agar otomatis mengikuti default perusahaan
             const normalizedWorkRuleId =
               e.workRuleId && e.workRuleId !== locDefRuleId ? e.workRuleId : undefined;
             return {
               ...e,
               workRuleId: normalizedWorkRuleId,
-              defaultShiftId: e.defaultShiftId || se?.defaultShiftId || parsed.shifts[0]?.id || DEFAULT_SHIFTS[0].id,
+              defaultShiftId: e.defaultShiftId || parsed.shifts[0]?.id || DEFAULT_SHIFTS[0].id,
             };
           });
-          // Migrasi opsional Kop Surat, NPWP & Rekening Invoice hanya bila field belum pernah ada (undefined)
           if (parsed.settings) {
             const s = parsed.settings;
             const fs = seedFresh.settings;
@@ -894,46 +762,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               loanInterestPercent: s.loanInterestPercent !== undefined ? s.loanInterestPercent : 0,
             };
           }
-          // Migrasi otomatis modul Keuangan untuk data lama di localStorage
-          if (!Array.isArray(parsed.financeAccounts) || parsed.financeAccounts.length === 0) {
-            parsed.financeAccounts = createDefaultFinanceAccounts(
-              parsed.settings?.invoiceBankName,
-              parsed.settings?.invoiceBankAccount,
-              parsed.settings?.invoiceBankHolder
-            );
-          }
+          if (!Array.isArray(parsed.financeAccounts)) parsed.financeAccounts = [];
           if (!Array.isArray(parsed.financeCategories) || parsed.financeCategories.length === 0) {
             parsed.financeCategories = DEFAULT_FINANCE_CATEGORIES.map((c) => ({ ...c }));
           } else if (!parsed.financeCategories.some((c: FinanceCategory) => c.id === "cat-inc-bunga-koperasi")) {
             const bungaCat = DEFAULT_FINANCE_CATEGORIES.find((c) => c.id === "cat-inc-bunga-koperasi");
             if (bungaCat) parsed.financeCategories = [...parsed.financeCategories, { ...bungaCat }];
           }
-          if (!Array.isArray(parsed.financeTransactions)) {
-            parsed.financeTransactions = createSeedFinanceTransactions();
-          }
-          if (!Array.isArray(parsed.invoicePayments)) {
-            parsed.invoicePayments = [];
-          }
-          if (!Array.isArray(parsed.fixedAssets)) {
-            parsed.fixedAssets = createDefaultFixedAssets();
-          }
-          if (!Array.isArray(parsed.financeLiabilities)) {
-            parsed.financeLiabilities = createDefaultFinanceLiabilities();
-          }
-          if (!Array.isArray(parsed.recurringExpenses)) {
-            parsed.recurringExpenses = createDefaultRecurringExpenses();
-          }
-          if (!Array.isArray(parsed.financePeriodLocks)) {
-            parsed.financePeriodLocks = [];
-          }
-          if (!parsed.financeSettings) {
-            parsed.financeSettings = { ...DEFAULT_FINANCE_SETTINGS };
-          }
+          if (!Array.isArray(parsed.financeTransactions)) parsed.financeTransactions = [];
+          if (!Array.isArray(parsed.invoicePayments)) parsed.invoicePayments = [];
+          if (!Array.isArray(parsed.fixedAssets)) parsed.fixedAssets = [];
+          if (!Array.isArray(parsed.financeLiabilities)) parsed.financeLiabilities = [];
+          if (!Array.isArray(parsed.recurringExpenses)) parsed.recurringExpenses = [];
+          if (!Array.isArray(parsed.financePeriodLocks)) parsed.financePeriodLocks = [];
+          if (!parsed.financeSettings) parsed.financeSettings = { ...DEFAULT_FINANCE_SETTINGS };
           setData(parsed);
         }
       }
     } catch {
-      // keep default seed
+      // keep default clean state
     }
     setHydrated(true);
   }, []);
@@ -1073,7 +920,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       // 3. Check employee NIK (16 digit)
       if (isSixteenDigitNik) {
-        const emp = data.employees.find((e) => e.nik === idTrim && e.password === pwTrim);
+        const emp = data.employees.find((e) => Boolean(e.nik.trim()) && e.nik === idTrim && e.password === pwTrim);
         if (emp) {
           if (emp.status === "Menunggu ACC") {
             return {
@@ -1143,7 +990,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const resetDemoData = useCallback(() => {
     const fresh = createSeedData();
     setData((prev) => {
-      const next = { ...fresh, session: prev.session };
+      const keepSession =
+        prev.session?.id === "usr-super"
+          ? {
+              ...STAFF_ACCOUNTS[0].user,
+            }
+          : null;
+      const next = { ...fresh, session: keepSession };
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -1151,7 +1004,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       return next;
     });
-    showToast("Data dummy dikembalikan ke kondisi awal.");
+    setSlipEmpId(null);
+    showToast("Seluruh data berhasil direset ke kondisi awal bersih.");
   }, [showToast]);
 
   const addEmployee = useCallback(
@@ -1591,6 +1445,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       empId: string,
       patch: {
         noId?: string;
+        nik?: string;
+        lokasiId?: string;
         bagian?: string;
         jabatan?: string;
         nama?: string;
@@ -1624,10 +1480,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ptkpStatus?: PtkpStatus;
         annualLeaveQuota?: number;
       }
-    ) => {
+    ): { ok: boolean; error?: string } => {
+      if ("nik" in patch && patch.nik !== undefined) {
+        const cleanNik = patch.nik.replace(/\D/g, "");
+        if (cleanNik.length > 0 && cleanNik.length !== 16) {
+          return { ok: false, error: "NIK harus tepat 16 digit angka (atau kosongkan dulu)." };
+        }
+        if (cleanNik.length === 16) {
+          const dup = data.employees.find((e) => e.id !== empId && e.nik.trim() === cleanNik);
+          if (dup) {
+            return { ok: false, error: `NIK ${cleanNik} sudah terdaftar atas nama ${dup.nama}.` };
+          }
+        }
+      }
       persist((prev) => {
         const emp = prev.employees.find((e) => e.id === empId);
         if (!emp) return prev;
+        const nextNik =
+          "nik" in patch && patch.nik !== undefined ? patch.nik.replace(/\D/g, "") : emp.nik;
+        const nextLokasiId =
+          "lokasiId" in patch && patch.lokasiId !== undefined ? patch.lokasiId.trim() : emp.lokasiId;
         const nextType = patch.contractType ?? emp.contractType ?? (emp.isInternalStaff ? "PKWTT" : "PKWT");
         const nextEndDate =
           nextType === "PKWTT"
@@ -1655,6 +1527,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ? {
                   ...e,
                   noId: "noId" in patch ? patch.noId?.trim() || undefined : e.noId,
+                  nik: nextNik,
+                  lokasiId: nextLokasiId,
                   bagian: "bagian" in patch ? patch.bagian?.trim() || undefined : e.bagian,
                   jabatan: "jabatan" in patch ? patch.jabatan?.trim() || undefined : e.jabatan,
                   nama: "nama" in patch && patch.nama?.trim() ? patch.nama.trim() : e.nama,
@@ -1662,13 +1536,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   noHp: "noHp" in patch && patch.noHp !== undefined ? patch.noHp.trim() : e.noHp,
                   email: "email" in patch ? patch.email?.trim() || undefined : e.email,
                   tempatLahir: "tempatLahir" in patch && patch.tempatLahir !== undefined ? patch.tempatLahir.trim() : e.tempatLahir,
-                  tglLahir: "tglLahir" in patch && patch.tglLahir ? patch.tglLahir : e.tglLahir,
+                  tglLahir: "tglLahir" in patch && patch.tglLahir !== undefined ? patch.tglLahir : e.tglLahir,
                   alamat: "alamat" in patch && patch.alamat !== undefined ? patch.alamat.trim() : e.alamat,
-                  pendidikan: "pendidikan" in patch && patch.pendidikan ? patch.pendidikan : e.pendidikan,
+                  pendidikan: "pendidikan" in patch && patch.pendidikan !== undefined ? patch.pendidikan : e.pendidikan,
                   agama: "agama" in patch ? (patch.agama || undefined) : e.agama,
                   jenisKelamin: "jenisKelamin" in patch ? (patch.jenisKelamin || undefined) : e.jenisKelamin,
                   ibuKandung: "ibuKandung" in patch && patch.ibuKandung !== undefined ? patch.ibuKandung.trim() : e.ibuKandung,
-                  tglJoin: "tglJoin" in patch && patch.tglJoin ? patch.tglJoin : e.tglJoin,
+                  tglJoin: "tglJoin" in patch && patch.tglJoin !== undefined ? patch.tglJoin : e.tglJoin,
                   tglKeluar: "tglKeluar" in patch ? patch.tglKeluar || undefined : e.tglKeluar,
                   statusReason: "statusReason" in patch ? patch.statusReason?.trim() || undefined : e.statusReason,
                   bank: "bank" in patch ? (patch.bank || "").trim() : e.bank,
@@ -1694,14 +1568,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             prev,
             "Karyawan",
             "Perbarui Profil, Kontrak, BPJS & PTKP",
-            emp.nama,
+            emp.nama || nextNik || emp.id,
             `Kontrak: ${nextType}${nextEndDate ? ` s/d ${nextEndDate}` : ""} • PTKP: ${nextPtkp}${nextQuota !== undefined ? ` • Cuti: ${nextQuota} hr/thn` : ""}`
           ),
         };
       });
       showToast("Data karyawan diperbarui.");
+      return { ok: true };
     },
-    [persist, showToast]
+    [data.employees, persist, showToast]
   );
 
   const updateEmployeePhoto = useCallback(
@@ -1819,25 +1694,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [data.workRules, persist, showToast]
   );
 
-  const importSampleEmployees = useCallback((): number => {
-    const samples: Employee[] = [
-      { id: "emp-imp-1", nik: "3204120102990021", noKk: "3204120102990099", nama: "Ilham Maulana", tempatLahir: "Bandung", tglLahir: "1999-02-01", alamat: "Jl. Kopo Permai No. 10, Margahayu", noHp: "081220110021", pendidikan: "SMA/SMK", ibuKandung: "Sumiati", tglJoin: TODAY_DATE, lokasiId: "loc-1", bank: "BCA", noRek: "2820410099", status: "Aktif", password: "12345" },
-      { id: "emp-imp-2", nik: "3204120809980022", noKk: "3204120809980098", nama: "Siska Dewi", tempatLahir: "Cimahi", tglLahir: "1998-09-08", alamat: "Jl. Amir Machmud No. 55, Cimahi", noHp: "081220110022", pendidikan: "D3", ibuKandung: "Neneng Hasanah", tglJoin: TODAY_DATE, lokasiId: "loc-5", bank: "Mandiri", noRek: "1300018829922", status: "Aktif", password: "12345" },
-    ];
-    let addedCount = 0;
-    persist((prev) => {
-      const toAdd = samples.filter((s) => !prev.employees.some((e) => e.nik === s.nik));
-      addedCount = toAdd.length;
-      if (toAdd.length === 0) return prev;
-      return {
-        ...prev,
-        employees: [...toAdd, ...prev.employees],
-        auditLogs: withAudit(prev, "Karyawan", "Import Massal Excel", `${toAdd.length} karyawan baru`, "Validasi NIK & penempatan berhasil"),
-      };
-    });
-    showToast(addedCount > 0 ? `${addedCount} karyawan berhasil diimpor.` : "Data contoh sudah pernah diimpor.");
-    return addedCount;
-  }, [persist, showToast]);
 
   const normalizeExcelDate = (raw?: string): string | null => {
     const s = (raw || "").trim();
@@ -1889,274 +1745,101 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const importEmployeesFromExcel = useCallback(
     (
       rows: EmployeeExcelImportRow[],
-      options?: { mode?: "cepat" | "lengkap" }
-    ): { added: number; skipped: number; errors: string[] } => {
+      options?: { mode?: "cepat" | "lengkap"; policy?: "valid_only" | "include_invalid" }
+    ): { added: number; skipped: number; partialCount: number; errors: string[] } => {
       const mode = options?.mode || "cepat";
+      const policy = options?.policy || "valid_only";
       const isFull = mode === "lengkap";
-      const errors: string[] = [];
-      const toAdd: Employee[] = [];
-      const seenNiks = new Set(data.employees.map((e) => e.nik.trim()));
       const scopedLocIds = data.session ? getSessionScopedLocationIds(data.session) : null;
       const availableLocations = scopedLocIds
         ? data.locations.filter((l) => scopedLocIds.includes(l.id))
         : data.locations;
       const defaultLocId =
-        availableLocations[0]?.id || data.session?.lokasiId || data.locations[0]?.id || "loc-1";
+        availableLocations[0]?.id || data.session?.lokasiId || data.locations[0]?.id || "";
+
+      const validated = validateEmployeeExcelRows(rows, {
+        mode,
+        existingEmployees: data.employees,
+        availableLocations,
+        allLocations: data.locations,
+        defaultLocId,
+        banks: data.banks,
+        salaryStructures: data.salaryStructures || [],
+        workRules: data.workRules,
+        shifts: data.shifts,
+      });
+
+      const errors: string[] = [];
+      const toAdd: Employee[] = [];
       let skipped = 0;
+      let partialCount = 0;
 
-      rows.forEach((raw, idx) => {
-        const lineNo = idx + 2; // Baris Excel (header di baris 1)
-        const noId = (raw.noId || "").trim() || undefined;
-        const nik = (raw.nik || "").replace(/\D/g, "");
-        const rawNoKk = (raw.noKk || "").replace(/\D/g, "");
-        const noKk = rawNoKk || (isFull ? "" : nik);
-        const nama = (raw.nama || "").trim();
-        const bagian = (raw.bagian || "").trim() || undefined;
-        const jabatan = (raw.jabatan || "").trim() || undefined;
-        const noRek = (raw.noRek || "").replace(/\D/g, "");
-        const namaRek = (raw.namaRek || "").trim() || undefined;
-        const noHp = (raw.noHp || "").replace(/\D/g, "");
-        const email = (raw.email || "").trim() || undefined;
-        const rawBank = (raw.bank || "").trim();
-        const matchedBank = rawBank
-          ? data.banks.find((b) => b.toLowerCase() === rawBank.toLowerCase()) || rawBank
-          : "";
-        const parsedJoin = normalizeExcelDate(raw.tglJoin);
-        const tglJoin = parsedJoin || TODAY_DATE;
-        const tglKeluar = normalizeExcelDate(raw.tglKeluar) || undefined;
-        const statusReason = (raw.statusReason || "").trim() || undefined;
-        const statusVal: EmployeeStatus = normalizeEmployeeStatus(raw.status) || "Aktif";
-        const contractType = normalizeContractType(raw.contractType);
-        const tempatLahir = (raw.tempatLahir || "").trim();
-        const parsedLahir = normalizeExcelDate(raw.tglLahir);
-        const alamat = (raw.alamat || "").trim();
-        const ibuKandung = (raw.ibuKandung || "").trim();
-        const pendidikan = normalizePendidikan(raw.pendidikan);
-        const agama = normalizeReligion(raw.agama);
-        const jenisKelamin = normalizeGender(raw.jenisKelamin);
-        const ptkpStatus = normalizePtkp(raw.ptkpStatus) || "TK/0";
-        const ukuranBaju = normalizeShirtSize(raw.ukuranBaju);
-        const seragamSudah = normalizeBoolSudah(raw.seragam);
-        const nameTagSudah = normalizeBoolSudah(raw.nameTag);
-        const bpjsTkSegment = normalizeBpjsTkSegment(raw.bpjsTkSegment) || "none";
-        const bpjsTkNumber = (raw.bpjsTkNumber || "").trim() || undefined;
-        const bpjsKesStatus = normalizeBpjsKesStatus(raw.bpjsKesStatus) || "none";
-        const bpjsKesNumber = (raw.bpjsKesNumber || "").trim() || undefined;
-        const contractNumber = (raw.contractNumber || "").trim() || undefined;
-        const contractStartDate = normalizeExcelDate(raw.contractStartDate) || undefined;
-        const contractEndDate = normalizeExcelDate(raw.contractEndDate) || undefined;
-        const rawQuota = Number(String(raw.annualLeaveQuota || "").replace(/[^\d.]/g, ""));
-        const annualLeaveQuota =
-          raw.annualLeaveQuota && Number.isFinite(rawQuota) && rawQuota >= 0
-            ? Math.min(60, Math.round(rawQuota))
-            : undefined;
-
-        if (!nama) {
-          errors.push(`Baris ${lineNo}: Nama wajib diisi.`);
-          skipped += 1;
-          return;
-        }
-        if (nik.length !== 16) {
-          errors.push(`Baris ${lineNo} (${nama}): NIK harus 16 digit.`);
-          skipped += 1;
-          return;
-        }
-        if (seenNiks.has(nik)) {
-          errors.push(`Baris ${lineNo} (${nama}): NIK ${nik} sudah terdaftar / duplikat.`);
-          skipped += 1;
-          return;
-        }
-        if (rawNoKk && rawNoKk.length !== 16) {
-          errors.push(`Baris ${lineNo} (${nama}): No KK harus tepat 16 digit.`);
-          skipped += 1;
-          return;
-        }
-        if (noRek && (noRek.length < 6 || noRek.length > 20)) {
-          errors.push(`Baris ${lineNo} (${nama}): No rekening jika diisi harus 6–20 digit angka.`);
-          skipped += 1;
-          return;
-        }
-
-        if (isFull) {
-          if (noKk.length !== 16) {
-            errors.push(`Baris ${lineNo} (${nama}): No KK (16 digit) wajib diisi pada import lengkap.`);
+      validated.forEach((v) => {
+        const labelNama = v.sanitized.nama || v.raw.nama?.trim() || "(Tanpa Nama)";
+        if (!v.valid) {
+          v.issues.forEach((iss) => {
+            errors.push(`Baris #${v.rowNumber} (${labelNama}) • ${iss.label}: ${iss.reason}`);
+          });
+          if (policy === "valid_only") {
             skipped += 1;
             return;
           }
-          if (noHp.length < 10 || noHp.length > 15) {
-            errors.push(`Baris ${lineNo} (${nama}): No HP harus 10–15 digit angka.`);
-            skipped += 1;
-            return;
-          }
-          if (!tempatLahir) {
-            errors.push(`Baris ${lineNo} (${nama}): Tempat lahir wajib diisi.`);
-            skipped += 1;
-            return;
-          }
-          if (!parsedLahir) {
-            errors.push(`Baris ${lineNo} (${nama}): Tanggal lahir wajib format YYYY-MM-DD atau DD/MM/YYYY.`);
-            skipped += 1;
-            return;
-          }
-          if (!alamat) {
-            errors.push(`Baris ${lineNo} (${nama}): Alamat wajib diisi.`);
-            skipped += 1;
-            return;
-          }
-          if (!ibuKandung) {
-            errors.push(`Baris ${lineNo} (${nama}): Nama ibu kandung wajib diisi.`);
-            skipped += 1;
-            return;
-          }
-          if (raw.tglJoin && !parsedJoin) {
-            errors.push(`Baris ${lineNo} (${nama}): Format Tanggal Masuk tidak valid (gunakan YYYY-MM-DD).`);
-            skipped += 1;
-            return;
-          }
+          partialCount += 1;
         }
 
-        let lokasiId = defaultLocId;
-        if (raw.lokasi && raw.lokasi.trim()) {
-          const needle = raw.lokasi.trim().toLowerCase();
-          const matched = availableLocations.find(
-            (l) =>
-              l.id.toLowerCase() === needle ||
-              l.kode.toLowerCase() === needle ||
-              l.nama.toLowerCase() === needle ||
-              l.nama.toLowerCase().includes(needle)
-          );
-          if (!matched) {
-            errors.push(`Baris ${lineNo} (${nama}): Lokasi "${raw.lokasi}" tidak ditemukan atau di luar cakupan Anda.`);
-            skipped += 1;
-            return;
-          }
-          lokasiId = matched.id;
-        }
-        const chosenLoc = data.locations.find((l) => l.id === lokasiId);
-
-        let salaryStructureId: string | undefined;
-        if (raw.salaryStructure && raw.salaryStructure.trim()) {
-          const needle = raw.salaryStructure.trim().toLowerCase();
-          if (!["default", "-", "ikutilokasi", "ikuti default"].includes(needle.replace(/\s+/g, ""))) {
-            const locStructures = (data.salaryStructures || []).filter(
-              (s) => s.active && (!s.lokasiId || s.lokasiId === lokasiId)
-            );
-            const matchedStruct =
-              locStructures.find(
-                (s) =>
-                  s.id.toLowerCase() === needle ||
-                  s.nama.toLowerCase() === needle ||
-                  s.nama.toLowerCase().includes(needle)
-              ) ||
-              (data.salaryStructures || []).find(
-                (s) =>
-                  s.active &&
-                  (s.id.toLowerCase() === needle ||
-                    s.nama.toLowerCase() === needle ||
-                    s.nama.toLowerCase().includes(needle))
-              );
-            if (!matchedStruct) {
-              errors.push(`Baris ${lineNo} (${nama}): Struktur Gaji "${raw.salaryStructure}" tidak ditemukan.`);
-              skipped += 1;
-              return;
-            }
-            salaryStructureId = matchedStruct.id;
-          }
-        }
-
-        let workRuleId: string | undefined;
-        if (raw.workRule && raw.workRule.trim()) {
-          const needle = raw.workRule.trim().toLowerCase();
-          if (!["default", "-", "ikuti default"].includes(needle)) {
-            const matchedRule = data.workRules.find(
-              (wr) =>
-                wr.id.toLowerCase() === needle ||
-                wr.nama.toLowerCase() === needle ||
-                wr.nama.toLowerCase().includes(needle)
-            );
-            if (!matchedRule) {
-              errors.push(`Baris ${lineNo} (${nama}): Skema Kerja "${raw.workRule}" tidak ditemukan.`);
-              skipped += 1;
-              return;
-            }
-            workRuleId = matchedRule.id;
-          }
-        }
-
-        const locShifts = getShiftsForLocation(data.shifts, chosenLoc);
-        let defaultShiftId: string | undefined = isFull ? locShifts[0]?.id || data.shifts[0]?.id : undefined;
-        if (raw.defaultShift && raw.defaultShift.trim()) {
-          const needle = raw.defaultShift.trim().toLowerCase();
-          if (!["default", "-"].includes(needle)) {
-            const matchedShift =
-              locShifts.find(
-                (sh) =>
-                  sh.id.toLowerCase() === needle ||
-                  sh.nama.toLowerCase() === needle ||
-                  sh.nama.toLowerCase().includes(needle)
-              ) ||
-              data.shifts.find(
-                (sh) =>
-                  sh.id.toLowerCase() === needle ||
-                  sh.nama.toLowerCase() === needle ||
-                  sh.nama.toLowerCase().includes(needle)
-              );
-            if (!matchedShift) {
-              errors.push(`Baris ${lineNo} (${nama}): Shift Default "${raw.defaultShift}" tidak ditemukan.`);
-              skipped += 1;
-              return;
-            }
-            defaultShiftId = matchedShift.id;
-          }
-        }
-
-        seenNiks.add(nik);
+        const s = v.sanitized;
         toAdd.push({
-          id: `emp-xlsx-${Date.now()}-${idx}`,
-          noId,
-          nik,
-          noKk,
-          nama,
-          bagian,
-          jabatan,
-          tempatLahir: tempatLahir || "-",
-          tglLahir: parsedLahir || "1995-01-01",
-          alamat: alamat || "-",
-          noHp: noHp || "080000000000",
-          email,
-          pendidikan,
-          agama,
-          jenisKelamin,
-          ibuKandung: ibuKandung || "-",
-          ptkpStatus,
-          tglJoin,
-          tglKeluar: statusVal === "Resign" || statusVal === "Nonaktif" ? tglKeluar : undefined,
-          statusReason: statusVal === "Aktif" ? undefined : statusReason,
-          lokasiId,
-          salaryStructureId,
-          workRuleId,
-          defaultShiftId,
-          bank: matchedBank,
-          noRek,
-          namaRek,
-          ukuranBaju,
-          seragamSudah,
-          nameTagSudah,
-          bpjsTkSegment,
-          bpjsTkNumber,
-          bpjsKesStatus,
-          bpjsKesNumber,
-          contractType,
-          contractNumber,
-          contractStartDate,
-          contractEndDate,
-          annualLeaveQuota,
-          status: statusVal,
+          id: `emp-xlsx-${Date.now()}-${v.index}`,
+          noId: s.noId,
+          nik: s.nik,
+          noKk: s.noKk,
+          nama: s.nama,
+          bagian: s.bagian,
+          jabatan: s.jabatan,
+          tempatLahir: s.tempatLahir,
+          tglLahir: s.tglLahir,
+          alamat: s.alamat,
+          noHp: s.noHp,
+          email: s.email,
+          pendidikan: s.pendidikan,
+          agama: s.agama,
+          jenisKelamin: s.jenisKelamin,
+          ibuKandung: s.ibuKandung,
+          ptkpStatus: s.ptkpStatus,
+          tglJoin: s.tglJoin,
+          tglKeluar: s.tglKeluar,
+          statusReason: s.statusReason,
+          lokasiId: s.lokasiId,
+          salaryStructureId: s.salaryStructureId,
+          workRuleId: s.workRuleId,
+          defaultShiftId: s.defaultShiftId,
+          bank: s.bank,
+          noRek: s.noRek,
+          namaRek: s.namaRek,
+          ukuranBaju: s.ukuranBaju,
+          seragamSudah: s.seragamSudah,
+          nameTagSudah: s.nameTagSudah,
+          bpjsTkSegment: s.bpjsTkSegment,
+          bpjsTkNumber: s.bpjsTkNumber,
+          bpjsKesStatus: s.bpjsKesStatus,
+          bpjsKesNumber: s.bpjsKesNumber,
+          contractType: s.contractType,
+          contractNumber: s.contractNumber,
+          contractStartDate: s.contractStartDate,
+          contractEndDate: s.contractEndDate,
+          annualLeaveQuota: s.annualLeaveQuota,
+          status: s.status,
           password: "12345",
         });
       });
 
       if (toAdd.length > 0) {
+        const auditDetail =
+          policy === "include_invalid" && partialCount > 0
+            ? `${partialCount} karyawan masuk dengan isian salah dikosongkan untuk dilengkapi manual`
+            : skipped > 0
+              ? `${skipped} baris dilewati (hanya baris sesuai yang diimpor)`
+              : "Seluruh baris valid";
         persist((prev) => ({
           ...prev,
           employees: [...toAdd, ...prev.employees],
@@ -2165,20 +1848,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             "Karyawan",
             isFull ? "Import Massal Excel (Lengkap)" : "Import Massal Excel (Cepat)",
             `${toAdd.length} karyawan baru`,
-            skipped > 0 ? `${skipped} baris dilewati` : "Seluruh baris valid"
+            auditDetail
           ),
         }));
       }
 
-      if (toAdd.length > 0 && skipped === 0) {
+      if (toAdd.length > 0 && policy === "include_invalid" && partialCount > 0) {
+        showToast(
+          `${toAdd.length} karyawan diimpor (${partialCount} perlu dilengkapi manual pada isian yang kosong).`
+        );
+      } else if (toAdd.length > 0 && skipped === 0) {
         showToast(`${toAdd.length} karyawan berhasil diimpor dari Excel (${isFull ? "Lengkap" : "Cepat"}).`);
       } else if (toAdd.length > 0) {
-        showToast(`${toAdd.length} karyawan diimpor, ${skipped} baris dilewati.`);
+        showToast(`${toAdd.length} karyawan valid diimpor, ${skipped} baris bermasalah dilewati.`);
       } else {
         showToast("Tidak ada baris valid yang dapat diimpor.");
       }
 
-      return { added: toAdd.length, skipped, errors };
+      return { added: toAdd.length, skipped, partialCount, errors };
     },
     [
       data.banks,
@@ -6111,7 +5798,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             prev.locations.find((l) => l.id === "loc-hq") ||
             prev.locations.find((l) => l.unitType === "internal") ||
             prev.locations[0];
-          const targetLocId = input.attendanceLokasiId || cleanedLocIds?.[0] || hqLoc?.id || "loc-hq";
+          const targetLocId = input.attendanceLokasiId || cleanedLocIds?.[0] || hqLoc?.id || "";
           const gpsMode: AttendanceGpsMode = input.attendanceGpsMode || "locked";
           const allowedLocs =
             gpsMode === "multi"
@@ -6469,7 +6156,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...currentStaff.map((s) => s.username.toLowerCase()),
         ...(data.mitraAccounts || []).map((m) => m.username.toLowerCase()),
       ]);
-      const seenNiks = new Set<string>(data.employees.map((e) => e.nik.trim()));
+      const seenNiks = new Set<string>(data.employees.map((e) => e.nik.trim()).filter(Boolean));
 
       const hqLoc =
         data.locations.find((l) => l.id === "loc-hq") ||
@@ -6608,7 +6295,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             return;
           }
 
-          let attendanceLokasiId = lokasiIds?.[0] || hqLoc?.id || "loc-hq";
+          let attendanceLokasiId = lokasiIds?.[0] || hqLoc?.id || "";
           if (raw.lokasiAbsen && raw.lokasiAbsen.trim()) {
             const matchedAbsLoc = matchLocationByToken(raw.lokasiAbsen);
             if (!matchedAbsLoc) {
@@ -7829,7 +7516,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateEmployeePhoto,
         updateAccountPhoto,
         bulkUpdateEmployeeWorkRule,
-        importSampleEmployees,
         importEmployeesFromExcel,
         resetEmployeePassword,
         changeEmployeePassword,

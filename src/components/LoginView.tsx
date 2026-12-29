@@ -18,8 +18,8 @@ import {
   CreditCard,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { DEFAULT_COMPANY_LOGO, DEMO_EMPLOYEE_LOGIN, TODAY_DATE, resolveCompanyLogo } from "@/lib/seed";
-import { createDefaultStaffAccounts, getStaffRoleMeta } from "@/lib/staffConfig";
+import { DEFAULT_COMPANY_LOGO, TODAY_DATE, resolveCompanyLogo } from "@/lib/seed";
+import { createDefaultStaffAccounts } from "@/lib/staffConfig";
 import { formatFileSize, readKtpFileAsDataUrl, readPdfAsDataUrl } from "@/lib/imageUtils";
 import {
   EDUCATION_OPTIONS,
@@ -32,6 +32,7 @@ import {
 import type { GenderCode, PtkpStatus, ReligionType, ShirtSize } from "@/lib/types";
 import { NumericInput } from "./NumericInput";
 import Select from "./Select";
+import { SingleDatePicker } from "./DateRangePicker";
 import { PWAInstallButton } from "./PWAInstallButton";
 
 const REG_STEPS = [
@@ -77,7 +78,7 @@ export function LoginView() {
   const [regTglJoin, setRegTglJoin] = useState(TODAY_DATE);
   const [regPw, setRegPw] = useState("");
   const [regShowPw, setRegShowPw] = useState(false);
-  const [regLokasiId, setRegLokasiId] = useState(data.locations[0]?.id || "loc-1");
+  const [regLokasiId, setRegLokasiId] = useState(data.locations[0]?.id || "");
   const [regCv, setRegCv] = useState<{ fileName: string; dataUrl: string; size: number } | null>(null);
   const [regCvError, setRegCvError] = useState<string | null>(null);
   const cvInputRef = useRef<HTMLInputElement | null>(null);
@@ -93,14 +94,16 @@ export function LoginView() {
   const businessMode = data.settings.businessMode || "hybrid";
   const outsourcingEnabled = businessMode !== "direct";
   const effectiveLoginMode: "nik" | "mitra" = outsourcingEnabled ? loginMode : "nik";
-  const demoStaffAccounts = (
+  const superAdminAccount = (
     data.staffAccounts && data.staffAccounts.length > 0
       ? data.staffAccounts
       : createDefaultStaffAccounts()
-  ).filter((s) => s.active);
-  const demoMitraAccounts = outsourcingEnabled
-    ? (data.mitraAccounts || []).filter((m) => m.active).slice(0, 2)
-    : [];
+  ).find((s) => s.active && s.role === "super_admin");
+  const showInitialAdminHint =
+    Boolean(superAdminAccount) &&
+    data.employees.length === 0 &&
+    data.locations.length === 0 &&
+    (data.staffAccounts?.length ?? 1) <= 1;
 
   const openRegisterModal = () => {
     setRegSubmitted(false);
@@ -128,7 +131,7 @@ export function LoginView() {
     setRegTglJoin(TODAY_DATE);
     setRegPw("");
     setRegShowPw(false);
-    setRegLokasiId(data.locations[0]?.id || "loc-1");
+    setRegLokasiId(data.locations[0]?.id || "");
     setRegCv(null);
     setRegCvError(null);
     setRegKtp(null);
@@ -238,16 +241,7 @@ export function LoginView() {
     setPassword(p);
     setError(null);
     const res = login(u, p, mode);
-    if (!res.ok) setError(res.error || "Gagal masuk dengan akun demo.");
-  };
-
-  const quickLoginDemoEmployee = () => {
-    const demoEmp =
-      data.employees.find((e) => e.nik === DEMO_EMPLOYEE_LOGIN.username && e.status !== "Resign" && e.status !== "Nonaktif") ||
-      data.employees.find((e) => e.status === "Aktif");
-    const nik = demoEmp ? demoEmp.nik : DEMO_EMPLOYEE_LOGIN.username;
-    const pw = demoEmp ? demoEmp.password : DEMO_EMPLOYEE_LOGIN.password;
-    quickLogin(nik, pw, "nik");
+    if (!res.ok) setError(res.error || "Gagal masuk.");
   };
 
   return (
@@ -402,95 +396,53 @@ export function LoginView() {
         {/* PWA Install Prompt Card */}
         <PWAInstallButton variant="card" />
 
-        {/* Discreet Demo Accounts Card for Client Testing */}
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setShowDemoHelp((v) => !v)}
-            className="w-full px-4 py-3 flex items-center justify-between text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-          >
-            <span className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-brand" />
-              Akun Demo Pengujian ({demoStaffAccounts.length + 1 + (outsourcingEnabled ? 1 : 0)} Peran{outsourcingEnabled ? " · Termasuk HR & PIC Mitra" : " · Termasuk HR"})
-            </span>
-            {showDemoHelp ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
-          </button>
+        {/* Initial Super Admin Access Info (only shown on a fresh empty workspace) */}
+        {showInitialAdminHint && superAdminAccount && (
+          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowDemoHelp((v) => !v)}
+              className="w-full px-4 py-3 flex items-center justify-between text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-brand" />
+                Akses Awal Admin Perusahaan
+              </span>
+              {showDemoHelp ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+            </button>
 
-          {showDemoHelp && (
-            <div className="px-4 pb-4 pt-2 border-t border-slate-100 space-y-2.5 text-[13px]">
-              <p className="text-xs text-slate-500">
-                Ketuk salah satu peran di bawah untuk masuk langsung, atau ketik manual di form atas:
-              </p>
-              <div className="space-y-2">
-                {demoStaffAccounts.map((acc) => {
-                  const meta = getStaffRoleMeta(acc.role, businessMode);
-                  const pw = data.settings.accountPasswords?.[acc.id] ?? acc.password;
+            {showDemoHelp && (
+              <div className="px-4 pb-4 pt-2 border-t border-slate-100 space-y-2.5 text-[13px]">
+                <p className="text-xs text-slate-500">
+                  Data aplikasi dalam kondisi bersih. Masuk menggunakan akun Admin awal di bawah untuk mulai menambahkan lokasi, karyawan, dan rekening perusahaan (password dapat diubah di menu Pengaturan):
+                </p>
+                {(() => {
+                  const pw = data.settings.accountPasswords?.[superAdminAccount.id] ?? superAdminAccount.password;
                   return (
                     <button
-                      key={acc.id}
                       type="button"
-                      onClick={() => quickLogin(acc.username, pw, "nik")}
+                      onClick={() => quickLogin(superAdminAccount.username, pw, "nik")}
                       className="w-full text-left p-3 rounded-md border border-slate-200 hover:border-brand hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
                     >
                       <div className="min-w-0">
                         <div className="font-semibold text-sm text-slate-900">
-                          {meta.label}{" "}
-                          <span className="text-xs font-normal text-slate-500">({acc.nama})</span>
+                          {superAdminAccount.nama}
                         </div>
                         <div className="text-xs text-slate-500 truncate mt-0.5">
-                          {acc.jabatan}
-                          {acc.linkedEmployeeId ? " · Bisa Absen & Slip Mandiri" : ""}
+                          Akses penuh seluruh modul &amp; pengaturan awal
                         </div>
                       </div>
                       <div className="text-right shrink-0 tabular text-xs text-slate-600">
-                        <div>NIK: <strong className="text-slate-900">…{acc.username.slice(-6)}</strong></div>
+                        <div>NIK: <strong className="text-slate-900">{superAdminAccount.username}</strong></div>
                         <div>PW: <strong className="text-slate-900">{pw}</strong></div>
                       </div>
                     </button>
                   );
-                })}
-                {demoMitraAccounts.map((m) => {
-                  const loc = data.locations.find((l) => l.id === m.lokasiId);
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => quickLogin(m.username, m.password, "mitra")}
-                      className="w-full text-left p-3 rounded-md border border-brand/30 bg-brand/[0.02] hover:border-brand hover:bg-brand/5 transition flex items-center justify-between gap-2 cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-sm text-brand">
-                          PIC Mitra ({loc?.nama || m.namaPic})
-                        </div>
-                        <div className="text-xs text-slate-500 truncate mt-0.5">
-                          Cek kehadiran, sanggahan &amp; approval UCC ({m.namaPic})
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0 tabular text-xs text-slate-600">
-                        <div>User: <strong className="text-slate-900">{m.username}</strong></div>
-                        <div>PW: <strong className="text-slate-900">{m.password}</strong></div>
-                      </div>
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={quickLoginDemoEmployee}
-                  className="w-full text-left p-3 rounded-md border border-slate-200 hover:border-brand hover:bg-slate-50 transition flex items-center justify-between gap-2 cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm text-slate-900">Karyawan ({DEMO_EMPLOYEE_LOGIN.name})</div>
-                    <div className="text-xs text-slate-500 truncate mt-0.5">{DEMO_EMPLOYEE_LOGIN.hint}</div>
-                  </div>
-                  <div className="text-right shrink-0 tabular text-xs text-slate-600">
-                    <div>NIK: <strong className="text-slate-900">…960001</strong></div>
-                    <div>PW: <strong className="text-slate-900">{DEMO_EMPLOYEE_LOGIN.password}</strong></div>
-                  </div>
-                </button>
+                })()}
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Employee Self-Registration 4-Step Wizard Modal */}
@@ -607,13 +559,16 @@ export function LoginView() {
                             ))}
                           </Select>
                         </div>
-                        <div className="min-w-0 overflow-hidden sm:col-span-2">
+                        <div className="min-w-0 sm:col-span-2">
                           <label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Mulai Bergabung*</label>
-                          <input
-                            type="date"
+                          <SingleDatePicker
                             value={regTglJoin}
-                            onChange={(e) => setRegTglJoin(e.target.value)}
-                            className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
+                            onChange={setRegTglJoin}
+                            title="Pilih Tanggal Mulai Bergabung"
+                            ariaLabel="Tanggal Mulai Bergabung"
+                            placeholder="Pilih Tanggal Join"
+                            className="w-full"
+                            heightClass="h-[38px]"
                           />
                         </div>
                         <div className="sm:col-span-2">
@@ -705,18 +660,21 @@ export function LoginView() {
                           className="w-full px-3 py-2 rounded-md border border-slate-300"
                         />
                       </div>
-                      <div className="min-w-0 overflow-hidden">
+                      <div className="min-w-0">
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-[13px] font-medium text-slate-700">Tanggal Lahir*</label>
                           <span className="text-[11px] font-medium text-brand tabular">
                             {computeAgeYears(regTglLahir, TODAY_DATE)}
                           </span>
                         </div>
-                        <input
-                          type="date"
+                        <SingleDatePicker
                           value={regTglLahir}
-                          onChange={(e) => setRegTglLahir(e.target.value)}
-                          className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          onChange={setRegTglLahir}
+                          title="Pilih Tanggal Lahir"
+                          ariaLabel="Tanggal Lahir"
+                          placeholder="Pilih Tanggal Lahir"
+                          className="w-full"
+                          heightClass="h-[38px]"
                         />
                       </div>
                       <div>

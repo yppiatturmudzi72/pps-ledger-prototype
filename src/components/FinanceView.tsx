@@ -153,7 +153,7 @@ function KorlapReimbursementView() {
       tanggal,
       periode: tanggal.slice(0, 7),
       kind: "out",
-      accountId: finSettings.defaultOperatingAccountId || accounts[0]?.id || "acc-kas",
+      accountId: finSettings.defaultOperatingAccountId || accounts[0]?.id || "",
       categoryId,
       lokasiId: lokasiId || undefined,
       nominal: nom,
@@ -2312,7 +2312,7 @@ function TransactionFormModal({
   const [categoryId, setCategoryId] = useState(
     editingTx?.categoryId || filteredCats[0]?.id || "cat-opex-other"
   );
-  const [lokasiId, setLokasiId] = useState(editingTx ? editingTx.lokasiId || "" : "loc-hq");
+  const [lokasiId, setLokasiId] = useState(editingTx ? editingTx.lokasiId || "" : "");
   const [nominal, setNominal] = useState(editingTx ? String(editingTx.nominal) : "");
   const [ppnNominal, setPpnNominal] = useState(editingTx ? String(editingTx.ppnNominal || 0) : "0");
   const [counterparty, setCounterparty] = useState(editingTx?.counterparty || "");

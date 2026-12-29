@@ -71,280 +71,39 @@ export const DEFAULT_FINANCE_CATEGORIES: FinanceCategory[] = [
 ];
 
 export function createDefaultFinanceAccounts(
-  bankName = "Bank Mandiri (KCP Bandung Kopo)",
-  bankAccount = "130-00-2481920-5",
-  holder = "PT ADHI GUNA LESTARI PERKASA"
+  _bankName = "",
+  _bankAccount = "",
+  _holder = ""
 ): FinanceAccount[] {
-  const startOfMonth = `${CURRENT_PERIOD}-01`;
-  return [
-    {
-      id: "acc-mandiri",
-      kode: "BNK-MDR",
-      nama: "Rekening Utama (Mandiri)",
-      type: "bank",
-      bankName,
-      accountNumber: bankAccount,
-      accountHolder: holder,
-      openingBalance: 120000000,
-      openingDate: startOfMonth,
-      active: true,
-      notes: "Rekening utama penerima Invoice Mitra & transfer payroll.",
-    },
-    {
-      id: "acc-bca",
-      kode: "BNK-BCA",
-      nama: "Rekening Operasional (BCA)",
-      type: "bank",
-      bankName: "Bank Central Asia (BCA)",
-      accountNumber: "282-041-8890",
-      accountHolder: holder,
-      openingBalance: 25000000,
-      openingDate: startOfMonth,
-      active: true,
-      notes: "Rekening cadangan operasional kantor & koperasi kasbon.",
-    },
-    {
-      id: "acc-kas",
-      kode: "KAS-01",
-      nama: "Kas Kecil (Petty Cash)",
-      type: "cash",
-      openingBalance: 5000000,
-      openingDate: startOfMonth,
-      active: true,
-      notes: "Uang tunai operasional harian kantor pusat.",
-    },
-  ];
+  return [];
 }
 
 export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   autoApproveLimit: 500000,
-  defaultInvoiceAccountId: "acc-mandiri",
-  defaultPayrollAccountId: "acc-mandiri",
-  defaultLoanAccountId: "acc-bca",
-  defaultOperatingAccountId: "acc-kas",
+  defaultInvoiceAccountId: "",
+  defaultPayrollAccountId: "",
+  defaultLoanAccountId: "",
+  defaultOperatingAccountId: "",
 };
 
 export function createDefaultFixedAssets(): FixedAsset[] {
-  const y = Number(CURRENT_PERIOD.slice(0, 4)) || 2026;
-  return [
-    {
-      id: "ast-laptop-1",
-      kode: "AST-001",
-      nama: "Laptop Operasional Admin & Finance (2 Unit)",
-      category: "Elektronik & IT",
-      purchaseDate: `${y}-01-15`,
-      purchaseCost: 18000000,
-      residualValue: 1200000,
-      usefulLifeMonths: 48,
-      lokasiId: "loc-hq",
-      recordPurchaseCashOut: false,
-      active: true,
-      notes: "Aset awal sebelum migrasi pembukuan (tidak memotong kas bulan berjalan).",
-    },
-    {
-      id: "ast-motor-1",
-      kode: "AST-002",
-      nama: "Sepeda Motor Operasional Korlap",
-      category: "Kendaraan",
-      purchaseDate: `${y - 1}-07-01`,
-      purchaseCost: 22000000,
-      residualValue: 4000000,
-      usefulLifeMonths: 60,
-      lokasiId: "loc-1",
-      recordPurchaseCashOut: false,
-      active: true,
-      notes: "Digunakan untuk inspeksi site & pengantaran dokumen mitra.",
-    },
-  ];
+  return [];
 }
 
 export function createDefaultRecurringExpenses(): RecurringExpense[] {
-  return [
-    {
-      id: "rec-sewa",
-      nama: "Sewa Kantor Pusat",
-      categoryId: "cat-opex-sewa",
-      accountId: "acc-mandiri",
-      lokasiId: "loc-hq",
-      nominal: 3500000,
-      dueDay: 5,
-      counterparty: "Pemilik Ruko Kopo",
-      notes: "Tagihan sewa bulanan kantor pusat.",
-      active: true,
-    },
-    {
-      id: "rec-internet",
-      nama: "Internet Fiber & Telepon Kantor",
-      categoryId: "cat-opex-util",
-      accountId: "acc-bca",
-      lokasiId: "loc-hq",
-      nominal: 450000,
-      dueDay: 15,
-      counterparty: "Biznet / Telkom",
-      notes: "Langganan internet operasional bulanan.",
-      active: true,
-    },
-    {
-      id: "rec-software",
-      nama: "Hosting & Layanan Cloud",
-      categoryId: "cat-opex-it",
-      accountId: "acc-bca",
-      lokasiId: "loc-hq",
-      nominal: 250000,
-      dueDay: 20,
-      counterparty: "Provider Cloud",
-      active: true,
-    },
-  ];
+  return [];
 }
 
 export function createDefaultFinanceLiabilities(): FinanceLiability[] {
-  const y = Number(CURRENT_PERIOD.slice(0, 4)) || 2026;
-  return [
-    {
-      id: "lib-leasing-1",
-      kode: "HTG-001",
-      nama: "Cicilan Leasing Motor Operasional",
-      creditor: "FIF / Adira Finance",
-      kind: "Leasing Kendaraan",
-      startDate: `${y - 1}-07-01`,
-      dueDate: `${y + 1}-07-01`,
-      principalTotal: 15000000,
-      monthlyInstallment: 750000,
-      lokasiId: "loc-1",
-      payments: [
-        {
-          id: "lbp-init-1",
-          tanggal: `${y - 1}-12-10`,
-          periode: `${y - 1}-12`,
-          accountId: "acc-mandiri",
-          principalNominal: 6000000,
-          interestNominal: 900000,
-          notes: "Akumulasi angsuran sebelum periode berjalan.",
-          createdBy: "Rina Marlina",
-          createdAt: `${y}-01-01 09:00 WIB`,
-        },
-      ],
-      notes: "Pemisahan pokok (kurangi hutang) & bunga (masuk biaya keuangan).",
-      active: true,
-    },
-  ];
+  return [];
 }
 
 export function createSeedFinanceTransactions(): FinanceTransaction[] {
-  const todayDay = Math.max(1, Number(TODAY_DATE.slice(8, 10)) || 16);
-  const d = (day: number) => `${CURRENT_PERIOD}-${String(Math.min(todayDay, Math.max(1, day))).padStart(2, "0")}`;
-  return [
-    {
-      id: "ftx-seed-1",
-      kode: `OPX-${CURRENT_PERIOD.replace("-", "").slice(2)}-001`,
-      tanggal: d(4),
-      periode: CURRENT_PERIOD,
-      kind: "out",
-      status: "Dibayar",
-      accountId: "acc-mandiri",
-      categoryId: "cat-opex-sewa",
-      lokasiId: "loc-hq",
-      nominal: 3500000,
-      description: "Pembayaran sewa kantor pusat bulan berjalan",
-      counterparty: "Pemilik Ruko Kopo",
-      sourceType: "recurring",
-      sourceId: `rec-sewa:${CURRENT_PERIOD}`,
-      createdBy: "Rina Marlina",
-      createdAt: `${d(4)} 09:30 WIB`,
-      approvedBy: "Yudi Pratama",
-      approvedAt: `${d(4)} 10:00 WIB`,
-      paidAt: `${d(4)} 10:15 WIB`,
-    },
-    {
-      id: "ftx-seed-2",
-      kode: `OPX-${CURRENT_PERIOD.replace("-", "").slice(2)}-002`,
-      tanggal: d(6),
-      periode: CURRENT_PERIOD,
-      kind: "out",
-      status: "Dibayar",
-      accountId: "acc-kas",
-      categoryId: "cat-opex-atk",
-      lokasiId: "loc-hq",
-      nominal: 325000,
-      description: "Pembelian kertas A4, tinta printer, dan map arsip",
-      counterparty: "Toko ATK Kopo",
-      sourceType: "manual",
-      createdBy: "Rina Marlina",
-      createdAt: `${d(6)} 11:20 WIB`,
-      approvedBy: "Rina Marlina",
-      approvedAt: `${d(6)} 11:20 WIB`,
-      paidAt: `${d(6)} 11:25 WIB`,
-    },
-    {
-      id: "ftx-seed-3",
-      kode: `OPX-${CURRENT_PERIOD.replace("-", "").slice(2)}-003`,
-      tanggal: d(9),
-      periode: CURRENT_PERIOD,
-      kind: "out",
-      status: "Dibayar",
-      accountId: "acc-kas",
-      categoryId: "cat-cogs-ops",
-      lokasiId: "loc-1",
-      nominal: 450000,
-      description: "BBM & konsumsi koordinasi lembur DC JNT Katapang",
-      counterparty: "Asep Supriatna",
-      sourceType: "reimbursement",
-      createdBy: "Asep Supriatna",
-      createdAt: `${d(9)} 16:40 WIB`,
-      approvedBy: "Rina Marlina",
-      approvedAt: `${d(9)} 17:00 WIB`,
-      paidAt: `${d(9)} 17:10 WIB`,
-    },
-    {
-      id: "ftx-seed-4",
-      kode: `OPX-${CURRENT_PERIOD.replace("-", "").slice(2)}-004`,
-      tanggal: d(12),
-      periode: CURRENT_PERIOD,
-      kind: "out",
-      status: "Dibayar",
-      accountId: "acc-bca",
-      categoryId: "cat-cogs-apd",
-      lokasiId: "loc-5",
-      nominal: 1200000,
-      ppnNominal: 132000,
-      description: "Pengadaan seragam & rompi safety tambahan Combiphar",
-      counterparty: "CV Konveksi Mandiri",
-      sourceType: "manual",
-      createdBy: "Rina Marlina",
-      createdAt: `${d(12)} 13:10 WIB`,
-      approvedBy: "Yudi Pratama",
-      approvedAt: `${d(12)} 14:00 WIB`,
-      paidAt: `${d(12)} 14:30 WIB`,
-    },
-    {
-      id: "ftx-seed-5",
-      kode: `RMB-${CURRENT_PERIOD.replace("-", "").slice(2)}-001`,
-      tanggal: TODAY_DATE,
-      periode: CURRENT_PERIOD,
-      kind: "out",
-      status: "Menunggu Approval",
-      accountId: "acc-kas",
-      categoryId: "cat-opex-trans",
-      lokasiId: "loc-1",
-      nominal: 680000,
-      description: "Servis berkala motor operasional & ganti ban",
-      counterparty: "Asep Supriatna",
-      sourceType: "reimbursement",
-      createdBy: "Asep Supriatna",
-      createdAt: `${TODAY_DATE} 09:15 WIB`,
-    },
-  ];
+  return [];
 }
 
 export function resolveFinanceAccounts(data: AppDataState): FinanceAccount[] {
-  return data.financeAccounts && data.financeAccounts.length > 0
-    ? data.financeAccounts
-    : createDefaultFinanceAccounts(
-        data.settings.invoiceBankName,
-        data.settings.invoiceBankAccount,
-        data.settings.invoiceBankHolder
-      );
+  return Array.isArray(data.financeAccounts) ? data.financeAccounts : [];
 }
 
 export function resolveFinanceCategories(data: AppDataState): FinanceCategory[] {

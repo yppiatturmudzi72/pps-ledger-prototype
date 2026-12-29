@@ -52,7 +52,7 @@ export function FinanceAssetsPanel({ month, locked }: { month: string; locked: b
     setPurchaseCost("");
     setResidualValue("0");
     setUsefulLifeYears("4");
-    setLokasiId("loc-hq");
+    setLokasiId(data.locations[0]?.id || "");
     setAccountId(accounts[0]?.id || "");
     setRecordCashOut(true);
     setNotes("");
@@ -626,7 +626,7 @@ export function FinanceRecurringPanel({ month, locked }: { month: string; locked
       nama,
       categoryId: catId,
       accountId: accId,
-      lokasiId: "loc-hq",
+      lokasiId: data.locations[0]?.id || undefined,
       nominal: Number(nominal || 0),
       dueDay: Number(dueDay || 1),
       counterparty: counterparty.trim() || undefined,

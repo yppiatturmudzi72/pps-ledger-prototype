@@ -30,7 +30,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { MonthPicker } from "./DateRangePicker";
+import { MonthPicker, SingleDatePicker } from "./DateRangePicker";
+import { getMissingEmployeeFields } from "@/lib/employeeExcelValidator";
 import { CURRENT_PERIOD, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp, getPayrollSummary } from "@/lib/seed";
 import type {
   AttendanceGpsMode,
@@ -199,6 +200,8 @@ export function AdminEmployeeDetailView({
   const [editStep, setEditStep] = useState(1);
   const [editErr, setEditErr] = useState<string | null>(null);
   const [epNoId, setEpNoId] = useState(emp.noId || "");
+  const [epNik, setEpNik] = useState(emp.nik || "");
+  const [epLokasiId, setEpLokasiId] = useState(emp.lokasiId || "");
   const [epNama, setEpNama] = useState(emp.nama);
   const [epBagian, setEpBagian] = useState(emp.bagian || "");
   const [epJabatan, setEpJabatan] = useState(emp.jabatan || "");
@@ -227,10 +230,14 @@ export function AdminEmployeeDetailView({
   const [epBpjsKesStat, setEpBpjsKesStat] = useState<BpjsKesStatus>(emp.bpjsKesStatus || "none");
   const [epBpjsKesNo, setEpBpjsKesNo] = useState(emp.bpjsKesNumber || "");
 
+  const missingFields = useMemo(() => getMissingEmployeeFields(emp), [emp]);
+
   const openEditProfileModal = () => {
     setEditStep(1);
     setEditErr(null);
     setEpNoId(emp.noId || "");
+    setEpNik(emp.nik || "");
+    setEpLokasiId(emp.lokasiId || "");
     setEpNama(emp.nama);
     setEpBagian(emp.bagian || "");
     setEpJabatan(emp.jabatan || "");
@@ -273,14 +280,22 @@ export function AdminEmployeeDetailView({
       setEditErr("Nama lengkap wajib diisi.");
       return;
     }
-    if (epNoKk.length !== 16) {
-      setEditStep(2);
-      setEditErr("No KK wajib tepat 16 digit angka.");
+    const cleanNik = epNik.replace(/\D/g, "");
+    if (cleanNik.length > 0 && cleanNik.length !== 16) {
+      setEditStep(1);
+      setEditErr("NIK wajib tepat 16 digit angka (atau kosongkan dulu).");
       return;
     }
-    if (epNoHp.length < 10) {
+    const cleanKk = epNoKk.replace(/\D/g, "");
+    if (cleanKk.length > 0 && cleanKk.length !== 16) {
       setEditStep(2);
-      setEditErr("No HP / WA minimal 10 digit angka.");
+      setEditErr("No KK wajib tepat 16 digit angka (atau kosongkan dulu).");
+      return;
+    }
+    const cleanHp = epNoHp.replace(/\D/g, "");
+    if (cleanHp.length > 0 && (cleanHp.length < 10 || cleanHp.length > 15)) {
+      setEditStep(2);
+      setEditErr("No HP / WA wajib 10–15 digit angka (atau kosongkan dulu).");
       return;
     }
     if (epNoRek.trim() && epNoRek.trim().length < 6) {
@@ -289,16 +304,18 @@ export function AdminEmployeeDetailView({
       return;
     }
     setEditErr(null);
-    updateEmployeeHrProfile(emp.id, {
+    const res = updateEmployeeHrProfile(emp.id, {
       noId: epNoId.trim() || undefined,
+      nik: cleanNik,
+      lokasiId: epLokasiId,
       nama: epNama.trim(),
       bagian: epBagian.trim() || undefined,
       jabatan: epJabatan.trim() || undefined,
       tglJoin: epTglJoin,
       tglKeluar: epTglKeluar || undefined,
       statusReason: epStatusReason.trim() || undefined,
-      noKk: epNoKk,
-      noHp: epNoHp,
+      noKk: cleanKk,
+      noHp: cleanHp,
       email: epEmail.trim() || undefined,
       tempatLahir: epTempatLahir.trim(),
       tglLahir: epTglLahir,
@@ -319,6 +336,11 @@ export function AdminEmployeeDetailView({
       bpjsKesStatus: epBpjsKesStat,
       bpjsKesNumber: epBpjsKesNo.trim() || undefined,
     });
+    if (!res.ok) {
+      setEditStep(1);
+      setEditErr(res.error || "Gagal menyimpan profil karyawan.");
+      return;
+    }
     setEditProfileOpen(false);
   };
 
@@ -685,33 +707,55 @@ export function AdminEmployeeDetailView({
 
         {/* Ringkasan Cepat (lebih kecil & ringan agar tidak menyamai kartu detail lengkap di bawah) */}
         <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-50 border border-slate-200/80 tabular">
-            <CreditCard className="w-3 h-3 text-slate-400 shrink-0" />
-            <span>{emp.nik}</span>
-            <button
-              type="button"
-              onClick={() => copyText(emp.nik, "NIK")}
-              aria-label="Salin NIK"
-              className="text-slate-400 hover:text-brand cursor-pointer"
-            >
-              <Copy className="w-3 h-3" />
-            </button>
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border tabular ${
+              emp.nik
+                ? "bg-slate-50 border-slate-200/80"
+                : "bg-amber-50 border-amber-200 text-amber-800 font-semibold"
+            }`}
+          >
+            <CreditCard className={`w-3 h-3 shrink-0 ${emp.nik ? "text-slate-400" : "text-amber-600"}`} />
+            <span>{emp.nik || "NIK belum diisi"}</span>
+            {emp.nik && (
+              <button
+                type="button"
+                onClick={() => copyText(emp.nik, "NIK")}
+                aria-label="Salin NIK"
+                className="text-slate-400 hover:text-brand cursor-pointer"
+              >
+                <Copy className="w-3 h-3" />
+              </button>
+            )}
           </span>
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-50 border border-slate-200/80 tabular">
-            <Phone className="w-3 h-3 text-slate-400 shrink-0" />
-            <span>{emp.noHp}</span>
-            <button
-              type="button"
-              onClick={() => copyText(emp.noHp, "No HP")}
-              aria-label="Salin No HP"
-              className="text-slate-400 hover:text-brand cursor-pointer"
-            >
-              <Copy className="w-3 h-3" />
-            </button>
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border tabular ${
+              emp.noHp
+                ? "bg-slate-50 border-slate-200/80"
+                : "bg-amber-50 border-amber-200 text-amber-800 font-semibold"
+            }`}
+          >
+            <Phone className={`w-3 h-3 shrink-0 ${emp.noHp ? "text-slate-400" : "text-amber-600"}`} />
+            <span>{emp.noHp || "No HP belum diisi"}</span>
+            {emp.noHp && (
+              <button
+                type="button"
+                onClick={() => copyText(emp.noHp, "No HP")}
+                aria-label="Salin No HP"
+                className="text-slate-400 hover:text-brand cursor-pointer"
+              >
+                <Copy className="w-3 h-3" />
+              </button>
+            )}
           </span>
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-50 border border-slate-200/80">
-            <MapPin className="w-3 h-3 text-brand/70 shrink-0" />
-            <span className="truncate max-w-[170px]">{loc?.nama || "-"}</span>
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border ${
+              loc
+                ? "bg-slate-50 border-slate-200/80"
+                : "bg-amber-50 border-amber-200 text-amber-800 font-semibold"
+            }`}
+          >
+            <MapPin className={`w-3 h-3 shrink-0 ${loc ? "text-brand/70" : "text-amber-600"}`} />
+            <span className="truncate max-w-[170px]">{loc?.nama || "Lokasi belum dipilih"}</span>
           </span>
           <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-50 border border-slate-200/80 tabular">
             <Wallet className="w-3 h-3 text-slate-400 shrink-0" />
@@ -746,6 +790,27 @@ export function AdminEmployeeDetailView({
             </button>
           )}
         </div>
+
+        {missingFields.length > 0 && (
+          <div className="rounded-lg bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="leading-relaxed">
+                <span className="font-semibold">Data belum lengkap:</span>{" "}
+                <span>{missingFields.join(", ")}</span>. Lengkapi secara manual agar data karyawan valid untuk login dan payroll.
+              </div>
+            </div>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={openEditProfileModal}
+                className="px-3 py-1.5 rounded-md bg-amber-600 text-white font-semibold hover:bg-amber-700 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Lengkapi Sekarang
+              </button>
+            )}
+          </div>
+        )}
       </section>
 
       {/* 2 TAB UTAMA: DETAIL KARYAWAN | RIWAYAT ABSEN (gaya segmented tanpa ikon, seragam UCC) */}
@@ -1145,24 +1210,32 @@ export function AdminEmployeeDetailView({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">Tanggal Mulai Kontrak</label>
-                    <input
-                      type="date"
-                      disabled={!canEdit}
+                    <SingleDatePicker
                       value={editContractStart}
-                      onChange={(e) => setEditContractStart(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular disabled:bg-slate-50"
+                      onChange={setEditContractStart}
+                      disabled={!canEdit}
+                      title="Pilih Tanggal Mulai Kontrak"
+                      ariaLabel="Tanggal Mulai Kontrak"
+                      placeholder="Pilih Tanggal"
+                      className="w-full"
+                      heightClass="h-[34px]"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">
                       Tanggal Berakhir {editContractType === "PKWTT" ? "(Tetap)" : ""}
                     </label>
-                    <input
-                      type="date"
-                      disabled={!canEdit || editContractType === "PKWTT"}
+                    <SingleDatePicker
                       value={editContractType === "PKWTT" ? "" : editContractEnd}
-                      onChange={(e) => setEditContractEnd(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs tabular disabled:bg-slate-50"
+                      onChange={setEditContractEnd}
+                      disabled={!canEdit || editContractType === "PKWTT"}
+                      allowClear
+                      clearLabel="Kosongkan"
+                      title="Pilih Tanggal Berakhir Kontrak"
+                      ariaLabel="Tanggal Berakhir Kontrak"
+                      placeholder={editContractType === "PKWTT" ? "Karyawan Tetap" : "Pilih Tanggal"}
+                      className="w-full"
+                      heightClass="h-[34px]"
                     />
                   </div>
                   <div>
@@ -2321,6 +2394,46 @@ export function AdminEmployeeDetailView({
                       />
                     </div>
                     <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                        NIK KTP (16 Digit)
+                        {!epNik.trim() && (
+                          <span className="ml-1.5 text-[11px] font-semibold text-amber-700">Belum diisi</span>
+                        )}
+                      </label>
+                      <NumericInput
+                        value={epNik}
+                        onValueChange={setEpNik}
+                        exactLength={16}
+                        showCounter
+                        placeholder="320401xxxxxxxxxx"
+                        className={`w-full px-3 py-2 rounded-md border ${
+                          !epNik.trim() ? "border-amber-300 bg-amber-50/40" : "border-slate-300"
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-slate-700 mb-1">
+                        Lokasi / Unit Penempatan
+                        {!epLokasiId && (
+                          <span className="ml-1.5 text-[11px] font-semibold text-amber-700">Belum dipilih</span>
+                        )}
+                      </label>
+                      <Select
+                        value={epLokasiId}
+                        onChange={(e) => setEpLokasiId(e.target.value)}
+                        className={`w-full px-3 py-2 rounded-md border bg-white ${
+                          !epLokasiId ? "border-amber-300" : "border-slate-300"
+                        }`}
+                      >
+                        <option value="">-- Pilih Lokasi / Unit --</option>
+                        {data.locations.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.nama}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <div>
                       <label className="block text-[13px] font-medium text-slate-700 mb-1">Bagian / Divisi</label>
                       <input
                         value={epBagian}
@@ -2336,22 +2449,30 @@ export function AdminEmployeeDetailView({
                         className="w-full px-3 py-2 rounded-md border border-slate-300"
                       />
                     </div>
-                    <div className="min-w-0 overflow-hidden">
+                    <div className="min-w-0">
                       <label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Join</label>
-                      <input
-                        type="date"
+                      <SingleDatePicker
                         value={epTglJoin}
-                        onChange={(e) => setEpTglJoin(e.target.value)}
-                        className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
+                        onChange={setEpTglJoin}
+                        title="Pilih Tanggal Join"
+                        ariaLabel="Tanggal Join"
+                        placeholder="Pilih Tanggal Join"
+                        className="w-full"
+                        heightClass="h-[38px]"
                       />
                     </div>
-                    <div className="min-w-0 overflow-hidden">
+                    <div className="min-w-0">
                       <label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Keluar / OFF (Opsional)</label>
-                      <input
-                        type="date"
+                      <SingleDatePicker
                         value={epTglKeluar}
-                        onChange={(e) => setEpTglKeluar(e.target.value)}
-                        className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
+                        onChange={setEpTglKeluar}
+                        allowClear
+                        clearLabel="Kosongkan"
+                        title="Pilih Tanggal Keluar / OFF"
+                        ariaLabel="Tanggal Keluar"
+                        placeholder="Belum keluar"
+                        className="w-full"
+                        heightClass="h-[38px]"
                       />
                     </div>
                     <div className="sm:col-span-2">
@@ -2382,18 +2503,23 @@ export function AdminEmployeeDetailView({
                         className="w-full px-3 py-2 rounded-md border border-slate-300"
                       />
                     </div>
-                    <div className="min-w-0 overflow-hidden">
+                    <div className="min-w-0">
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-[13px] font-medium text-slate-700">Tanggal Lahir</label>
                         <span className="text-[11px] font-medium text-brand tabular">
                           {computeAgeYears(epTglLahir, TODAY_DATE)}
                         </span>
                       </div>
-                      <input
-                        type="date"
+                      <SingleDatePicker
                         value={epTglLahir}
-                        onChange={(e) => setEpTglLahir(e.target.value)}
-                        className="w-full max-w-full min-w-0 px-3 py-2 rounded-md border border-slate-300 bg-white"
+                        onChange={setEpTglLahir}
+                        allowClear
+                        clearLabel="Kosongkan"
+                        title="Pilih Tanggal Lahir"
+                        ariaLabel="Tanggal Lahir"
+                        placeholder="Pilih Tanggal Lahir"
+                        className="w-full"
+                        heightClass="h-[38px]"
                       />
                     </div>
                     <div>

@@ -1510,7 +1510,7 @@ export function SettingsView() {
             </div>
 
             <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
-              <span className="text-[13px] text-slate-500">Kembalikan seluruh data dummy ke kondisi awal:</span>
+              <span className="text-[13px] text-slate-500">Kosongkan seluruh data transaksi &amp; master ke kondisi awal bersih:</span>
               <button onClick={resetDemoData} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-300 text-[13px] font-medium hover:bg-slate-50 cursor-pointer shrink-0">
                 <RefreshCw className="w-3.5 h-3.5" /> Reset Data
               </button>
