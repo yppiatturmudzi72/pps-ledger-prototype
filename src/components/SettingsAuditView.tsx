@@ -1,7 +1,7 @@
 "use client";
 
 import Select from "./Select";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   RefreshCw,
   MapPin,
@@ -30,6 +30,8 @@ import {
   ShieldCheck,
   AlertTriangle,
   Camera,
+  Power,
+  Search,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
 import { CURRENT_PERIOD, DEFAULT_COMPANY_LOGO, fmtMonthId, fmtRp, resolveCompanyLogo } from "@/lib/seed";
@@ -90,6 +92,8 @@ export function SettingsView() {
     addBank,
     updateLocation,
     addLocation,
+    toggleLocationActive,
+    deleteLocation,
     saveLocationUccConfig,
     addMitraAccount,
     toggleMitraAccount,
@@ -106,8 +110,28 @@ export function SettingsView() {
     (l) => businessMode === "outsourcing" || (l.unitType || "mitra") === "mitra"
   );
 
-  const [tab, setTab] = useState<SettingsTabId>("umum");
+  const [tab, setTab] = useState<SettingsTabId>(() => {
+    if (typeof window === "undefined") return "umum";
+    try {
+      const saved = sessionStorage.getItem("pps_settings_tab_v1") as SettingsTabId | null;
+      if (saved && ["umum", "perusahaan", "staff", "mitra", "koperasi", "backup"].includes(saved)) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return "umum";
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("pps_settings_tab_v1", tab);
+    } catch {
+      // ignore
+    }
+  }, [tab]);
   const effectiveTab: SettingsTabId = !outsourcingEnabled && tab === "mitra" ? "umum" : tab;
+  const [deleteLocTarget, setDeleteLocTarget] = useState<LocationItem | null>(null);
+  const [deleteLocErr, setDeleteLocErr] = useState<string | null>(null);
 
   // State Backup ZIP, Laporan Lengkap Excel & Restore Manual
   const [includeExcelInZip, setIncludeExcelInZip] = useState(true);
@@ -924,7 +948,9 @@ export function SettingsView() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {pgLocs.rows.map((l) => {
+              const isActive = l.active !== false;
               const empCount = data.employees.filter((e) => e.lokasiId === l.id && e.status === "Aktif").length;
+              const totalEmpCount = data.employees.filter((e) => e.lokasiId === l.id).length;
               const locShifts = getShiftsForLocation(data.shifts, l);
               const defRule = resolveLocationDefaultWorkRule(data.workRules, l);
               const locStructure = (data.salaryStructures || []).find(
@@ -938,14 +964,30 @@ export function SettingsView() {
               return (
                 <div
                   key={l.id}
-                  className="p-4 rounded-lg border border-slate-200 hover:border-slate-300 transition flex flex-col justify-between gap-3.5"
+                  className={`p-4 rounded-lg border transition flex flex-col justify-between gap-3.5 ${
+                    isActive
+                      ? "border-slate-200 hover:border-slate-300 bg-white"
+                      : "border-slate-200 bg-slate-50/80 opacity-85"
+                  }`}
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="font-semibold text-[15px] text-slate-900 truncate">{l.nama}</div>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="font-semibold text-[15px] text-slate-900 truncate">{l.nama}</div>
+                          <span
+                            className={`text-[11px] font-semibold px-1.5 py-0.5 rounded border shrink-0 ${
+                              isActive
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-slate-200/70 text-slate-600 border-slate-300"
+                            }`}
+                          >
+                            {isActive ? "Aktif" : "Nonaktif"}
+                          </span>
+                        </div>
                         <div className="text-xs text-slate-500 tabular mt-0.5">
                           {l.kode} &middot; {empCount} karyawan aktif
+                          {totalEmpCount > empCount ? ` (${totalEmpCount} total)` : ""}
                           {outsourcingEnabled && (
                             <>
                               {" "}
@@ -999,7 +1041,7 @@ export function SettingsView() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2.5 border-t border-slate-100">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
@@ -1017,22 +1059,67 @@ export function SettingsView() {
                         Atur Shift
                       </button>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div
+                      className={`grid w-full sm:w-auto sm:flex items-center gap-1.5 ${
+                        isMitraUnit ? "grid-cols-4" : "grid-cols-3"
+                      }`}
+                    >
                       {isMitraUnit && (
                         <button
                           type="button"
                           onClick={() => setUccLocId(l.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-brand/40 bg-brand/5 text-xs font-semibold text-brand hover:bg-brand/10 cursor-pointer whitespace-nowrap"
+                          title="UCC & SLA"
+                          className="inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-md border border-brand/40 bg-brand/5 text-[11px] sm:text-xs font-semibold text-brand hover:bg-brand/10 cursor-pointer whitespace-nowrap min-w-0"
                         >
-                          <Sliders className="w-3.5 h-3.5" /> UCC &amp; SLA
+                          <Sliders className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">
+                            UCC<span className="hidden sm:inline"> &amp; SLA</span>
+                          </span>
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => openEditLocation(l)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-brand hover:text-brand cursor-pointer whitespace-nowrap"
+                        title="Edit GPS & Lokasi"
+                        className="inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-[11px] sm:text-xs font-semibold text-slate-700 hover:border-brand hover:text-brand cursor-pointer whitespace-nowrap min-w-0"
                       >
-                        <Pencil className="w-3.5 h-3.5" /> Edit GPS
+                        <Pencil className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          Edit<span className="hidden sm:inline"> GPS</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleLocationActive(l.id)}
+                        title={isActive ? "Nonaktifkan perusahaan ini" : "Aktifkan kembali perusahaan ini"}
+                        className={`inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-md border text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap min-w-0 ${
+                          isActive
+                            ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                            : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                        }`}
+                      >
+                        <Power className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          {isActive ? (
+                            <>
+                              Nonaktif<span className="hidden sm:inline">kan</span>
+                            </>
+                          ) : (
+                            "Aktifkan"
+                          )}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteLocErr(null);
+                          setDeleteLocTarget(l);
+                        }}
+                        title="Hapus perusahaan ini"
+                        className="inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-md border border-red-200 bg-white text-[11px] sm:text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer whitespace-nowrap min-w-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Hapus</span>
                       </button>
                     </div>
                   </div>
@@ -1952,6 +2039,20 @@ export function SettingsView() {
                   Akan muncul otomatis sebagai pengingat di Profil &amp; layar Absen Foto karyawan yang ditempatkan di lokasi ini.
                 </p>
               </div>
+
+              {locModal.id && (
+                <label className="flex items-center gap-2.5 pt-2 border-t border-slate-100 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={locModal.active}
+                    onChange={(e) => setLocModal({ ...locModal, active: e.target.checked })}
+                    className="w-4 h-4 accent-brand rounded"
+                  />
+                  <span className="text-[13px] font-medium text-slate-800">
+                    Perusahaan / lokasi aktif (dapat dipilih untuk pendaftaran &amp; operasional)
+                  </span>
+                </label>
+              )}
             </div>
 
             <div className="px-4 sm:px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2 shrink-0">
@@ -1981,6 +2082,111 @@ export function SettingsView() {
           onSave={saveLocationUccConfig}
         />
       )}
+
+      {/* MODAL KONFIRMASI HAPUS PERUSAHAAN / LOKASI */}
+      {deleteLocTarget && (() => {
+        const linkedEmps = data.employees.filter((e) => e.lokasiId === deleteLocTarget.id);
+        const linkedMitra = (data.mitraAccounts || []).filter((m) => m.lokasiId === deleteLocTarget.id);
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setDeleteLocTarget(null);
+                setDeleteLocErr(null);
+              }
+            }}
+          >
+            <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl overflow-hidden">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-red-700 font-semibold text-[15px]">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  Hapus Perusahaan / Lokasi?
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteLocTarget(null);
+                    setDeleteLocErr(null);
+                  }}
+                  className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 space-y-3 text-[13px] text-slate-700">
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="font-semibold text-slate-900">{deleteLocTarget.nama}</div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    Kode: {deleteLocTarget.kode} &middot; {linkedEmps.length} karyawan terdaftar &middot;{" "}
+                    {linkedMitra.length} akun PIC Mitra
+                  </div>
+                </div>
+
+                {linkedEmps.length > 0 ? (
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
+                    Perusahaan ini masih memiliki <strong>{linkedEmps.length} karyawan</strong> terdaftar sehingga tidak dapat dihapus permanen. Pindahkan/hapus karyawan terlebih dahulu, atau klik <strong>Nonaktifkan Saja</strong> agar seluruh riwayat absensi &amp; payroll tetap aman.
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Tindakan ini akan menghapus perusahaan beserta akun PIC Mitra &amp; struktur gaji default yang terhubung secara permanen. Jika hanya ingin menghentikan kontrak sementara sambil menjaga riwayat, pilih <strong>Nonaktifkan</strong>.
+                  </p>
+                )}
+
+                {deleteLocErr && (
+                  <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
+                    {deleteLocErr}
+                  </div>
+                )}
+              </div>
+
+              <div className="px-4 sm:px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteLocTarget(null);
+                    setDeleteLocErr(null);
+                  }}
+                  className="px-3.5 py-2 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                {deleteLocTarget.active !== false && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleLocationActive(deleteLocTarget.id);
+                      setDeleteLocTarget(null);
+                      setDeleteLocErr(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-3.5 py-2 rounded-md border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                  >
+                    <Power className="w-3.5 h-3.5" /> Nonaktifkan Saja
+                  </button>
+                )}
+                {linkedEmps.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = deleteLocation(deleteLocTarget.id);
+                      if (!res.ok) {
+                        setDeleteLocErr(res.error || "Gagal menghapus perusahaan.");
+                        return;
+                      }
+                      setDeleteLocTarget(null);
+                      setDeleteLocErr(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-3.5 py-2 rounded-md bg-red-600 text-white text-xs font-semibold hover:bg-red-700 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Hapus Permanen
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -1988,46 +2194,128 @@ export function SettingsView() {
 export function AuditLogView() {
   const { data } = useApp();
   const [modul, setModul] = useState("");
-  const logs = data.auditLogs.filter((l) => !modul || l.modul === modul);
+  const [query, setQuery] = useState("");
+
+  const moduleOptions = Array.from(
+    new Set([
+      "Karyawan",
+      "Absensi",
+      "Manajemen Shift",
+      "Koperasi",
+      "Potongan",
+      "Payroll",
+      "Struktur Gaji",
+      "UCC & Billing",
+      "Keuangan",
+      "Akses Mitra",
+      "Pengaturan",
+      ...data.auditLogs.map((l) => l.modul).filter(Boolean),
+    ])
+  );
+
+  const q = query.trim().toLowerCase();
+  const logs = data.auditLogs.filter((l) => {
+    if (modul && l.modul !== modul) return false;
+    if (q) {
+      const hay = `${l.modul} ${l.aksi} ${l.target} ${l.detail} ${l.actor} ${l.role} ${l.time}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const pgLogs = usePaged(logs, 10);
 
   return (
     <div className="space-y-3.5 text-sm">
-      <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-2 text-[13px]">
-        <Select value={modul} onChange={(e) => setModul(e.target.value)} className="w-full sm:w-56 px-3 py-2 rounded-md border border-slate-300 bg-white">
-          <option value="">Semua Modul ({logs.length})</option>
-          {[
-            "Karyawan",
-            "Absensi",
-            "Manajemen Shift",
-            "Koperasi",
-            "Potongan",
-            "Payroll",
-            "Struktur Gaji",
-            "UCC & Billing",
-            "Akses Mitra",
-            "Pengaturan",
-          ].map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </Select>
-        <span className="text-xs text-slate-500">Log permanen (read-only)</span>
+      <div className="bg-white border border-slate-200 rounded-lg p-3.5 space-y-3 text-[13px]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
+            <div className="relative flex-1 sm:max-w-xs">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Cari aksi, target, atau pelaku..."
+                className="w-full pl-9 pr-8 py-2 rounded-md border border-slate-300 bg-white text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-brand"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="Hapus pencarian"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <Select
+              value={modul}
+              onChange={(e) => setModul(e.target.value)}
+              className="w-full sm:w-56 px-3 py-2 rounded-md border border-slate-300 bg-white"
+            >
+              <option value="">Semua Modul ({data.auditLogs.length})</option>
+              {moduleOptions.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <span className="text-xs text-slate-500 shrink-0">Log permanen (read-only)</span>
+        </div>
+
+        {pgLogs.pager.total > 0 && (
+          <div className="pt-2.5 border-t border-slate-100">
+            <Pager p={pgLogs.pager} compact />
+          </div>
+        )}
       </div>
 
-      <div className="space-y-2.5">
-        {logs.map((l) => (
-          <div key={l.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-brand uppercase tracking-wide">{l.modul}</span>
-              <span className="text-slate-500 tabular">{l.time}</span>
-            </div>
-            <div className="font-semibold text-[15px] text-slate-900">{l.aksi} &bull; {l.target}</div>
-            <div className="text-[13px] text-slate-600 leading-relaxed">{l.detail}</div>
-            <div className="text-xs text-slate-500 pt-1.5 border-t border-slate-100">{l.actor} ({l.role})</div>
+      {pgLogs.rows.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-1.5">
+          <div className="font-semibold text-slate-700 text-sm">
+            {data.auditLogs.length === 0 ? "Belum ada catatan audit." : "Tidak ada log yang cocok dengan filter."}
           </div>
-        ))}
-      </div>
+          {(modul || query) && (
+            <button
+              type="button"
+              onClick={() => {
+                setModul("");
+                setQuery("");
+              }}
+              className="text-xs font-semibold text-brand hover:underline cursor-pointer"
+            >
+              Reset Filter
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="space-y-2.5">
+            {pgLogs.rows.map((l) => (
+              <div key={l.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-brand uppercase tracking-wide">{l.modul}</span>
+                  <span className="text-slate-500 tabular">{l.time}</span>
+                </div>
+                <div className="font-semibold text-[15px] text-slate-900">
+                  {l.aksi} &bull; {l.target}
+                </div>
+                <div className="text-[13px] text-slate-600 leading-relaxed">{l.detail}</div>
+                <div className="text-xs text-slate-500 pt-1.5 border-t border-slate-100">
+                  {l.actor} ({l.role})
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-2.5">
+            <Pager p={pgLogs.pager} />
+          </div>
+        </>
+      )}
     </div>
   );
 }

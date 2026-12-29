@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/media_lib.php';
 
 $cfg = load_hris_config();
 apply_api_headers($cfg);
@@ -71,12 +72,12 @@ function sync_relational_tables(PDO $pdo, array $state, bool $isManagement): voi
                     (id, karyawan_id, lokasi_id, tanggal, status, durasi_jam, nominal_upah, nominal_pokok,
                      nominal_lembur, nominal_denda_telat, overtime_hours, overtime_approved, late_minutes,
                      early_out_minutes, shift_id, shift_nama, work_rule_id, metode, jam_masuk, jam_pulang,
-                     jarak_meter, gps_status, catatan, diinput_oleh)
+                     jarak_meter, gps_status, catatan, diinput_oleh, photo_in_path, photo_out_path)
                  VALUES
                     (:id, :karyawan_id, :lokasi_id, :tanggal, :status, :durasi_jam, :nominal_upah, :nominal_pokok,
                      :nominal_lembur, :nominal_denda_telat, :overtime_hours, :overtime_approved, :late_minutes,
                      :early_out_minutes, :shift_id, :shift_nama, :work_rule_id, :metode, :jam_masuk, :jam_pulang,
-                     :jarak_meter, :gps_status, :catatan, :diinput_oleh)'
+                     :jarak_meter, :gps_status, :catatan, :diinput_oleh, :photo_in_path, :photo_out_path)'
             );
             foreach ($state['attendance'] as $a) {
                 if (!is_array($a) || empty($a['id']) || empty($a['karyawanId']) || empty($a['tanggal'])) continue;
@@ -105,6 +106,8 @@ function sync_relational_tables(PDO $pdo, array $state, bool $isManagement): voi
                     ':gps_status' => $a['gpsStatus'] ?? null,
                     ':catatan' => $a['catatan'] ?? null,
                     ':diinput_oleh' => $a['diinputOleh'] ?? null,
+                    ':photo_in_path' => is_string($a['photoIn'] ?? null) ? substr($a['photoIn'], 0, 255) : null,
+                    ':photo_out_path' => is_string($a['photoOut'] ?? null) ? substr($a['photoOut'], 0, 255) : null,
                 ]);
             }
         }
@@ -326,14 +329,14 @@ function sync_relational_tables(PDO $pdo, array $state, bool $isManagement): voi
                  is_internal_staff, staff_account_id, work_rule_id, default_shift_id, salary_structure_id,
                  contract_type, contract_number, contract_start_date, contract_end_date, annual_leave_quota,
                  bank, no_rek, nama_rek, bpjs_tk_segment, bpjs_tk_number, bpjs_kes_status, bpjs_kes_number,
-                 shirt_size, status, password_hash, staff_salary_package_json)
+                 shirt_size, status, password_hash, photo_path, ktp_path, cv_path, staff_salary_package_json)
              VALUES
                 (:id, :no_id, :nik, :no_kk, :nama, :tempat_lahir, :tgl_lahir, :jenis_kelamin, :agama, :alamat, :no_hp, :email,
                  :pendidikan, :ibu_kandung, :ptkp_status, :tgl_join, :tgl_keluar, :status_reason, :lokasi_id, :bagian, :jabatan,
                  :is_internal_staff, :staff_account_id, :work_rule_id, :default_shift_id, :salary_structure_id,
                  :contract_type, :contract_number, :contract_start_date, :contract_end_date, :annual_leave_quota,
                  :bank, :no_rek, :nama_rek, :bpjs_tk_segment, :bpjs_tk_number, :bpjs_kes_status, :bpjs_kes_number,
-                 :shirt_size, :status, :password_hash, :staff_salary_package_json)'
+                 :shirt_size, :status, :password_hash, :photo_path, :ktp_path, :cv_path, :staff_salary_package_json)'
         );
         $validStatuses = ['Aktif', 'Cuti', 'Resign', 'Nonaktif', 'Menunggu ACC', 'Ditolak'];
         foreach ($state['employees'] as $e) {
@@ -382,6 +385,9 @@ function sync_relational_tables(PDO $pdo, array $state, bool $isManagement): voi
                 ':shirt_size' => $e['shirtSize'] ?? null,
                 ':status' => in_array($e['status'] ?? 'Aktif', $validStatuses, true) ? $e['status'] : 'Aktif',
                 ':password_hash' => hash_if_new_password((string)($e['password'] ?? ''), $existingEmpHashes[$id] ?? null),
+                ':photo_path' => is_string($e['photo'] ?? null) ? substr($e['photo'], 0, 255) : null,
+                ':ktp_path' => is_string($e['ktpDataUrl'] ?? null) ? substr($e['ktpDataUrl'], 0, 255) : null,
+                ':cv_path' => is_string($e['cvDataUrl'] ?? null) ? substr($e['cvDataUrl'], 0, 255) : null,
                 ':staff_salary_package_json' => isset($e['staffSalaryPackage']) ? json_encode($e['staffSalaryPackage'], JSON_UNESCAPED_UNICODE) : null,
             ]);
         }
@@ -395,12 +401,12 @@ function sync_relational_tables(PDO $pdo, array $state, bool $isManagement): voi
                 (id, karyawan_id, lokasi_id, tanggal, status, durasi_jam, nominal_upah, nominal_pokok,
                  nominal_lembur, nominal_denda_telat, overtime_hours, overtime_approved, late_minutes,
                  early_out_minutes, shift_id, shift_nama, work_rule_id, metode, jam_masuk, jam_pulang,
-                 jarak_meter, gps_status, catatan, diinput_oleh)
+                 jarak_meter, gps_status, catatan, diinput_oleh, photo_in_path, photo_out_path)
              VALUES
                 (:id, :karyawan_id, :lokasi_id, :tanggal, :status, :durasi_jam, :nominal_upah, :nominal_pokok,
                  :nominal_lembur, :nominal_denda_telat, :overtime_hours, :overtime_approved, :late_minutes,
                  :early_out_minutes, :shift_id, :shift_nama, :work_rule_id, :metode, :jam_masuk, :jam_pulang,
-                 :jarak_meter, :gps_status, :catatan, :diinput_oleh)'
+                 :jarak_meter, :gps_status, :catatan, :diinput_oleh, :photo_in_path, :photo_out_path)'
         );
         foreach ($state['attendance'] as $a) {
             if (!is_array($a) || empty($a['id']) || empty($a['karyawanId']) || empty($a['tanggal'])) continue;
@@ -429,6 +435,8 @@ function sync_relational_tables(PDO $pdo, array $state, bool $isManagement): voi
                 ':gps_status' => $a['gpsStatus'] ?? null,
                 ':catatan' => $a['catatan'] ?? null,
                 ':diinput_oleh' => $a['diinputOleh'] ?? null,
+                ':photo_in_path' => is_string($a['photoIn'] ?? null) ? substr($a['photoIn'], 0, 255) : null,
+                ':photo_out_path' => is_string($a['photoOut'] ?? null) ? substr($a['photoOut'], 0, 255) : null,
             ]);
         }
     }
@@ -463,10 +471,10 @@ function sync_relational_tables(PDO $pdo, array $state, bool $isManagement): voi
         $stmt = $pdo->prepare(
             'INSERT INTO finance_transactions
                 (id, kode, tanggal, periode, kind, status, account_id, to_account_id, category_id,
-                 lokasi_id, nominal, ppn_nominal, counterparty, description, source_type, source_id, created_by)
+                 lokasi_id, nominal, ppn_nominal, counterparty, description, source_type, source_id, created_by, attachment_path)
              VALUES
                 (:id, :kode, :tanggal, :periode, :kind, :status, :account_id, :to_account_id, :category_id,
-                 :lokasi_id, :nominal, :ppn_nominal, :counterparty, :description, :source_type, :source_id, :created_by)'
+                 :lokasi_id, :nominal, :ppn_nominal, :counterparty, :description, :source_type, :source_id, :created_by, :attachment_path)'
         );
         foreach ($state['financeTransactions'] as $tx) {
             if (!is_array($tx) || empty($tx['id']) || empty($tx['tanggal'])) continue;
@@ -488,6 +496,7 @@ function sync_relational_tables(PDO $pdo, array $state, bool $isManagement): voi
                 ':source_type' => $tx['sourceType'] ?? null,
                 ':source_id' => $tx['sourceId'] ?? null,
                 ':created_by' => $tx['createdBy'] ?? null,
+                ':attachment_path' => is_string($tx['attachmentDataUrl'] ?? null) ? substr($tx['attachmentDataUrl'], 0, 255) : null,
             ]);
         }
     }
@@ -526,11 +535,14 @@ if ($method === 'GET') {
         ]);
     }
     $decoded = json_decode((string)$row['state_json'], true);
+    $clientState = is_array($decoded)
+        ? hris_hydrate_state_media_urls($cfg, sanitize_state_for_client($decoded))
+        : null;
     send_json(200, [
         'ok' => true,
         'version' => (int)$row['version'],
         'updatedAt' => (string)$row['updated_at'],
-        'state' => is_array($decoded) ? sanitize_state_for_client($decoded) : null,
+        'state' => $clientState,
     ]);
 }
 
@@ -569,6 +581,27 @@ if (!$isManagement) {
                 $merged[$col] = array_merge($others, $mine);
             }
         }
+        // Izinkan karyawan memperbarui foto profil miliknya sendiri saja
+        if (isset($incoming['employees']) && is_array($incoming['employees']) && is_array($currentState['employees'] ?? null)) {
+            $incomingPhoto = null;
+            foreach ($incoming['employees'] as $ie) {
+                if (is_array($ie) && (string)($ie['id'] ?? '') === $myEmpId) {
+                    $incomingPhoto = $ie['photo'] ?? null;
+                    break;
+                }
+            }
+            if ($incomingPhoto !== null) {
+                $merged['employees'] = array_map(
+                    static function ($ce) use ($myEmpId, $incomingPhoto) {
+                        if (is_array($ce) && (string)($ce['id'] ?? '') === $myEmpId) {
+                            $ce['photo'] = $incomingPhoto;
+                        }
+                        return $ce;
+                    },
+                    $currentState['employees']
+                );
+            }
+        }
         $stateToSave = $merged;
     } elseif ($role === 'mitra') {
         $myLocId = (string)($sessionUser['lokasiId'] ?? '');
@@ -592,11 +625,15 @@ if (!$isManagement) {
     $stateToSave = $incoming;
 }
 
-$sanitizedForSnapshot = sanitize_state_for_client($stateToSave);
 $nextVersion = ($curRow ? (int)$curRow['version'] : 0) + 1;
 
 try {
     $pdo->beginTransaction();
+
+    // Ekstrak SEMUA foto & dokumen (selfie absensi, profil, KTP, CV, nota, logo) ke folder api/uploads/
+    // sehingga database MySQL hanya menyimpan path singkat (media://...) dan tetap ringan.
+    $stateToSave = hris_extract_all_state_media($pdo, $cfg, $stateToSave);
+    $sanitizedForSnapshot = sanitize_state_for_client($stateToSave);
 
     // Sinkronkan tabel relasional utama (hashing password dilakukan di sini sebelum dihapus dari snapshot)
     sync_relational_tables($pdo, $stateToSave, $isManagement);

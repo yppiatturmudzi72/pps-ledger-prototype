@@ -44,7 +44,7 @@ const REG_STEPS = [
 ] as const;
 
 export function LoginView() {
-  const { login, loginHosting, registerEmployee, data } = useApp();
+  const { login, loginHosting, registerEmployee, showToast, data } = useApp();
   const [loginMode, setLoginMode] = useState<"nik" | "mitra">("nik");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -58,29 +58,31 @@ export function LoginView() {
   const [regStep, setRegStep] = useState(1);
   const [regSubmitted, setRegSubmitted] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
+  const [regErrorField, setRegErrorField] = useState<string | null>(null);
+  const regFormRef = useRef<HTMLFormElement | null>(null);
   const [regNik, setRegNik] = useState("");
   const [regKk, setRegKk] = useState("");
   const [regNama, setRegNama] = useState("");
   const [regHp, setRegHp] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regTempatLahir, setRegTempatLahir] = useState("");
-  const [regTglLahir, setRegTglLahir] = useState("1998-05-10");
-  const [regPendidikan, setRegPendidikan] = useState("SMA/SMK");
+  const [regTglLahir, setRegTglLahir] = useState("");
+  const [regPendidikan, setRegPendidikan] = useState("");
   const [regAgama, setRegAgama] = useState<ReligionType | "">("");
   const [regGender, setRegGender] = useState<GenderCode | "">("");
   const [regAlamat, setRegAlamat] = useState("");
   const [regIbu, setRegIbu] = useState("");
-  const [regPtkp, setRegPtkp] = useState<PtkpStatus>("TK/0");
+  const [regPtkp, setRegPtkp] = useState<PtkpStatus | "">("");
   const [regBank, setRegBank] = useState("");
   const [regRek, setRegRek] = useState("");
   const [regNamaRek, setRegNamaRek] = useState("");
   const [regShirtSize, setRegShirtSize] = useState<ShirtSize | "">("");
   const [regBpjsTkNo, setRegBpjsTkNo] = useState("");
   const [regBpjsKesNo, setRegBpjsKesNo] = useState("");
-  const [regTglJoin, setRegTglJoin] = useState(TODAY_DATE);
+  const [regTglJoin, setRegTglJoin] = useState("");
   const [regPw, setRegPw] = useState("");
   const [regShowPw, setRegShowPw] = useState(false);
-  const [regLokasiId, setRegLokasiId] = useState(data.locations[0]?.id || "");
+  const [regLokasiId, setRegLokasiId] = useState("");
   const [regCv, setRegCv] = useState<{ fileName: string; dataUrl: string; size: number } | null>(null);
   const [regCvError, setRegCvError] = useState<string | null>(null);
   const cvInputRef = useRef<HTMLInputElement | null>(null);
@@ -107,33 +109,85 @@ export function LoginView() {
     data.locations.length === 0 &&
     (data.staffAccounts?.length ?? 1) <= 1;
 
+  const clearRegFieldError = (field: string) => {
+    if (regErrorField === field) {
+      setRegError(null);
+      setRegErrorField(null);
+    }
+  };
+
+  const focusRegField = (field: string, delayMs = 40) => {
+    window.setTimeout(() => {
+      const formEl = regFormRef.current;
+      if (!formEl) return;
+      const wrapper = formEl.querySelector<HTMLElement>(`[data-field="${field}"]`);
+      if (!wrapper) return;
+      wrapper.scrollIntoView({ behavior: "smooth", block: "center" });
+      const target = wrapper.querySelector<HTMLElement>(
+        'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])'
+      );
+      if (target) {
+        try {
+          target.focus({ preventScroll: true });
+        } catch {
+          target.focus();
+        }
+      }
+    }, delayMs);
+  };
+
+  const triggerRegError = (field: string | null, message: string, targetStep?: number) => {
+    const stepChanged = typeof targetStep === "number" && targetStep !== regStep;
+    if (typeof targetStep === "number") setRegStep(targetStep);
+    setRegError(message);
+    setRegErrorField(field);
+    showToast(message, "error");
+    if (field) {
+      focusRegField(field, stepChanged ? 90 : 30);
+    }
+  };
+
+  const regErrBorder = (field: string) =>
+    regErrorField === field
+      ? "border-red-500 ring-2 ring-red-200/80 focus:border-red-500"
+      : "border-slate-300";
+
+  const renderRegFieldError = (field: string) =>
+    regErrorField === field && regError ? (
+      <p className="mt-1 text-xs font-medium text-red-600 flex items-center gap-1">
+        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+        <span>{regError}</span>
+      </p>
+    ) : null;
+
   const openRegisterModal = () => {
     setRegSubmitted(false);
     setRegStep(1);
     setRegError(null);
+    setRegErrorField(null);
     setRegNik("");
     setRegKk("");
     setRegNama("");
     setRegHp("");
     setRegEmail("");
     setRegTempatLahir("");
-    setRegTglLahir("1998-05-10");
-    setRegPendidikan("SMA/SMK");
+    setRegTglLahir("");
+    setRegPendidikan("");
     setRegAgama("");
     setRegGender("");
     setRegAlamat("");
     setRegIbu("");
-    setRegPtkp("TK/0");
+    setRegPtkp("");
     setRegBank("");
     setRegRek("");
     setRegNamaRek("");
     setRegShirtSize("");
     setRegBpjsTkNo("");
     setRegBpjsKesNo("");
-    setRegTglJoin(TODAY_DATE);
+    setRegTglJoin("");
     setRegPw("");
     setRegShowPw(false);
-    setRegLokasiId(data.locations[0]?.id || "");
+    setRegLokasiId("");
     setRegCv(null);
     setRegCvError(null);
     setRegKtp(null);
@@ -141,23 +195,27 @@ export function LoginView() {
     setShowRegister(true);
   };
 
-  const validateRegStep = (step: number): string | null => {
+  const validateRegStep = (step: number): { field: string; message: string } | null => {
     if (step === 1) {
-      if (!regLokasiId) return "Lokasi kerja wajib dipilih.";
-      if (!regTglJoin) return "Tanggal bergabung wajib diisi.";
-      if (regPw.trim().length < 5) return "Password akun minimal 5 karakter.";
+      if (!regLokasiId) return { field: "regLokasiId", message: "Lokasi kerja wajib dipilih." };
+      if (!regTglJoin) return { field: "regTglJoin", message: "Tanggal bergabung wajib diisi." };
+      if (regPw.trim().length < 5) return { field: "regPw", message: "Password akun minimal 5 karakter." };
     } else if (step === 2) {
-      if (regNik.length !== 16) return "NIK wajib tepat 16 digit angka.";
-      if (regKk.length !== 16) return "No KK wajib tepat 16 digit angka.";
-      if (!regNama.trim()) return "Nama lengkap wajib diisi.";
-      if (regHp.length < 10) return "No HP / WA minimal 10 digit angka.";
-      if (!regTempatLahir.trim()) return "Tempat lahir wajib diisi.";
-      if (!regTglLahir) return "Tanggal lahir wajib diisi.";
-      if (!regAlamat.trim()) return "Alamat lengkap wajib diisi.";
-      if (!regIbu.trim()) return "Nama ibu kandung wajib diisi.";
+      if (regNik.length !== 16) return { field: "regNik", message: "NIK wajib tepat 16 digit angka." };
+      if (regKk.length !== 16) return { field: "regKk", message: "No KK wajib tepat 16 digit angka." };
+      if (!regNama.trim()) return { field: "regNama", message: "Nama lengkap wajib diisi." };
+      if (regHp.length < 10) return { field: "regHp", message: "No HP / WA minimal 10 digit angka." };
+      if (!regTempatLahir.trim()) return { field: "regTempatLahir", message: "Tempat lahir wajib diisi." };
+      if (!regTglLahir) return { field: "regTglLahir", message: "Tanggal lahir wajib diisi." };
+      if (!regPendidikan) return { field: "regPendidikan", message: "Pendidikan terakhir wajib dipilih." };
+      if (!regAlamat.trim()) return { field: "regAlamat", message: "Alamat lengkap wajib diisi." };
+      if (!regIbu.trim()) return { field: "regIbu", message: "Nama ibu kandung wajib diisi." };
     } else if (step === 3) {
       if (regRek.trim() && regRek.trim().length < 6) {
-        return "Jika diisi, No Rekening minimal 6 digit angka (atau kosongkan jika belum punya).";
+        return {
+          field: "regRek",
+          message: "Jika diisi, No Rekening minimal 6 digit angka (atau kosongkan jika belum punya).",
+        };
       }
     }
     return null;
@@ -166,10 +224,11 @@ export function LoginView() {
   const goNextRegStep = () => {
     const err = validateRegStep(regStep);
     if (err) {
-      setRegError(err);
+      triggerRegError(err.field, err.message);
       return;
     }
     setRegError(null);
+    setRegErrorField(null);
     setRegStep((s) => Math.min(4, s + 1));
   };
 
@@ -182,12 +241,12 @@ export function LoginView() {
     for (const s of [1, 2, 3]) {
       const err = validateRegStep(s);
       if (err) {
-        setRegStep(s);
-        setRegError(err);
+        triggerRegError(err.field, err.message, s);
         return;
       }
     }
     setRegError(null);
+    setRegErrorField(null);
     const res = registerEmployee({
       nik: regNik,
       noKk: regKk,
@@ -201,7 +260,7 @@ export function LoginView() {
       agama: regAgama || undefined,
       jenisKelamin: regGender || undefined,
       ibuKandung: regIbu.trim(),
-      ptkpStatus: regPtkp,
+      ptkpStatus: regPtkp || "TK/0",
       tglJoin: regTglJoin,
       lokasiId: regLokasiId,
       bank: regBank.trim(),
@@ -220,7 +279,15 @@ export function LoginView() {
       ktpMimeType: regKtp?.mimeType,
     });
     if (!res.ok) {
-      setRegError(res.error || "Gagal mengirim pendaftaran.");
+      const msg = res.error || "Gagal mengirim pendaftaran.";
+      const low = msg.toLowerCase();
+      if (low.includes("lokasi")) triggerRegError("regLokasiId", msg, 1);
+      else if (low.includes("password")) triggerRegError("regPw", msg, 1);
+      else if (low.includes("nik")) triggerRegError("regNik", msg, 2);
+      else if (low.includes("kk")) triggerRegError("regKk", msg, 2);
+      else if (low.includes("hp") || low.includes("telepon")) triggerRegError("regHp", msg, 2);
+      else if (low.includes("rekening")) triggerRegError("regRek", msg, 3);
+      else triggerRegError(null, msg);
       return;
     }
     setRegSubmitted(true);
@@ -510,6 +577,7 @@ export function LoginView() {
                         onClick={() => {
                           if (st.id <= regStep) {
                             setRegError(null);
+                            setRegErrorField(null);
                             setRegStep(st.id);
                           } else if (st.id === regStep + 1) {
                             goNextRegStep();
@@ -556,11 +624,12 @@ export function LoginView() {
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleRegisterSubmit} noValidate className="flex flex-col flex-1 min-h-0">
+              <form ref={regFormRef} onSubmit={handleRegisterSubmit} autoComplete="off" noValidate className="flex flex-col flex-1 min-h-0">
                 <div className="p-5 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-3.5 text-sm flex-1">
-                  {regError && (
-                    <div className="p-3 rounded-md bg-red-50 text-red-700 border border-red-200 text-[13px]">
-                      {regError}
+                  {regError && !regErrorField && (
+                    <div className="p-3 rounded-md bg-red-50 text-red-700 border border-red-200 text-[13px] flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{regError}</span>
                     </div>
                   )}
 
@@ -570,40 +639,57 @@ export function LoginView() {
                         Pilih unit penempatan, tanggal mulai bergabung, dan buat password untuk login nanti.
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="sm:col-span-2">
+                        <div data-field="regLokasiId" className="sm:col-span-2">
                           <label className="block text-[13px] font-medium text-slate-700 mb-1">Lokasi / Unit Kerja*</label>
                           <Select
                             value={regLokasiId}
-                            onChange={(e) => setRegLokasiId(e.target.value)}
-                            className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                            onChange={(e) => {
+                              setRegLokasiId(e.target.value);
+                              clearRegFieldError("regLokasiId");
+                            }}
+                            className={`w-full px-3 py-2 rounded-md border bg-white ${regErrBorder("regLokasiId")}`}
                           >
-                            {data.locations.map((l) => (
-                              <option key={l.id} value={l.id}>{l.nama}</option>
-                            ))}
+                            <option value="">-- Pilih Lokasi / Unit Kerja --</option>
+                            {data.locations
+                              .filter((l) => l.active !== false)
+                              .map((l) => (
+                                <option key={l.id} value={l.id}>{l.nama}</option>
+                              ))}
                           </Select>
+                          {renderRegFieldError("regLokasiId")}
                         </div>
-                        <div className="min-w-0 sm:col-span-2">
+                        <div data-field="regTglJoin" className="min-w-0 sm:col-span-2">
                           <label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Mulai Bergabung*</label>
                           <SingleDatePicker
                             value={regTglJoin}
-                            onChange={setRegTglJoin}
+                            onChange={(iso) => {
+                              setRegTglJoin(iso);
+                              clearRegFieldError("regTglJoin");
+                            }}
                             title="Pilih Tanggal Mulai Bergabung"
                             ariaLabel="Tanggal Mulai Bergabung"
                             placeholder="Pilih Tanggal Join"
+                            borderClass={regErrorField === "regTglJoin" ? "border-red-500 ring-2 ring-red-200/80" : undefined}
                             className="w-full"
                             heightClass="h-[38px]"
                           />
+                          {renderRegFieldError("regTglJoin")}
                         </div>
-                        <div className="sm:col-span-2">
+                        <div data-field="regPw" className="sm:col-span-2">
                           <label className="block text-[13px] font-medium text-slate-700 mb-1">Buat Password Login*</label>
                           <div className="relative">
                             <input
                               type={regShowPw ? "text" : "password"}
+                              name="reg_emp_password"
+                              autoComplete="new-password"
                               value={regPw}
-                              onChange={(e) => setRegPw(e.target.value)}
+                              onChange={(e) => {
+                                setRegPw(e.target.value);
+                                clearRegFieldError("regPw");
+                              }}
                               minLength={5}
                               placeholder="Minimal 5 karakter"
-                              className="w-full pl-3 pr-10 py-2 rounded-md border border-slate-300 bg-white"
+                              className={`w-full pl-3 pr-10 py-2 rounded-md border bg-white ${regErrBorder("regPw")}`}
                             />
                             <button
                               type="button"
@@ -614,6 +700,7 @@ export function LoginView() {
                               {regShowPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                             </button>
                           </div>
+                          {renderRegFieldError("regPw")}
                         </div>
                       </div>
                     </div>
@@ -621,96 +708,135 @@ export function LoginView() {
 
                   {regStep === 2 && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
+                      <div data-field="regNik">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">NIK (16 Digit)*</label>
                         <NumericInput
                           value={regNik}
-                          onValueChange={setRegNik}
+                          onValueChange={(v) => {
+                            setRegNik(v);
+                            clearRegFieldError("regNik");
+                          }}
                           exactLength={16}
                           showCounter
                           placeholder="320401xxxxxxxxxx"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${regErrBorder("regNik")}`}
                         />
+                        {renderRegFieldError("regNik")}
                       </div>
-                      <div>
+                      <div data-field="regKk">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">No KK (16 Digit)*</label>
                         <NumericInput
                           value={regKk}
-                          onValueChange={setRegKk}
+                          onValueChange={(v) => {
+                            setRegKk(v);
+                            clearRegFieldError("regKk");
+                          }}
                           exactLength={16}
                           showCounter
                           placeholder="320401xxxxxxxxxx"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${regErrBorder("regKk")}`}
                         />
+                        {renderRegFieldError("regKk")}
                       </div>
-                      <div className="sm:col-span-2">
+                      <div data-field="regNama" className="sm:col-span-2">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Nama Lengkap*</label>
                         <input
+                          name="reg_emp_nama"
+                          autoComplete="off"
                           value={regNama}
-                          onChange={(e) => setRegNama(e.target.value)}
+                          onChange={(e) => {
+                            setRegNama(e.target.value);
+                            clearRegFieldError("regNama");
+                          }}
                           placeholder="Nama sesuai KTP"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${regErrBorder("regNama")}`}
                         />
+                        {renderRegFieldError("regNama")}
                       </div>
-                      <div>
+                      <div data-field="regHp">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">No HP / WA*</label>
                         <NumericInput
+                          name="reg_emp_hp"
                           value={regHp}
-                          onValueChange={setRegHp}
+                          onValueChange={(v) => {
+                            setRegHp(v);
+                            clearRegFieldError("regHp");
+                          }}
                           minLength={10}
                           maxLength={15}
                           showCounter
                           placeholder="08xxxxxxxxxx"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${regErrBorder("regHp")}`}
                         />
+                        {renderRegFieldError("regHp")}
                       </div>
                       <div>
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Email (Opsional)</label>
                         <input
                           type="email"
+                          name="reg_emp_email"
+                          autoComplete="new-password"
                           value={regEmail}
                           onChange={(e) => setRegEmail(e.target.value)}
                           placeholder="nama@email.com"
                           className="w-full px-3 py-2 rounded-md border border-slate-300"
                         />
                       </div>
-                      <div>
+                      <div data-field="regTempatLahir">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Tempat Lahir*</label>
                         <input
+                          name="reg_emp_tempat_lahir"
+                          autoComplete="off"
                           value={regTempatLahir}
-                          onChange={(e) => setRegTempatLahir(e.target.value)}
+                          onChange={(e) => {
+                            setRegTempatLahir(e.target.value);
+                            clearRegFieldError("regTempatLahir");
+                          }}
                           placeholder="Contoh: Bandung"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${regErrBorder("regTempatLahir")}`}
                         />
+                        {renderRegFieldError("regTempatLahir")}
                       </div>
-                      <div className="min-w-0">
+                      <div data-field="regTglLahir" className="min-w-0">
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-[13px] font-medium text-slate-700">Tanggal Lahir*</label>
-                          <span className="text-[11px] font-medium text-brand tabular">
-                            {computeAgeYears(regTglLahir, TODAY_DATE)}
-                          </span>
+                          {regTglLahir && (
+                            <span className="text-[11px] font-medium text-brand tabular">
+                              {computeAgeYears(regTglLahir, TODAY_DATE)}
+                            </span>
+                          )}
                         </div>
                         <SingleDatePicker
                           value={regTglLahir}
-                          onChange={setRegTglLahir}
+                          onChange={(iso) => {
+                            setRegTglLahir(iso);
+                            clearRegFieldError("regTglLahir");
+                          }}
                           title="Pilih Tanggal Lahir"
                           ariaLabel="Tanggal Lahir"
                           placeholder="Pilih Tanggal Lahir"
+                          borderClass={regErrorField === "regTglLahir" ? "border-red-500 ring-2 ring-red-200/80" : undefined}
                           className="w-full"
                           heightClass="h-[38px]"
                         />
+                        {renderRegFieldError("regTglLahir")}
                       </div>
-                      <div>
+                      <div data-field="regPendidikan">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Pendidikan*</label>
                         <Select
                           value={regPendidikan}
-                          onChange={(e) => setRegPendidikan(e.target.value)}
-                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          onChange={(e) => {
+                            setRegPendidikan(e.target.value);
+                            clearRegFieldError("regPendidikan");
+                          }}
+                          className={`w-full px-3 py-2 rounded-md border bg-white ${regErrBorder("regPendidikan")}`}
                         >
+                          <option value="">-- Pilih Pendidikan --</option>
                           {EDUCATION_OPTIONS.map((p) => (
                             <option key={p} value={p}>{p}</option>
                           ))}
                         </Select>
+                        {renderRegFieldError("regPendidikan")}
                       </div>
                       <div>
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Agama (Opsional)</label>
@@ -738,32 +864,45 @@ export function LoginView() {
                           ))}
                         </Select>
                       </div>
-                      <div className="sm:col-span-2">
+                      <div data-field="regAlamat" className="sm:col-span-2">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Alamat Lengkap*</label>
                         <textarea
+                          name="reg_emp_alamat"
+                          autoComplete="off"
                           rows={2}
                           value={regAlamat}
-                          onChange={(e) => setRegAlamat(e.target.value)}
+                          onChange={(e) => {
+                            setRegAlamat(e.target.value);
+                            clearRegFieldError("regAlamat");
+                          }}
                           placeholder="Sesuai domisili / KTP"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${regErrBorder("regAlamat")}`}
                         />
+                        {renderRegFieldError("regAlamat")}
                       </div>
-                      <div>
+                      <div data-field="regIbu">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Ibu Kandung*</label>
                         <input
+                          name="reg_emp_ibu"
+                          autoComplete="off"
                           value={regIbu}
-                          onChange={(e) => setRegIbu(e.target.value)}
+                          onChange={(e) => {
+                            setRegIbu(e.target.value);
+                            clearRegFieldError("regIbu");
+                          }}
                           placeholder="Nama lengkap ibu kandung"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${regErrBorder("regIbu")}`}
                         />
+                        {renderRegFieldError("regIbu")}
                       </div>
                       <div>
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Status PTKP (Opsional)</label>
                         <Select
                           value={regPtkp}
-                          onChange={(e) => setRegPtkp(e.target.value as PtkpStatus)}
+                          onChange={(e) => setRegPtkp(e.target.value as PtkpStatus | "")}
                           className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
                         >
+                          <option value="">-- Pilih Status PTKP --</option>
                           {PTKP_OPTIONS.map((p) => (
                             <option key={p} value={p}>{p}</option>
                           ))}
@@ -802,16 +941,20 @@ export function LoginView() {
                               ))}
                             </Select>
                           </div>
-                          <div>
+                          <div data-field="regRek">
                             <label className="block text-[13px] font-medium text-slate-700 mb-1">No Rekening</label>
                             <NumericInput
                               value={regRek}
-                              onValueChange={setRegRek}
+                              onValueChange={(v) => {
+                                setRegRek(v);
+                                clearRegFieldError("regRek");
+                              }}
                               maxLength={20}
                               showCounter
                               placeholder="Kosongkan jika belum punya"
-                              className="w-full px-3 py-2 rounded-md border border-slate-300"
+                              className={`w-full px-3 py-2 rounded-md border ${regErrBorder("regRek")}`}
                             />
+                            {renderRegFieldError("regRek")}
                           </div>
                           <div className="sm:col-span-2">
                             <label className="block text-[13px] font-medium text-slate-700 mb-1">Nama Pemilik Rekening (Opsional)</label>
@@ -1078,6 +1221,7 @@ export function LoginView() {
                     type="button"
                     onClick={() => {
                       setRegError(null);
+                      setRegErrorField(null);
                       if (regStep === 1) setShowRegister(false);
                       else setRegStep((s) => Math.max(1, s - 1));
                     }}

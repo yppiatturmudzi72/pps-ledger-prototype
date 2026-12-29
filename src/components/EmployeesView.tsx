@@ -2,8 +2,8 @@
 
 import Select from "./Select";
 import Pager, { usePaged } from "./Pager";
-import React, { useMemo, useState } from "react";
-import { Plus, Search, Upload, X, Download, Layers, Check, FileText, UserCheck, UserX, CreditCard, Zap, ClipboardList, Trash2, ShieldCheck, Navigation, Wallet, MessageCircle, AlertTriangle, CheckCircle2, Copy, ExternalLink } from "lucide-react";
+import React, { useMemo, useRef, useState } from "react";
+import { Plus, Search, Upload, X, Download, Layers, Check, FileText, UserCheck, UserX, CreditCard, Zap, ClipboardList, Trash2, ShieldCheck, Navigation, Wallet, MessageCircle, AlertTriangle, AlertCircle, CheckCircle2, Copy, ExternalLink } from "lucide-react";
 import { useApp, type EmployeeExcelImportRow } from "@/lib/store";
 import { TODAY_DATE, fmtDateId, fmtRp } from "@/lib/seed";
 import { downloadExcel, readExcelFile } from "@/lib/excel";
@@ -130,9 +130,9 @@ type AddEmployeeFormState = {
   noId: string;
   nama: string;
   nik: string;
-  status: EmployeeStatus;
+  status: EmployeeStatus | "";
   lokasiId: string;
-  contractType: ContractType;
+  contractType: ContractType | "";
   bagian: string;
   jabatan: string;
   tglJoin: string;
@@ -148,7 +148,7 @@ type AddEmployeeFormState = {
   email: string;
   noKk: string;
   ibuKandung: string;
-  ptkpStatus: PtkpStatus;
+  ptkpStatus: PtkpStatus | "";
   bank: string;
   noRek: string;
   namaRek: string;
@@ -175,38 +175,34 @@ type AddEmployeeFormState = {
   contractNumber: string;
   contractStartDate: string;
   contractEndDate: string;
-  annualLeaveQuota: number;
+  annualLeaveQuota: string;
 };
 
-function makeInitialAddForm(
-  lokasiId: string,
-  defaultQuota: number,
-  isInternal = false
-): AddEmployeeFormState {
+function makeInitialAddForm(isInternal = false): AddEmployeeFormState {
   return {
     isInternalStaff: isInternal,
     noId: "",
     nama: "",
     nik: "",
-    status: "Aktif",
-    lokasiId,
-    contractType: isInternal ? "PKWTT" : "PKWT",
+    status: "",
+    lokasiId: "",
+    contractType: "",
     bagian: "",
     jabatan: "",
-    tglJoin: TODAY_DATE,
+    tglJoin: "",
     tglKeluar: "",
     statusReason: "",
-    tempatLahir: "Bandung",
-    tglLahir: "1998-05-10",
-    pendidikan: isInternal ? "S1" : "SMA/SMK",
-    agama: "Islam",
-    jenisKelamin: "L",
+    tempatLahir: "",
+    tglLahir: "",
+    pendidikan: "",
+    agama: "",
+    jenisKelamin: "",
     alamat: "",
     noHp: "",
     email: "",
     noKk: "",
     ibuKandung: "",
-    ptkpStatus: "TK/0",
+    ptkpStatus: "",
     bank: "",
     noRek: "",
     namaRek: "",
@@ -231,9 +227,9 @@ function makeInitialAddForm(
     dashboardLokasiIds: [],
     dashboardPassword: "",
     contractNumber: "",
-    contractStartDate: TODAY_DATE,
+    contractStartDate: "",
     contractEndDate: "",
-    annualLeaveQuota: defaultQuota,
+    annualLeaveQuota: "",
   };
 }
 
@@ -278,6 +274,8 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const [importParseErr, setImportParseErr] = useState<string | null>(null);
   const [importResultErrors, setImportResultErrors] = useState<string[]>([]);
   const [addError, setAddError] = useState<string | null>(null);
+  const [addErrorField, setAddErrorField] = useState<keyof AddEmployeeFormState | null>(null);
+  const addFormRef = useRef<HTMLFormElement | null>(null);
 
   // WhatsApp chat modal for registered applicants (Diterima / Belum Diterima / Konfirmasi)
   const [waChatEmp, setWaChatEmp] = useState<Employee | null>(null);
@@ -311,17 +309,66 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   // 5-step Add Employee Wizard state (controlled so step switching preserves inputs)
   const [addStep, setAddStep] = useState<number>(1);
   const [addForm, setAddForm] = useState<AddEmployeeFormState>(() =>
-    makeInitialAddForm(
-      scopedLocIds?.[0] || data.locations[0]?.id || "",
-      data.settings.defaultAnnualLeaveQuota ?? 12
-    )
+    makeInitialAddForm(false)
   );
   const updateAddField = <K extends keyof AddEmployeeFormState>(
     key: K,
     value: AddEmployeeFormState[K]
   ) => {
     setAddForm((prev) => ({ ...prev, [key]: value }));
+    if (addErrorField === key) {
+      setAddError(null);
+      setAddErrorField(null);
+    }
   };
+
+  const focusAddField = (field: keyof AddEmployeeFormState, delayMs = 40) => {
+    window.setTimeout(() => {
+      const formEl = addFormRef.current;
+      if (!formEl) return;
+      const wrapper = formEl.querySelector<HTMLElement>(`[data-field="${String(field)}"]`);
+      if (!wrapper) return;
+      wrapper.scrollIntoView({ behavior: "smooth", block: "center" });
+      const target = wrapper.querySelector<HTMLElement>(
+        'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])'
+      );
+      if (target) {
+        try {
+          target.focus({ preventScroll: true });
+        } catch {
+          target.focus();
+        }
+      }
+    }, delayMs);
+  };
+
+  const triggerAddError = (
+    field: keyof AddEmployeeFormState | null,
+    message: string,
+    targetStep?: number
+  ) => {
+    const stepChanged = typeof targetStep === "number" && targetStep !== addStep;
+    if (typeof targetStep === "number") setAddStep(targetStep);
+    setAddError(message);
+    setAddErrorField(field);
+    showToast(message, "error");
+    if (field) {
+      focusAddField(field, stepChanged ? 90 : 30);
+    }
+  };
+
+  const addErrBorder = (field: keyof AddEmployeeFormState) =>
+    addErrorField === field
+      ? "border-red-500 ring-2 ring-red-200/80 focus:border-red-500"
+      : "border-slate-300";
+
+  const renderAddFieldError = (field: keyof AddEmployeeFormState) =>
+    addErrorField === field && addError ? (
+      <p className="mt-1 text-xs font-medium text-red-600 flex items-center gap-1">
+        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+        <span>{addError}</span>
+      </p>
+    ) : null;
 
   const scopedLocs = scopedLocIds
     ? data.locations.filter((l) => scopedLocIds.includes(l.id))
@@ -421,24 +468,12 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
 
   const selectedEmp = selectedEmpId ? data.employees.find((e) => e.id === selectedEmpId) : null;
 
-  const defaultHqId =
-    data.locations.find((l) => l.id === "loc-hq")?.id ||
-    data.locations.find((l) => l.unitType === "internal")?.id ||
-    scopedLocs[0]?.id ||
-    "";
-
   const openAddModal = () => {
     setAddError(null);
+    setAddErrorField(null);
     setAddStep(1);
     const preferInternal = canSeeInternal && groupFilter === "internal";
-    const locId = preferInternal ? defaultHqId : lokasi || scopedLocs[0]?.id || "";
-    const chosenLoc = data.locations.find((l) => l.id === locId);
-    const locShifts = getShiftsForLocation(data.shifts, chosenLoc);
-    const init = makeInitialAddForm(locId, data.settings.defaultAnnualLeaveQuota ?? 12, preferInternal);
-    init.defaultShiftId = preferInternal
-      ? data.shifts.find((s) => s.id === "shf-pagi-8")?.id || data.shifts[0]?.id || ""
-      : locShifts[0]?.id || data.shifts[0]?.id || "";
-    setAddForm(init);
+    setAddForm(makeInitialAddForm(preferInternal));
     setShowAdd(true);
   };
 
@@ -464,39 +499,60 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
     }
   };
 
-  const validateAddStep = (step: number): string | null => {
+  const validateAddStep = (
+    step: number
+  ): { field: keyof AddEmployeeFormState; message: string } | null => {
     if (step === 1) {
-      if (!addForm.nama.trim()) return "Nama lengkap wajib diisi.";
-      if (addForm.nik.length !== 16) return "NIK wajib tepat 16 digit angka.";
-      if (!addForm.lokasiId) return "Lokasi penempatan wajib dipilih.";
+      if (!addForm.status) return { field: "status", message: "Status karyawan wajib dipilih." };
+      if (!addForm.nama.trim()) return { field: "nama", message: "Nama lengkap wajib diisi." };
+      if (addForm.nik.length !== 16) return { field: "nik", message: "NIK wajib tepat 16 digit angka." };
+      if (!addForm.lokasiId) return { field: "lokasiId", message: "Lokasi penempatan wajib dipilih." };
+      if (!addForm.contractType) return { field: "contractType", message: "Status pekerja wajib dipilih." };
       if (addForm.isInternalStaff && !addForm.jabatan.trim()) {
-        return "Jabatan / Posisi wajib diisi untuk Staff Internal.";
+        return { field: "jabatan", message: "Jabatan / Posisi wajib diisi untuk Staff Internal." };
       }
-      if (!addForm.tglJoin) return "Tanggal join wajib diisi.";
+      if (!addForm.tglJoin) return { field: "tglJoin", message: "Tanggal join wajib diisi." };
     } else if (step === 2) {
-      if (!addForm.tempatLahir.trim()) return "Tempat lahir wajib diisi.";
-      if (!addForm.tglLahir) return "Tanggal lahir wajib diisi.";
-      if (!addForm.isInternalStaff && !addForm.alamat.trim()) return "Alamat lengkap wajib diisi.";
-      if (addForm.noHp.length < 10) return "No HP / WA minimal 10 digit angka.";
-      if (!addForm.isInternalStaff && addForm.noKk.length !== 16) return "No KK wajib tepat 16 digit angka.";
-      if (addForm.isInternalStaff && addForm.noKk.length > 0 && addForm.noKk.length !== 16) {
-        return "Jika diisi, No KK wajib tepat 16 digit angka.";
+      if (!addForm.tempatLahir.trim()) return { field: "tempatLahir", message: "Tempat lahir wajib diisi." };
+      if (!addForm.tglLahir) return { field: "tglLahir", message: "Tanggal lahir wajib diisi." };
+      if (!addForm.pendidikan) return { field: "pendidikan", message: "Pendidikan terakhir wajib dipilih." };
+      if (addForm.noHp.length < 10) return { field: "noHp", message: "No HP / WA minimal 10 digit angka." };
+      if (!addForm.isInternalStaff && !addForm.alamat.trim()) {
+        return { field: "alamat", message: "Alamat lengkap wajib diisi." };
       }
-      if (!addForm.isInternalStaff && !addForm.ibuKandung.trim()) return "Nama ibu kandung wajib diisi.";
+      if (!addForm.isInternalStaff && addForm.noKk.length !== 16) {
+        return { field: "noKk", message: "No KK wajib tepat 16 digit angka." };
+      }
+      if (addForm.isInternalStaff && addForm.noKk.length > 0 && addForm.noKk.length !== 16) {
+        return { field: "noKk", message: "Jika diisi, No KK wajib tepat 16 digit angka." };
+      }
+      if (!addForm.isInternalStaff && !addForm.ibuKandung.trim()) {
+        return { field: "ibuKandung", message: "Nama ibu kandung wajib diisi." };
+      }
+      if (!addForm.ptkpStatus) return { field: "ptkpStatus", message: "Status PTKP wajib dipilih." };
     } else if (step === 3) {
       if (addForm.noRek.trim() && addForm.noRek.trim().length < 6) {
-        return "Jika diisi, No Rekening minimal 6 digit angka (atau kosongkan jika belum punya).";
+        return {
+          field: "noRek",
+          message: "Jika diisi, No Rekening minimal 6 digit angka (atau kosongkan jika belum punya).",
+        };
       }
     } else if (step === 5 && addForm.isInternalStaff) {
       const baseNum = Number(addForm.monthlyBaseSalary.replace(/[^\d]/g, "")) || 0;
       if (baseNum > 0 && addForm.allowOvertime) {
         const otRate = Number(addForm.overtimeHourlyRate.replace(/[^\d]/g, "")) || 0;
         if (otRate <= 0) {
-          return "Tarif Lembur per Jam wajib diisi (> Rp 0) jika aturan lembur dipilih Dibayar.";
+          return {
+            field: "overtimeHourlyRate",
+            message: "Tarif Lembur per Jam wajib diisi (> Rp 0) jika aturan lembur dipilih Dibayar.",
+          };
         }
       }
       if (addForm.grantDashboardAccess && addForm.dashboardPassword.trim().length > 0 && addForm.dashboardPassword.trim().length < 4) {
-        return "Password akses dashboard minimal 4 karakter (atau kosongkan untuk default 12345).";
+        return {
+          field: "dashboardPassword",
+          message: "Password akses dashboard minimal 4 karakter (atau kosongkan untuk default 12345).",
+        };
       }
     }
     return null;
@@ -505,10 +561,11 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
   const goNextAddStep = () => {
     const err = validateAddStep(addStep);
     if (err) {
-      setAddError(err);
+      triggerAddError(err.field, err.message);
       return;
     }
     setAddError(null);
+    setAddErrorField(null);
     setAddStep((s) => Math.min(5, s + 1));
   };
 
@@ -521,13 +578,20 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
     for (const s of [1, 2, 3, 5]) {
       const err = validateAddStep(s);
       if (err) {
-        setAddStep(s);
-        setAddError(err);
+        triggerAddError(err.field, err.message, s);
         return;
       }
     }
     setAddError(null);
-    const isOff = addForm.status === "Resign" || addForm.status === "Nonaktif";
+    setAddErrorField(null);
+    const resolvedStatus: EmployeeStatus = addForm.status || "Aktif";
+    const resolvedContractType: ContractType = addForm.contractType || (addForm.isInternalStaff ? "PKWTT" : "PKWT");
+    const resolvedPtkp: PtkpStatus = addForm.ptkpStatus || "TK/0";
+    const resolvedQuota =
+      addForm.annualLeaveQuota.trim() === ""
+        ? (data.settings.defaultAnnualLeaveQuota ?? 12)
+        : Math.max(0, Math.min(60, Number(addForm.annualLeaveQuota) || 0));
+    const isOff = resolvedStatus === "Resign" || resolvedStatus === "Nonaktif";
     const baseSalNum = Number(addForm.monthlyBaseSalary.replace(/[^\d]/g, "")) || 0;
     const staffPkg: StaffSalaryPackage | undefined =
       addForm.isInternalStaff && baseSalNum > 0
@@ -547,9 +611,9 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       nik: addForm.nik,
       noKk: addForm.noKk || (addForm.isInternalStaff ? addForm.nik : ""),
       nama: addForm.nama.trim(),
-      status: addForm.status,
+      status: resolvedStatus,
       lokasiId: addForm.lokasiId,
-      contractType: addForm.contractType,
+      contractType: resolvedContractType,
       bagian: addForm.bagian.trim() || undefined,
       jabatan: addForm.jabatan.trim() || undefined,
       tglJoin: addForm.tglJoin,
@@ -564,7 +628,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       noHp: addForm.noHp,
       email: addForm.email.trim() || undefined,
       ibuKandung: addForm.ibuKandung.trim() || "-",
-      ptkpStatus: addForm.ptkpStatus,
+      ptkpStatus: resolvedPtkp,
       bank: addForm.bank.trim(),
       noRek: addForm.noRek.trim(),
       namaRek: addForm.namaRek.trim() || undefined,
@@ -588,8 +652,8 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
       contractNumber: addForm.contractNumber.trim() || undefined,
       contractStartDate: addForm.contractStartDate || addForm.tglJoin,
       contractEndDate:
-        addForm.contractType === "PKWTT" ? undefined : addForm.contractEndDate || undefined,
-      annualLeaveQuota: addForm.annualLeaveQuota,
+        resolvedContractType === "PKWTT" ? undefined : addForm.contractEndDate || undefined,
+      annualLeaveQuota: resolvedQuota,
       dashboardAccess:
         addForm.isInternalStaff && session.role === "super_admin" && addForm.grantDashboardAccess
           ? {
@@ -599,8 +663,22 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
             }
           : undefined,
     });
-    if (!res.ok) setAddError(res.error || "Gagal menyimpan");
-    else setShowAdd(false);
+    if (!res.ok) {
+      const msg = res.error || "Gagal menyimpan";
+      const low = msg.toLowerCase();
+      if (low.includes("nik")) triggerAddError("nik", msg, 1);
+      else if (low.includes("no id") || low.includes("no. id")) triggerAddError("noId", msg, 1);
+      else if (low.includes("lokasi")) triggerAddError("lokasiId", msg, 1);
+      else if (low.includes("kk")) triggerAddError("noKk", msg, 2);
+      else if (low.includes("hp") || low.includes("telepon")) triggerAddError("noHp", msg, 2);
+      else if (low.includes("email")) triggerAddError("email", msg, 2);
+      else if (low.includes("rekening")) triggerAddError("noRek", msg, 3);
+      else triggerAddError(null, msg);
+    } else {
+      setAddError(null);
+      setAddErrorField(null);
+      setShowAdd(false);
+    }
   };
 
   const pg = usePaged(filtered);
@@ -1739,6 +1817,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           onClick={() => {
                             if (st.id <= addStep) {
                               setAddError(null);
+                              setAddErrorField(null);
                               setAddStep(st.id);
                             } else if (st.id === addStep + 1) {
                               goNextAddStep();
@@ -1762,14 +1841,17 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
               </div>
 
               <form
+                ref={addFormRef}
                 onSubmit={handleAdd}
+                autoComplete="off"
                 className="flex flex-col flex-1 min-h-0"
                 noValidate
               >
                 <div className="p-5 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y space-y-3.5 text-sm flex-1">
-                  {addError && (
-                    <div className="p-3 rounded-md bg-red-50 text-red-700 border border-red-200 text-[13px]">
-                      {addError}
+                  {addError && !addErrorField && (
+                    <div className="p-3 rounded-md bg-red-50 text-red-700 border border-red-200 text-[13px] flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{addError}</span>
                     </div>
                   )}
 
@@ -1784,18 +1866,9 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                             <button
                               type="button"
                               onClick={() => {
-                                const fallbackMitraLoc =
-                                  scopedLocs.find((l) => l.unitType !== "internal")?.id ||
-                                  scopedLocs[0]?.id ||
-                                  addForm.lokasiId;
-                                const nextLoc = data.locations.find((l) => l.id === fallbackMitraLoc);
-                                const nextShifts = getShiftsForLocation(data.shifts, nextLoc);
                                 setAddForm((prev) => ({
                                   ...prev,
                                   isInternalStaff: false,
-                                  lokasiId: fallbackMitraLoc,
-                                  contractType: "PKWT",
-                                  defaultShiftId: nextShifts[0]?.id || data.shifts[0]?.id || "",
                                   grantDashboardAccess: false,
                                 }));
                               }}
@@ -1818,13 +1891,6 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                                 setAddForm((prev) => ({
                                   ...prev,
                                   isInternalStaff: true,
-                                  lokasiId: defaultHqId,
-                                  contractType: "PKWTT",
-                                  pendidikan: prev.pendidikan === "SMA/SMK" ? "S1" : prev.pendidikan,
-                                  defaultShiftId:
-                                    data.shifts.find((s) => s.id === "shf-pagi-8")?.id ||
-                                    data.shifts[0]?.id ||
-                                    "",
                                 }));
                               }}
                               className={`text-left px-3 py-2.5 rounded-lg border transition cursor-pointer ${
@@ -1843,37 +1909,45 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           </div>
                         </div>
                       )}
-                      <div>
+                      <div data-field="noId">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">No. ID (Opsional)</label>
                         <input
+                          name="emp_add_noid"
+                          autoComplete="off"
                           value={addForm.noId}
                           onChange={(e) => updateAddField("noId", e.target.value)}
                           placeholder="Contoh: 10042 / ID absensi"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
+                          className={`w-full px-3 py-2 rounded-md border tabular ${addErrBorder("noId")}`}
                         />
+                        {renderAddFieldError("noId")}
                       </div>
-                      <div>
+                      <div data-field="status">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Status Karyawan*</label>
                         <Select
                           value={addForm.status}
-                          onChange={(e) => updateAddField("status", e.target.value as EmployeeStatus)}
-                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          onChange={(e) => updateAddField("status", e.target.value as EmployeeStatus | "")}
+                          className={`w-full px-3 py-2 rounded-md border bg-white ${addErrBorder("status")}`}
                         >
+                          <option value="">-- Pilih Status Karyawan --</option>
                           {EMPLOYEE_STATUS_OPTIONS.map((s) => (
                             <option key={s} value={s}>{s}</option>
                           ))}
                         </Select>
+                        {renderAddFieldError("status")}
                       </div>
-                      <div className="sm:col-span-2">
+                      <div data-field="nama" className="sm:col-span-2">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Nama Lengkap*</label>
                         <input
+                          name="emp_add_nama"
+                          autoComplete="off"
                           value={addForm.nama}
                           onChange={(e) => updateAddField("nama", e.target.value)}
                           placeholder="Nama sesuai KTP"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${addErrBorder("nama")}`}
                         />
+                        {renderAddFieldError("nama")}
                       </div>
-                      <div>
+                      <div data-field="nik">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">
                           NIK (16 Digit)*{" "}
                           {addForm.isInternalStaff && (
@@ -1881,15 +1955,17 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           )}
                         </label>
                         <NumericInput
+                          name="emp_add_nik"
                           value={addForm.nik}
                           onValueChange={(v) => updateAddField("nik", v)}
                           exactLength={16}
                           showCounter
                           placeholder="320401xxxxxxxxxx"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${addErrBorder("nik")}`}
                         />
+                        {renderAddFieldError("nik")}
                       </div>
-                      <div>
+                      <div data-field="lokasiId">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">
                           {addForm.isInternalStaff ? "Unit / Lokasi Utama Absen*" : "Unit / Lokasi*"}
                         </label>
@@ -1897,57 +1973,66 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           value={addForm.lokasiId}
                           onChange={(e) => {
                             const nextLocId = e.target.value;
-                            const nextLoc = data.locations.find((l) => l.id === nextLocId);
-                            const nextShifts = getShiftsForLocation(data.shifts, nextLoc);
                             setAddForm((prev) => ({
                               ...prev,
                               lokasiId: nextLocId,
-                              defaultShiftId: prev.isInternalStaff
-                                ? prev.defaultShiftId || data.shifts[0]?.id || ""
-                                : nextShifts[0]?.id || data.shifts[0]?.id || "",
+                              defaultShiftId: "",
                               salaryStructureId: "",
                             }));
+                            if (addErrorField === "lokasiId") {
+                              setAddError(null);
+                              setAddErrorField(null);
+                            }
                           }}
-                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          className={`w-full px-3 py-2 rounded-md border bg-white ${addErrBorder("lokasiId")}`}
                         >
+                          <option value="">-- Pilih Unit / Lokasi --</option>
                           {scopedLocs.map((l) => (
                             <option key={l.id} value={l.id}>{l.nama}</option>
                           ))}
                         </Select>
+                        {renderAddFieldError("lokasiId")}
                       </div>
-                      <div>
+                      <div data-field="contractType">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Status Pekerja*</label>
                         <Select
                           value={addForm.contractType}
-                          onChange={(e) => updateAddField("contractType", e.target.value as ContractType)}
-                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          onChange={(e) => updateAddField("contractType", e.target.value as ContractType | "")}
+                          className={`w-full px-3 py-2 rounded-md border bg-white ${addErrBorder("contractType")}`}
                         >
+                          <option value="">-- Pilih Status Pekerja --</option>
                           {CONTRACT_TYPE_OPTIONS.map((ct) => (
                             <option key={ct.value} value={ct.value}>{ct.label}</option>
                           ))}
                         </Select>
+                        {renderAddFieldError("contractType")}
                       </div>
                       <div>
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Bagian / Divisi (Opsional)</label>
                         <input
+                          name="emp_add_bagian"
+                          autoComplete="off"
                           value={addForm.bagian}
                           onChange={(e) => updateAddField("bagian", e.target.value)}
                           placeholder={addForm.isInternalStaff ? "Misal: HR & GA / Keuangan / Operasional" : "Misal: Operasional / Gudang"}
                           className="w-full px-3 py-2 rounded-md border border-slate-300"
                         />
                       </div>
-                      <div>
+                      <div data-field="jabatan">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">
                           {addForm.isInternalStaff ? "Jabatan / Posisi*" : "Jabatan / Posisi (Opsional)"}
                         </label>
                         <input
+                          name="emp_add_jabatan"
+                          autoComplete="off"
                           value={addForm.jabatan}
                           onChange={(e) => updateAddField("jabatan", e.target.value)}
                           placeholder={addForm.isInternalStaff ? "Misal: Admin HR, Staff Finance, Korlap" : "Misal: Operator Gudang / Admin"}
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${addErrBorder("jabatan")}`}
                         />
+                        {renderAddFieldError("jabatan")}
                       </div>
-                      <div className="min-w-0">
+                      <div data-field="tglJoin" className="min-w-0">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Tanggal Join*</label>
                         <SingleDatePicker
                           value={addForm.tglJoin}
@@ -1955,9 +2040,11 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           title="Pilih Tanggal Join"
                           ariaLabel="Tanggal Join"
                           placeholder="Pilih Tanggal Join"
+                          borderClass={addErrorField === "tglJoin" ? "border-red-500 ring-2 ring-red-200/80" : undefined}
                           className="w-full"
                           heightClass="h-[38px]"
                         />
+                        {renderAddFieldError("tglJoin")}
                       </div>
                       {isOffStatus && (
                         <>
@@ -1979,6 +2066,8 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           <div className="sm:col-span-2">
                             <label className="block text-[13px] font-medium text-red-700 mb-1">Alasan Keluar (OFF)</label>
                             <input
+                              name="emp_add_status_reason"
+                              autoComplete="off"
                               value={addForm.statusReason}
                               onChange={(e) => updateAddField("statusReason", e.target.value)}
                               placeholder="Contoh: Mengundurkan diri / Habis kontrak"
@@ -1990,7 +2079,9 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                       <div className="sm:col-span-2 text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
                         Lama bekerja akan dihitung otomatis:{" "}
                         <strong className="text-slate-800 tabular">
-                          {computeTenureLabel(addForm.tglJoin, isOffStatus ? addForm.tglKeluar : undefined, TODAY_DATE)}
+                          {addForm.tglJoin
+                            ? computeTenureLabel(addForm.tglJoin, isOffStatus ? addForm.tglKeluar : undefined, TODAY_DATE)
+                            : "-"}
                         </strong>
                       </div>
                     </div>
@@ -1998,21 +2089,26 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
 
                   {addStep === 2 && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
+                      <div data-field="tempatLahir">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Tempat Lahir*</label>
                         <input
+                          name="emp_add_tempat_lahir"
+                          autoComplete="off"
                           value={addForm.tempatLahir}
                           onChange={(e) => updateAddField("tempatLahir", e.target.value)}
                           placeholder="Contoh: Bandung"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${addErrBorder("tempatLahir")}`}
                         />
+                        {renderAddFieldError("tempatLahir")}
                       </div>
-                      <div className="min-w-0">
+                      <div data-field="tglLahir" className="min-w-0">
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-[13px] font-medium text-slate-700">Tanggal Lahir*</label>
-                          <span className="text-[11px] font-medium text-brand tabular">
-                            Usia: {computeAgeYears(addForm.tglLahir, TODAY_DATE)}
-                          </span>
+                          {addForm.tglLahir && (
+                            <span className="text-[11px] font-medium text-brand tabular">
+                              Usia: {computeAgeYears(addForm.tglLahir, TODAY_DATE)}
+                            </span>
+                          )}
                         </div>
                         <SingleDatePicker
                           value={addForm.tglLahir}
@@ -2020,21 +2116,25 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           title="Pilih Tanggal Lahir"
                           ariaLabel="Tanggal Lahir"
                           placeholder="Pilih Tanggal Lahir"
+                          borderClass={addErrorField === "tglLahir" ? "border-red-500 ring-2 ring-red-200/80" : undefined}
                           className="w-full"
                           heightClass="h-[38px]"
                         />
+                        {renderAddFieldError("tglLahir")}
                       </div>
-                      <div>
+                      <div data-field="pendidikan">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Pendidikan*</label>
                         <Select
                           value={addForm.pendidikan}
                           onChange={(e) => updateAddField("pendidikan", e.target.value)}
-                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          className={`w-full px-3 py-2 rounded-md border bg-white ${addErrBorder("pendidikan")}`}
                         >
+                          <option value="">-- Pilih Pendidikan --</option>
                           {EDUCATION_OPTIONS.map((p) => (
                             <option key={p} value={p}>{p}</option>
                           ))}
                         </Select>
+                        {renderAddFieldError("pendidikan")}
                       </div>
                       <div>
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Agama (Opsional)</label>
@@ -2062,75 +2162,90 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           ))}
                         </Select>
                       </div>
-                      <div>
+                      <div data-field="noHp">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">No HP / WA*</label>
                         <NumericInput
+                          name="emp_add_nohp"
                           value={addForm.noHp}
                           onValueChange={(v) => updateAddField("noHp", v)}
                           minLength={10}
                           maxLength={15}
                           showCounter
                           placeholder="08xxxxxxxxxx"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${addErrBorder("noHp")}`}
                         />
+                        {renderAddFieldError("noHp")}
                       </div>
-                      <div className="sm:col-span-2">
+                      <div data-field="alamat" className="sm:col-span-2">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">
                           {addForm.isInternalStaff ? "Alamat Lengkap (Opsional)" : "Alamat Lengkap*"}
                         </label>
                         <textarea
+                          name="emp_add_alamat"
+                          autoComplete="off"
                           rows={2}
                           value={addForm.alamat}
                           onChange={(e) => updateAddField("alamat", e.target.value)}
                           placeholder="Alamat sesuai KTP / domisili"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${addErrBorder("alamat")}`}
                         />
+                        {renderAddFieldError("alamat")}
                       </div>
-                      <div>
+                      <div data-field="email">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Email (Opsional)</label>
                         <input
                           type="email"
+                          name="emp_add_email"
+                          autoComplete="new-password"
                           value={addForm.email}
                           onChange={(e) => updateAddField("email", e.target.value)}
                           placeholder="nama@email.com"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${addErrBorder("email")}`}
                         />
+                        {renderAddFieldError("email")}
                       </div>
-                      <div>
+                      <div data-field="noKk">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">
                           {addForm.isInternalStaff ? "No KK (16 Digit, Opsional)" : "No KK (16 Digit)*"}
                         </label>
                         <NumericInput
+                          name="emp_add_nokk"
                           value={addForm.noKk}
                           onValueChange={(v) => updateAddField("noKk", v)}
                           exactLength={16}
                           showCounter
                           placeholder="320401xxxxxxxxxx"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${addErrBorder("noKk")}`}
                         />
+                        {renderAddFieldError("noKk")}
                       </div>
-                      <div>
+                      <div data-field="ibuKandung">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">
                           {addForm.isInternalStaff ? "Nama Ibu Kandung (Opsional)" : "Nama Ibu Kandung*"}
                         </label>
                         <input
+                          name="emp_add_ibu_kandung"
+                          autoComplete="off"
                           value={addForm.ibuKandung}
                           onChange={(e) => updateAddField("ibuKandung", e.target.value)}
                           placeholder="Nama lengkap ibu kandung"
-                          className="w-full px-3 py-2 rounded-md border border-slate-300"
+                          className={`w-full px-3 py-2 rounded-md border ${addErrBorder("ibuKandung")}`}
                         />
+                        {renderAddFieldError("ibuKandung")}
                       </div>
-                      <div>
+                      <div data-field="ptkpStatus">
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Status PTKP (PPh 21)*</label>
                         <Select
                           value={addForm.ptkpStatus}
-                          onChange={(e) => updateAddField("ptkpStatus", e.target.value as PtkpStatus)}
-                          className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
+                          onChange={(e) => updateAddField("ptkpStatus", e.target.value as PtkpStatus | "")}
+                          className={`w-full px-3 py-2 rounded-md border bg-white ${addErrBorder("ptkpStatus")}`}
                         >
+                          <option value="">-- Pilih Status PTKP --</option>
                           {PTKP_OPTIONS.map((p) => (
                             <option key={p} value={p}>{p}</option>
                           ))}
                         </Select>
+                        {renderAddFieldError("ptkpStatus")}
                       </div>
                     </div>
                   )}
@@ -2166,7 +2281,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                               ))}
                             </Select>
                           </div>
-                          <div>
+                          <div data-field="noRek">
                             <label className="block text-[13px] font-medium text-slate-700 mb-1">No Rekening (Opsional)</label>
                             <NumericInput
                               value={addForm.noRek}
@@ -2174,12 +2289,15 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                               maxLength={20}
                               showCounter
                               placeholder="Kosongkan jika belum punya"
-                              className="w-full px-3 py-2 rounded-md border border-slate-300"
+                              className={`w-full px-3 py-2 rounded-md border ${addErrBorder("noRek")}`}
                             />
+                            {renderAddFieldError("noRek")}
                           </div>
                           <div className="sm:col-span-2">
                             <label className="block text-[13px] font-medium text-slate-700 mb-1">Nama Pemilik Rekening (Opsional)</label>
                             <input
+                              name="emp_add_nama_rek"
+                              autoComplete="off"
                               value={addForm.namaRek}
                               onChange={(e) => updateAddField("namaRek", e.target.value)}
                               placeholder="Diisi bila berbeda dengan nama karyawan"
@@ -2260,6 +2378,8 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           <div>
                             <label className="block text-[13px] font-medium text-slate-700 mb-1">No. KPJ / BPJS TK (Opsional)</label>
                             <input
+                              name="emp_add_bpjstk"
+                              autoComplete="off"
                               value={addForm.bpjsTkNumber}
                               onChange={(e) => updateAddField("bpjsTkNumber", e.target.value)}
                               placeholder="Contoh: 23045678901"
@@ -2293,6 +2413,8 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           <div>
                             <label className="block text-[13px] font-medium text-slate-700 mb-1">No. Kartu BPJS Kes (Opsional)</label>
                             <input
+                              name="emp_add_bpjskes"
+                              autoComplete="off"
                               value={addForm.bpjsKesNumber}
                               onChange={(e) => updateAddField("bpjsKesNumber", e.target.value)}
                               placeholder="13 digit nomor kartu"
@@ -2313,10 +2435,11 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                               Shift Default Staff Internal
                             </label>
                             <Select
-                              value={addForm.defaultShiftId || data.shifts[0]?.id || ""}
+                              value={addForm.defaultShiftId}
                               onChange={(e) => updateAddField("defaultShiftId", e.target.value)}
                               className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
                             >
+                              <option value="">-- Pilih Shift (Opsional) --</option>
                               {data.shifts.map((sh) => (
                                 <option key={sh.id} value={sh.id}>
                                   {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
@@ -2439,7 +2562,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                                 </div>
                               </div>
                               {addForm.allowOvertime && (
-                                <div>
+                                <div data-field="overtimeHourlyRate">
                                   <label className="block text-xs font-medium text-slate-700 mb-1">
                                     Tarif Lembur per Jam (Rp)*
                                   </label>
@@ -2450,8 +2573,9 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                                     value={addForm.overtimeHourlyRate}
                                     onChange={(e) => updateAddField("overtimeHourlyRate", e.target.value)}
                                     placeholder="Contoh: 25000"
-                                    className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px] tabular"
+                                    className={`w-full px-3 py-2 rounded-md border bg-white text-[13px] tabular ${addErrBorder("overtimeHourlyRate")}`}
                                   />
+                                  {renderAddFieldError("overtimeHourlyRate")}
                                 </div>
                               )}
                               <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer self-center">
@@ -2508,17 +2632,20 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                                       )}
                                     </Select>
                                   </div>
-                                  <div>
+                                  <div data-field="dashboardPassword">
                                     <label className="block text-xs font-medium text-slate-700 mb-1">
                                       Password Awal (Opsional)
                                     </label>
                                     <input
                                       type="text"
+                                      name="emp_add_dash_pw"
+                                      autoComplete="new-password"
                                       value={addForm.dashboardPassword}
                                       onChange={(e) => updateAddField("dashboardPassword", e.target.value)}
                                       placeholder="Kosong = default 12345"
-                                      className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white text-[13px]"
+                                      className={`w-full px-3 py-2 rounded-md border bg-white text-[13px] ${addErrBorder("dashboardPassword")}`}
                                     />
+                                    {renderAddFieldError("dashboardPassword")}
                                   </div>
                                 </div>
                               )}
@@ -2567,10 +2694,11 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                           <div>
                             <label className="block text-[13px] font-medium text-slate-700 mb-1">Shift Default</label>
                             <Select
-                              value={addForm.defaultShiftId || locShifts[0]?.id || data.shifts[0]?.id || ""}
+                              value={addForm.defaultShiftId}
                               onChange={(e) => updateAddField("defaultShiftId", e.target.value)}
                               className="w-full px-3 py-2 rounded-md border border-slate-300 bg-white"
                             >
+                              <option value="">-- Pilih Shift (Opsional) --</option>
                               {locShifts.map((sh) => (
                                 <option key={sh.id} value={sh.id}>
                                   {sh.nama} ({sh.jamMasuk}–{sh.jamPulang})
@@ -2583,6 +2711,8 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                       <div>
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">No. Kontrak (Opsional)</label>
                         <input
+                          name="emp_add_contract_no"
+                          autoComplete="off"
                           value={addForm.contractNumber}
                           onChange={(e) => updateAddField("contractNumber", e.target.value)}
                           placeholder="Contoh: PKWT/2026/001"
@@ -2593,12 +2723,21 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                         <label className="block text-[13px] font-medium text-slate-700 mb-1">Kuota Cuti / Tahun (Hari)</label>
                         <input
                           type="number"
+                          name="emp_add_leave_quota"
+                          autoComplete="off"
                           min={0}
                           max={60}
                           value={addForm.annualLeaveQuota}
-                          onChange={(e) =>
-                            updateAddField("annualLeaveQuota", Math.max(0, Math.min(60, Number(e.target.value) || 0)))
-                          }
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            if (raw === "") {
+                              updateAddField("annualLeaveQuota", "");
+                            } else {
+                              const n = Math.max(0, Math.min(60, Number(raw) || 0));
+                              updateAddField("annualLeaveQuota", String(n));
+                            }
+                          }}
+                          placeholder={`Default: ${data.settings.defaultAnnualLeaveQuota ?? 12} hari`}
                           className="w-full px-3 py-2 rounded-md border border-slate-300 tabular"
                         />
                       </div>
@@ -2641,6 +2780,7 @@ export function EmployeesView({ initialLokasi }: { initialLokasi?: string }) {
                     type="button"
                     onClick={() => {
                       setAddError(null);
+                      setAddErrorField(null);
                       if (addStep === 1) setShowAdd(false);
                       else setAddStep((s) => Math.max(1, s - 1));
                     }}

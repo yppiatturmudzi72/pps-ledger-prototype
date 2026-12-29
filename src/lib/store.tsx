@@ -213,11 +213,19 @@ interface NavIntent {
   loanStatus?: string;
 }
 
+export type ToastType = "success" | "error" | "warning" | "info";
+export interface ToastState {
+  id: number;
+  message: string;
+  type: ToastType;
+}
+
 interface AppContextValue {
   data: AppDataState;
   hydrated: boolean;
-  toast: string | null;
-  showToast: (msg: string) => void;
+  toast: ToastState | null;
+  showToast: (msg: string, type?: ToastType) => void;
+  dismissToast: () => void;
   navIntent: NavIntent | null;
   navigateTo: (intent: NavIntent) => void;
   clearNavIntent: () => void;
@@ -418,6 +426,8 @@ interface AppContextValue {
     options?: { resetEmployeeOverrides?: boolean }
   ) => { ok: boolean; error?: string };
   addLocation: (loc: Omit<LocationItem, "id">) => { ok: boolean; error?: string };
+  toggleLocationActive: (locId: string) => { ok: boolean; error?: string };
+  deleteLocation: (locId: string) => { ok: boolean; error?: string };
   saveShift: (shift: Omit<ShiftDefinition, "id"> & { id?: string }) => { ok: boolean; error?: string; shiftId?: string };
   deleteShift: (shiftId: string) => { ok: boolean; error?: string };
   saveWorkRule: (rule: Omit<WorkRule, "id"> & { id?: string }) => { ok: boolean; error?: string };
@@ -597,7 +607,7 @@ function makeTimestamp(): string {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<AppDataState>(() => createSeedData());
   const [hydrated, setHydrated] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
   const [navIntent, setNavIntent] = useState<NavIntent | null>(null);
   const [slipEmpId, setSlipEmpId] = useState<string | null>(null);
 
@@ -814,13 +824,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
+  const showToast = useCallback((msg: string, type: ToastType = "success") => {
+    setToast({ id: Date.now() + Math.random(), message: msg, type });
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    setToast(null);
   }, []);
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3200);
+    const duration = toast.type === "error" || toast.type === "warning" ? 4500 : 3200;
+    const t = setTimeout(() => setToast(null), duration);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -916,6 +931,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const loc = data.locations.find((l) => l.id === mitra.lokasiId);
           if (!loc) {
             return { ok: false, error: "Lokasi Mitra untuk akun ini tidak ditemukan." };
+          }
+          if (loc.active === false) {
+            return { ok: false, error: `Perusahaan ${loc.nama} sedang dinonaktifkan oleh Admin.` };
           }
           const user: SessionUser = {
             id: mitra.id,
@@ -3834,6 +3852,71 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { ok: true };
     },
     [data.locations, data.settings.businessMode, data.shifts, data.workRules, persist, showToast]
+  );
+
+  const toggleLocationActive = useCallback(
+    (locId: string): { ok: boolean; error?: string } => {
+      const loc = data.locations.find((l) => l.id === locId);
+      if (!loc) return { ok: false, error: "Perusahaan / lokasi tidak ditemukan." };
+      const nextActive = loc.active === false;
+      persist((prev) => ({
+        ...prev,
+        locations: prev.locations.map((l) => (l.id === locId ? { ...l, active: nextActive } : l)),
+        auditLogs: withAudit(
+          prev,
+          "Pengaturan",
+          nextActive ? "Aktifkan Perusahaan / Lokasi" : "Nonaktifkan Perusahaan / Lokasi",
+          `${loc.nama} (${loc.kode})`,
+          nextActive
+            ? "Perusahaan / lokasi diaktifkan kembali untuk operasional dan pendaftaran."
+            : "Perusahaan / lokasi dinonaktifkan; seluruh riwayat absensi, payroll, dan UCC tetap tersimpan."
+        ),
+      }));
+      showToast(
+        nextActive
+          ? `Perusahaan ${loc.nama} diaktifkan kembali.`
+          : `Perusahaan ${loc.nama} berhasil dinonaktifkan.`
+      );
+      return { ok: true };
+    },
+    [data.locations, persist, showToast]
+  );
+
+  const deleteLocation = useCallback(
+    (locId: string): { ok: boolean; error?: string } => {
+      const loc = data.locations.find((l) => l.id === locId);
+      if (!loc) return { ok: false, error: "Perusahaan / lokasi tidak ditemukan." };
+      const linkedEmps = data.employees.filter((e) => e.lokasiId === locId);
+      if (linkedEmps.length > 0) {
+        return {
+          ok: false,
+          error: `Perusahaan ${loc.nama} masih memiliki ${linkedEmps.length} karyawan terdaftar. Pindahkan atau hapus karyawan terlebih dahulu, atau gunakan tombol Nonaktifkan agar riwayat tetap aman.`,
+        };
+      }
+      persist((prev) => ({
+        ...prev,
+        locations: prev.locations.filter((l) => l.id !== locId),
+        mitraAccounts: (prev.mitraAccounts || []).filter((m) => m.lokasiId !== locId),
+        salaryStructures: (prev.salaryStructures || []).filter((st) => st.lokasiId !== locId),
+        staffAccounts: (prev.staffAccounts || []).map((sa) => ({
+          ...sa,
+          lokasiIds: sa.lokasiIds ? sa.lokasiIds.filter((id) => id !== locId) : sa.lokasiIds,
+          allowedAttendanceLokasiIds: sa.allowedAttendanceLokasiIds
+            ? sa.allowedAttendanceLokasiIds.filter((id) => id !== locId)
+            : sa.allowedAttendanceLokasiIds,
+        })),
+        auditLogs: withAudit(
+          prev,
+          "Pengaturan",
+          "Hapus Perusahaan / Lokasi",
+          `${loc.nama} (${loc.kode})`,
+          "Perusahaan / lokasi beserta akun PIC Mitra & struktur gaji default terkait dihapus permanen."
+        ),
+      }));
+      showToast(`Perusahaan ${loc.nama} berhasil dihapus.`);
+      return { ok: true };
+    },
+    [data.employees, data.locations, persist, showToast]
   );
 
   const saveShift = useCallback(
@@ -7590,6 +7673,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         hydrated,
         toast,
         showToast,
+        dismissToast,
         navIntent,
         navigateTo: setNavIntent,
         clearNavIntent: () => setNavIntent(null),
@@ -7651,6 +7735,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateLocationRate,
         updateLocation,
         addLocation,
+        toggleLocationActive,
+        deleteLocation,
         saveShift,
         deleteShift,
         saveWorkRule,

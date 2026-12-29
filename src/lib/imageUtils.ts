@@ -1,25 +1,93 @@
-export async function readAndCompressAvatar(file: File, maxSize = 256): Promise<string> {
-  if (!file.type.startsWith("image/")) {
+const MAX_RAW_IMAGE_BYTES = 25 * 1024 * 1024; // Terima foto kamera HP beresolusi tinggi hingga 25 MB lalu kompresi otomatis
+const DEFAULT_MAX_PDF_BYTES = 5 * 1024 * 1024;
+
+function loadImageElementFromFile(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const el = new Image();
+    el.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(el);
+    };
+    el.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Format gambar tidak didukung atau file rusak."));
+    };
+    el.src = objectUrl;
+  });
+}
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(",");
+  if (commaIdx < 0) return dataUrl.length;
+  const b64Len = dataUrl.length - commaIdx - 1;
+  return Math.max(1, Math.round((b64Len * 3) / 4));
+}
+
+export async function compressImageFileToDataUrl(
+  file: File,
+  options?: {
+    maxDimension?: number;
+    quality?: number;
+    targetMaxBytes?: number;
+  }
+): Promise<{ dataUrl: string; size: number; mimeType: string; width: number; height: number }> {
+  if (!file.type.startsWith("image/") && !/\.(jpe?g|png|webp|bmp|gif)$/i.test(file.name)) {
     throw new Error("Pilih file gambar (JPG, PNG, atau WebP).");
   }
-  if (file.size > 5 * 1024 * 1024) {
-    throw new Error("Ukuran foto maksimal 5 MB.");
+  if (file.size > MAX_RAW_IMAGE_BYTES) {
+    throw new Error("Ukuran foto mentah melebihi 25 MB. Silakan gunakan foto dengan ukuran lebih kecil.");
   }
 
-  const rawDataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Gagal membaca file foto."));
-    reader.readAsDataURL(file);
-  });
+  const maxDim = options?.maxDimension ?? 1280;
+  const startQuality = options?.quality ?? 0.78;
+  const targetMaxBytes = options?.targetMaxBytes ?? 240 * 1024;
 
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error("Format gambar tidak didukung."));
-    el.src = rawDataUrl;
-  });
+  const img = await loadImageElementFromFile(file);
+  const srcW = Math.max(1, img.naturalWidth || img.width || 1);
+  const srcH = Math.max(1, img.naturalHeight || img.height || 1);
+  const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+  const targetW = Math.max(1, Math.round(srcW * scale));
+  const targetH = Math.max(1, Math.round(srcH * scale));
 
+  const canvas = document.createElement("canvas");
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas tidak tersedia pada browser ini.");
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(0, 0, targetW, targetH);
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+
+  // Kompresi progresif agar foto dari HP 5-20 MB tetap ringan (~80-220 KB) namun tetap jelas dibaca
+  let quality = startQuality;
+  let dataUrl = canvas.toDataURL("image/jpeg", quality);
+  let bytes = estimateDataUrlBytes(dataUrl);
+  while (bytes > targetMaxBytes && quality > 0.56) {
+    quality = Math.max(0.56, Number((quality - 0.08).toFixed(2)));
+    dataUrl = canvas.toDataURL("image/jpeg", quality);
+    bytes = estimateDataUrlBytes(dataUrl);
+  }
+
+  return {
+    dataUrl,
+    size: bytes,
+    mimeType: "image/jpeg",
+    width: targetW,
+    height: targetH,
+  };
+}
+
+export async function readAndCompressAvatar(file: File, maxSize = 256): Promise<string> {
+  if (!file.type.startsWith("image/") && !/\.(jpe?g|png|webp)$/i.test(file.name)) {
+    throw new Error("Pilih file gambar (JPG, PNG, atau WebP).");
+  }
+  if (file.size > MAX_RAW_IMAGE_BYTES) {
+    throw new Error("Ukuran foto mentah melebihi 25 MB.");
+  }
+
+  const img = await loadImageElementFromFile(file);
   const canvas = document.createElement("canvas");
   canvas.width = maxSize;
   canvas.height = maxSize;
@@ -27,14 +95,16 @@ export async function readAndCompressAvatar(file: File, maxSize = 256): Promise<
   if (!ctx) throw new Error("Canvas tidak tersedia pada browser ini.");
 
   // Center-crop square so circular avatars look sharp without distortion
-  const srcSide = Math.min(img.width, img.height);
-  const sx = Math.max(0, Math.round((img.width - srcSide) / 2));
-  const sy = Math.max(0, Math.round((img.height - srcSide) / 2));
+  const srcW = img.naturalWidth || img.width;
+  const srcH = img.naturalHeight || img.height;
+  const srcSide = Math.min(srcW, srcH);
+  const sx = Math.max(0, Math.round((srcW - srcSide) / 2));
+  const sy = Math.max(0, Math.round((srcH - srcSide) / 2));
   ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(0, 0, maxSize, maxSize);
   ctx.drawImage(img, sx, sy, srcSide, srcSide, 0, 0, maxSize, maxSize);
 
-  return canvas.toDataURL("image/jpeg", 0.82);
+  return canvas.toDataURL("image/jpeg", 0.8);
 }
 
 export function formatTenureId(joinIso: string, refIso: string): string {
@@ -67,16 +137,17 @@ export function formatTenureId(joinIso: string, refIso: string): string {
 
 export async function readPdfAsDataUrl(
   file: File,
-  maxBytes = 2 * 1024 * 1024
+  maxBytes = DEFAULT_MAX_PDF_BYTES
 ): Promise<{ fileName: string; dataUrl: string; size: number }> {
   const isPdfMime = file.type === "application/pdf";
   const isPdfExt = file.name.toLowerCase().endsWith(".pdf");
   if (!isPdfMime && !isPdfExt) {
     throw new Error("Format file tidak valid. Dokumen CV wajib berformat PDF (.pdf).");
   }
-  if (file.size > maxBytes) {
+  const effectiveMax = Math.max(maxBytes, DEFAULT_MAX_PDF_BYTES);
+  if (file.size > effectiveMax) {
     const maxLabel =
-      maxBytes % (1024 * 1024) === 0 ? `${maxBytes / (1024 * 1024)} MB` : formatFileSize(maxBytes);
+      effectiveMax % (1024 * 1024) === 0 ? `${effectiveMax / (1024 * 1024)} MB` : formatFileSize(effectiveMax);
     throw new Error(
       `Ukuran file "${file.name}" (${formatFileSize(file.size)}) melebihi batas maksimal ${maxLabel}. Silakan pilih file PDF yang lebih kecil.`
     );
@@ -96,33 +167,44 @@ export async function readPdfAsDataUrl(
 
 export async function readKtpFileAsDataUrl(
   file: File,
-  maxBytes = 2 * 1024 * 1024
+  maxPdfBytes = DEFAULT_MAX_PDF_BYTES
 ): Promise<{ fileName: string; dataUrl: string; size: number; mimeType: string }> {
   const lowerName = file.name.toLowerCase();
-  const allowedMimes = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
-  const allowedExts = [".jpg", ".jpeg", ".png", ".webp", ".pdf"];
-  const mimeMatch = allowedMimes.includes(file.type);
-  const extMatch = allowedExts.some((ext) => lowerName.endsWith(ext));
+  const isPdf = file.type === "application/pdf" || lowerName.endsWith(".pdf");
+  const isImage =
+    file.type.startsWith("image/") ||
+    [".jpg", ".jpeg", ".png", ".webp"].some((ext) => lowerName.endsWith(ext));
 
-  if (!mimeMatch && !extMatch) {
+  if (!isPdf && !isImage) {
     throw new Error(
       "Format file tidak valid. Dokumen KTP wajib berupa foto (JPG, PNG, WebP) atau PDF (.pdf)."
     );
   }
-  if (file.size > maxBytes) {
-    const maxLabel =
-      maxBytes % (1024 * 1024) === 0 ? `${maxBytes / (1024 * 1024)} MB` : formatFileSize(maxBytes);
-    throw new Error(
-      `Ukuran file "${file.name}" (${formatFileSize(file.size)}) melebihi batas maksimal ${maxLabel}. Silakan pilih file yang lebih kecil.`
-    );
+
+  // Foto KTP (bahkan 5-25 MB dari kamera HP) otomatis dikompresi agar tetap tajam & hemat penyimpanan
+  if (isImage) {
+    const compressed = await compressImageFileToDataUrl(file, {
+      maxDimension: 1400,
+      quality: 0.78,
+      targetMaxBytes: 240 * 1024,
+    });
+    return {
+      fileName: file.name,
+      dataUrl: compressed.dataUrl,
+      size: compressed.size,
+      mimeType: compressed.mimeType,
+    };
   }
 
-  let resolvedMime = file.type;
-  if (!resolvedMime) {
-    if (lowerName.endsWith(".pdf")) resolvedMime = "application/pdf";
-    else if (lowerName.endsWith(".png")) resolvedMime = "image/png";
-    else if (lowerName.endsWith(".webp")) resolvedMime = "image/webp";
-    else resolvedMime = "image/jpeg";
+  const effectivePdfMax = Math.max(maxPdfBytes, DEFAULT_MAX_PDF_BYTES);
+  if (file.size > effectivePdfMax) {
+    const maxLabel =
+      effectivePdfMax % (1024 * 1024) === 0
+        ? `${effectivePdfMax / (1024 * 1024)} MB`
+        : formatFileSize(effectivePdfMax);
+    throw new Error(
+      `Ukuran file PDF "${file.name}" (${formatFileSize(file.size)}) melebihi batas maksimal ${maxLabel}.`
+    );
   }
 
   const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -136,7 +218,53 @@ export async function readKtpFileAsDataUrl(
     fileName: file.name,
     dataUrl,
     size: file.size,
-    mimeType: resolvedMime,
+    mimeType: "application/pdf",
+  };
+}
+
+export async function readReceiptFileAsDataUrl(
+  file: File
+): Promise<{ fileName: string; dataUrl: string; size: number; mimeType: string }> {
+  const lowerName = file.name.toLowerCase();
+  const isPdf = file.type === "application/pdf" || lowerName.endsWith(".pdf");
+  const isImage =
+    file.type.startsWith("image/") ||
+    [".jpg", ".jpeg", ".png", ".webp"].some((ext) => lowerName.endsWith(ext));
+
+  if (!isPdf && !isImage) {
+    throw new Error("Format lampiran wajib berupa foto (JPG/PNG/WebP) atau PDF.");
+  }
+
+  if (isImage) {
+    const compressed = await compressImageFileToDataUrl(file, {
+      maxDimension: 1400,
+      quality: 0.78,
+      targetMaxBytes: 240 * 1024,
+    });
+    return {
+      fileName: file.name,
+      dataUrl: compressed.dataUrl,
+      size: compressed.size,
+      mimeType: compressed.mimeType,
+    };
+  }
+
+  if (file.size > DEFAULT_MAX_PDF_BYTES) {
+    throw new Error(`Ukuran file PDF nota maksimal ${formatFileSize(DEFAULT_MAX_PDF_BYTES)}.`);
+  }
+
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Gagal membaca file nota."));
+    reader.readAsDataURL(file);
+  });
+
+  return {
+    fileName: file.name,
+    dataUrl,
+    size: file.size,
+    mimeType: "application/pdf",
   };
 }
 

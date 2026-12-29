@@ -133,7 +133,9 @@ export function KtpPreviewModal({
   onClose: () => void;
 }) {
   const isImage =
-    Boolean(mimeType?.startsWith("image/")) || dataUrl.startsWith("data:image/");
+    Boolean(mimeType?.startsWith("image/")) ||
+    dataUrl.startsWith("data:image/") ||
+    /\.(jpe?g|png|webp)(\?|&|$)/i.test(dataUrl);
   const safeName = fileName || (isImage ? "KTP_Karyawan.jpg" : "KTP_Karyawan.pdf");
 
   return (

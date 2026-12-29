@@ -18,4 +18,7 @@ return [
 
     // Masa berlaku sesi login dalam jam (default 24 jam)
     'session_ttl_hours' => 24,
+
+    // Opsional: kunci rahasia acak untuk tanda tangan URL foto/dokumen (kosongkan agar otomatis dibuat dari konfigurasi DB)
+    'media_secret' => getenv('HRIS_MEDIA_SECRET') ?: '',
 ];

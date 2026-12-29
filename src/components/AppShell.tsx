@@ -28,8 +28,12 @@ import {
   ClipboardCheck,
   BookOpen,
   Landmark,
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Info,
 } from "lucide-react";
-import { useApp } from "@/lib/store";
+import { useApp, type ToastState } from "@/lib/store";
 import { CURRENT_PERIOD, DEFAULT_COMPANY_LOGO, fmtMonthId, resolveCompanyLogo } from "@/lib/seed";
 import { LoginView } from "./LoginView";
 import { DashboardView } from "./DashboardView";
@@ -138,8 +142,88 @@ function NavIcon({
   return <Icon className={className} />;
 }
 
+const ROUTE_STORAGE_KEY = "pps_active_route_v1";
+const VALID_ADMIN_PAGES = new Set([
+  "overview",
+  "employees",
+  "absensi",
+  "ucc",
+  "koperasi",
+  "payroll",
+  "finance",
+  "settings",
+  "audit",
+  "self_service",
+  "panduan",
+  "profil",
+]);
+const VALID_EMP_TABS = new Set<EmpTabId>(["beranda", "absen", "riwayat", "gaji", "slip", "kasbon", "profil"]);
+const VALID_MITRA_TABS = new Set<UccTabId>(["ringkasan", "kehadiran", "ucc", "sanggahan", "dokumen"]);
+
+interface PersistedRouteState {
+  userId: string;
+  page: string;
+  empTab: EmpTabId;
+  mitraTab: UccTabId;
+  portalGuideOpen: boolean;
+  portalProfileOpen: boolean;
+  subCtx?: { subTab?: string; date?: string; lokasiId?: string; loanStatus?: string };
+}
+
+function readPersistedRoute(userId: string): PersistedRouteState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const rawHash = window.location.hash.replace(/^#\/?/, "").trim();
+    const rawSaved = sessionStorage.getItem(ROUTE_STORAGE_KEY);
+    const saved: PersistedRouteState | null = rawSaved ? (JSON.parse(rawSaved) as PersistedRouteState) : null;
+    const matchedSaved = saved && saved.userId === userId ? saved : null;
+
+    if (rawHash) {
+      if (rawHash.startsWith("emp/")) {
+        const t = rawHash.slice(4) as EmpTabId;
+        if (VALID_EMP_TABS.has(t)) {
+          return {
+            userId,
+            page: "overview",
+            empTab: t,
+            mitraTab: matchedSaved?.mitraTab || "ringkasan",
+            portalGuideOpen: false,
+            portalProfileOpen: false,
+          };
+        }
+      } else if (rawHash.startsWith("mitra/")) {
+        const t = rawHash.slice(6) as UccTabId;
+        if (VALID_MITRA_TABS.has(t)) {
+          return {
+            userId,
+            page: "overview",
+            empTab: matchedSaved?.empTab || "absen",
+            mitraTab: t,
+            portalGuideOpen: false,
+            portalProfileOpen: false,
+          };
+        }
+      } else if (VALID_ADMIN_PAGES.has(rawHash)) {
+        return {
+          userId,
+          page: rawHash,
+          empTab: matchedSaved?.empTab || "absen",
+          mitraTab: matchedSaved?.mitraTab || "ringkasan",
+          portalGuideOpen: rawHash === "panduan",
+          portalProfileOpen: rawHash === "profil",
+          subCtx: matchedSaved?.page === rawHash ? matchedSaved.subCtx : {},
+        };
+      }
+    }
+
+    return matchedSaved;
+  } catch {
+    return null;
+  }
+}
+
 export function AppShell() {
-  const { data, hydrated, toast, navIntent, clearNavIntent, logout, resetDemoData } = useApp();
+  const { data, hydrated, toast, dismissToast, navIntent, clearNavIntent, logout, resetDemoData } = useApp();
   const [page, setPage] = useState<string>("overview");
   const [empTab, setEmpTab] = useState<EmpTabId>("absen");
   const [mitraTab, setMitraTab] = useState<UccTabId>("ringkasan");
@@ -150,6 +234,7 @@ export function AppShell() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
+  const restoredForUserRef = useRef<string | null>(null);
 
   // Drill-down sub-state passed from Dashboard clicks
   const [subCtx, setSubCtx] = useState<{ subTab?: string; date?: string; lokasiId?: string; loanStatus?: string }>({});
@@ -219,19 +304,84 @@ export function AppShell() {
     clearNavIntent();
   }, [navIntent, clearNavIntent]);
 
-  // Reset landing page when switching login session (karyawan langsung ke Absen Foto tengah)
+  // Pertahankan halaman aktif saat refresh browser; reset ke default hanya saat ganti akun / login baru
   useEffect(() => {
-    if (data.session) {
+    if (!hydrated) return;
+    if (!data.session) {
+      if (restoredForUserRef.current !== null) {
+        restoredForUserRef.current = null;
+        try {
+          sessionStorage.removeItem(ROUTE_STORAGE_KEY);
+          if (window.location.hash) {
+            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          }
+        } catch {
+          // ignore storage/history errors
+        }
+      }
+      return;
+    }
+
+    const currentUserId = data.session.id;
+    if (restoredForUserRef.current === currentUserId) return;
+    restoredForUserRef.current = currentUserId;
+
+    const restored = readPersistedRoute(currentUserId);
+    if (restored) {
+      setPage(VALID_ADMIN_PAGES.has(restored.page) ? restored.page : "overview");
+      setEmpTab(VALID_EMP_TABS.has(restored.empTab) ? restored.empTab : "absen");
+      setMitraTab(VALID_MITRA_TABS.has(restored.mitraTab) ? restored.mitraTab : "ringkasan");
+      setPortalGuideOpen(Boolean(restored.portalGuideOpen));
+      setPortalProfileOpen(Boolean(restored.portalProfileOpen));
+      setSubCtx(restored.subCtx || {});
+    } else {
       setPage("overview");
       setEmpTab("absen");
       setMitraTab("ringkasan");
-      setMoreOpen(false);
       setPortalGuideOpen(false);
       setPortalProfileOpen(false);
-      setProfileMenuOpen(false);
       setSubCtx({});
     }
-  }, [data.session?.id]);
+    setMoreOpen(false);
+    setProfileMenuOpen(false);
+  }, [hydrated, data.session]);
+
+  // Simpan halaman aktif ke sessionStorage & URL hash setiap kali berpindah halaman
+  useEffect(() => {
+    if (!hydrated || !data.session) return;
+    if (restoredForUserRef.current !== data.session.id) return;
+
+    const payload: PersistedRouteState = {
+      userId: data.session.id,
+      page,
+      empTab,
+      mitraTab,
+      portalGuideOpen,
+      portalProfileOpen,
+      subCtx,
+    };
+    try {
+      sessionStorage.setItem(ROUTE_STORAGE_KEY, JSON.stringify(payload));
+      const hashTarget =
+        data.session.role === "employee"
+          ? portalGuideOpen
+            ? "panduan"
+            : `emp/${empTab}`
+          : data.session.role === "mitra"
+            ? portalGuideOpen
+              ? "panduan"
+              : portalProfileOpen
+                ? "profil"
+                : `mitra/${mitraTab}`
+            : page;
+      const nextHash = `#${hashTarget}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+      }
+    } catch {
+      // ignore storage/history errors
+    }
+  }, [hydrated, data.session, page, empTab, mitraTab, portalGuideOpen, portalProfileOpen, subCtx]);
 
   if (!hydrated) {
     return (
@@ -245,11 +395,7 @@ export function AppShell() {
     return (
       <>
         <LoginView />
-        {toast && (
-          <div className="fixed right-3 left-3 sm:left-auto z-50 max-w-[calc(100vw-1.5rem)] px-4 py-2.5 rounded-lg bg-slate-900 text-white text-[13px] shadow-lg border border-slate-700 break-words safe-toast-bottom">
-            {toast}
-          </div>
-        )}
+        <FloatingToast toast={toast} onDismiss={dismissToast} />
       </>
     );
   }
@@ -1021,12 +1167,87 @@ export function AppShell() {
       {/* Global Slip Gaji PDF Modal */}
       <SlipGajiModal />
 
-      {/* Floating Toast Notification */}
-      {toast && (
-        <div role="status" aria-live="polite" className="fixed right-3 left-3 sm:left-auto lg:right-5 z-50 max-w-[calc(100vw-1.5rem)] px-4 py-2.5 rounded-lg bg-slate-900 text-white text-[13px] shadow-lg border border-slate-700 break-words safe-toast-pos no-print">
-          {toast}
+      {/* Floating Toast Notification (Top on Mobile above keyboard/modals, Top-Right on Desktop) */}
+      <FloatingToast toast={toast} onDismiss={dismissToast} />
+    </div>
+  );
+}
+
+function FloatingToast({
+  toast,
+  onDismiss,
+}: {
+  toast: ToastState | null;
+  onDismiss: () => void;
+}) {
+  if (!toast) return null;
+
+  const isError = toast.type === "error";
+  const isWarning = toast.type === "warning";
+  const isInfo = toast.type === "info";
+
+  const wrapperCls = isError
+    ? "bg-white text-slate-900 border border-red-200 border-l-4 border-l-red-600 shadow-xl"
+    : isWarning
+      ? "bg-white text-slate-900 border border-amber-200 border-l-4 border-l-amber-500 shadow-xl"
+      : isInfo
+        ? "bg-slate-900 text-white border border-slate-700 border-l-4 border-l-sky-400 shadow-xl"
+        : "bg-white text-slate-900 border border-emerald-200 border-l-4 border-l-emerald-600 shadow-xl";
+
+  const icon = isError ? (
+    <AlertCircle className="w-4.5 h-4.5 text-red-600 shrink-0 mt-0.5" />
+  ) : isWarning ? (
+    <AlertTriangle className="w-4.5 h-4.5 text-amber-500 shrink-0 mt-0.5" />
+  ) : isInfo ? (
+    <Info className="w-4.5 h-4.5 text-sky-400 shrink-0 mt-0.5" />
+  ) : (
+    <CheckCircle2 className="w-4.5 h-4.5 text-emerald-600 shrink-0 mt-0.5" />
+  );
+
+  const heading = isError
+    ? "Perlu Diperbaiki"
+    : isWarning
+      ? "Perhatian"
+      : isInfo
+        ? "Informasi"
+        : "Berhasil";
+
+  const headingCls = isError
+    ? "text-red-700"
+    : isWarning
+      ? "text-amber-700"
+      : isInfo
+        ? "text-sky-300"
+        : "text-emerald-700";
+
+  return (
+    <div
+      key={toast.id}
+      role={isError || isWarning ? "alert" : "status"}
+      aria-live={isError || isWarning ? "assertive" : "polite"}
+      className={`fixed left-3 right-3 sm:left-auto sm:right-4 lg:right-5 sm:w-[370px] max-w-[calc(100vw-1.5rem)] z-[80] rounded-xl px-3.5 py-3 flex items-start gap-2.5 safe-toast-pos animate-toast-in no-print ${wrapperCls}`}
+    >
+      {icon}
+      <div className="flex-1 min-w-0">
+        <div className={`text-[11px] font-bold uppercase tracking-wide leading-tight ${headingCls}`}>
+          {heading}
         </div>
-      )}
+        <div className={`text-[13px] leading-snug mt-0.5 break-words ${isInfo ? "text-slate-100" : "text-slate-700"}`}>
+          {toast.message}
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Tutup notifikasi"
+        className={`p-1 -m-0.5 rounded-md cursor-pointer shrink-0 transition ${
+          isInfo
+            ? "text-slate-400 hover:text-white hover:bg-slate-800"
+            : "text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+        }`}
+      >
+        <X className="w-4 h-4" />
+      </button>
     </div>
   );
 }

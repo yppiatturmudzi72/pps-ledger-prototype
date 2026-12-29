@@ -198,6 +198,9 @@ CREATE TABLE IF NOT EXISTS `employees` (
   `shirt_size` VARCHAR(10) NULL,
   `status` ENUM('Aktif','Cuti','Resign','Nonaktif','Menunggu ACC','Ditolak') NOT NULL DEFAULT 'Aktif',
   `password_hash` VARCHAR(255) NOT NULL,
+  `photo_path` VARCHAR(255) NULL,
+  `ktp_path` VARCHAR(255) NULL,
+  `cv_path` VARCHAR(255) NULL,
   `staff_salary_package_json` LONGTEXT NULL,
   `extra_profile_json` LONGTEXT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -245,6 +248,8 @@ CREATE TABLE IF NOT EXISTS `attendance_records` (
   `gps_status` VARCHAR(40) NULL,
   `catatan` TEXT NULL,
   `diinput_oleh` VARCHAR(150) NULL,
+  `photo_in_path` VARCHAR(255) NULL,
+  `photo_out_path` VARCHAR(255) NULL,
   `extra_meta_json` LONGTEXT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -443,6 +448,7 @@ CREATE TABLE IF NOT EXISTS `finance_transactions` (
   `source_type` VARCHAR(40) NULL,
   `source_id` VARCHAR(80) NULL,
   `created_by` VARCHAR(150) NULL,
+  `attachment_path` VARCHAR(255) NULL,
   `extra_json` LONGTEXT NULL,
   KEY `idx_ftx_periode` (`periode`),
   KEY `idx_ftx_account` (`account_id`),
@@ -516,7 +522,30 @@ CREATE TABLE IF NOT EXISTS `finance_period_locks` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
--- 10. Audit Log, Sesi API Aman & Snapshot Sinkronisasi SPA
+-- 10. Katalog File Media (Foto Selfie, Profil, KTP, CV, Nota disimpan di folder uploads/)
+--     Database hanya menyimpan path, jenis/MIME, dimensi & ukuran agar DB tetap ringan.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `media_files` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY,
+  `category` ENUM('avatar','logo','absensi','ktp','cv','keuangan','dokumen') NOT NULL DEFAULT 'dokumen',
+  `storage_path` VARCHAR(255) NOT NULL,
+  `mime_type` VARCHAR(100) NOT NULL,
+  `extension` VARCHAR(16) NOT NULL,
+  `size_bytes` INT UNSIGNED NOT NULL DEFAULT 0,
+  `width` INT UNSIGNED NULL,
+  `height` INT UNSIGNED NULL,
+  `sha256_hash` CHAR(64) NOT NULL,
+  `owner_type` VARCHAR(40) NULL,
+  `owner_id` VARCHAR(64) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uq_media_storage_path` (`storage_path`),
+  KEY `idx_media_category` (`category`),
+  KEY `idx_media_hash` (`sha256_hash`),
+  KEY `idx_media_owner` (`owner_type`, `owner_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- 11. Audit Log, Sesi API Aman & Snapshot Sinkronisasi SPA
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `audit_logs` (
   `id` VARCHAR(64) NOT NULL PRIMARY KEY,

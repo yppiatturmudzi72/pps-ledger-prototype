@@ -26,6 +26,7 @@ import {
 import { useApp } from "@/lib/store";
 import { MonthPicker } from "./DateRangePicker";
 import { CURRENT_PERIOD, TODAY_DATE, fmtDateId, fmtMonthId, fmtRp } from "@/lib/seed";
+import { readReceiptFileAsDataUrl } from "@/lib/imageUtils";
 import {
   buildUnifiedLedger,
   computeAccountBalances,
@@ -58,8 +59,6 @@ import { FinanceReportsTab } from "./FinanceReportsTab";
 
 type FinanceTab = "ringkasan" | "kas" | "pemasukan" | "operasional" | "laporan";
 type OpsSubTab = "pengeluaran" | "kewajiban" | "rutin" | "aset" | "hutang";
-
-const MAX_RECEIPT_BYTES = 1.5 * 1024 * 1024;
 
 function normalizeInitialTab(tab?: string): FinanceTab {
   if (tab === "kas" || tab === "pemasukan" || tab === "operasional" || tab === "laporan") return tab;
@@ -127,19 +126,17 @@ function KorlapReimbursementView() {
       .sort((a, b) => b.tanggal.localeCompare(a.tanggal));
   }, [data.financeTransactions, data.session?.name, scopedIds]);
 
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > MAX_RECEIPT_BYTES) {
-      setNotice({ kind: "err", text: "Ukuran file nota maksimal 1,5 MB." });
-      return;
+    try {
+      const processed = await readReceiptFileAsDataUrl(file);
+      setReceiptDataUrl(processed.dataUrl);
+      setReceiptName(processed.fileName);
+      setNotice(null);
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Gagal memproses lampiran nota." });
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setReceiptDataUrl(String(reader.result || ""));
-      setReceiptName(file.name);
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -2338,20 +2335,17 @@ function TransactionFormModal({
     if (nextCats[0]) setCategoryId(nextCats[0].id);
   };
 
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > MAX_RECEIPT_BYTES) {
-      setErr("Ukuran file nota maksimal 1,5 MB.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setReceiptDataUrl(String(reader.result || ""));
-      setReceiptName(file.name);
+    try {
+      const processed = await readReceiptFileAsDataUrl(file);
+      setReceiptDataUrl(processed.dataUrl);
+      setReceiptName(processed.fileName);
       setErr(null);
-    };
-    reader.readAsDataURL(file);
+    } catch (uploadErr) {
+      setErr(uploadErr instanceof Error ? uploadErr.message : "Gagal memproses lampiran nota.");
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -3212,7 +3206,7 @@ function ReceiptPreviewModal({
   name?: string;
   onClose: () => void;
 }) {
-  const isPdf = url.startsWith("data:application/pdf");
+  const isPdf = url.startsWith("data:application/pdf") || /\.pdf(\?|&|$)/i.test(url);
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3"
