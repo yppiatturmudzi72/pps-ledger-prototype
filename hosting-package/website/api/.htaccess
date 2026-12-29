@@ -1,0 +1,12 @@
+# Lindungi file konfigurasi database dan helper internal dari akses langsung browser
+Options -Indexes
+
+<FilesMatch "^(config\.php|config\.example\.php|db\.php|\.env)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>

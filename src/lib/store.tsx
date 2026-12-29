@@ -51,6 +51,15 @@ import type {
 } from "./types";
 import { validateEmployeeExcelRows } from "./employeeExcelValidator";
 import {
+  SERVER_REDACTED_PASSWORD,
+  hasHostingToken,
+  hostingAuthenticate,
+  hostingFetchState,
+  hostingLogout,
+  isHostingApiEnabled,
+  scheduleHostingStatePush,
+} from "./hostingSync";
+import {
   CURRENT_PERIOD,
   STAFF_ACCOUNTS,
   TODAY_DATE,
@@ -126,8 +135,8 @@ import {
   normalizeShirtSize,
 } from "./employeeMeta";
 
-const STORAGE_KEY = "pps_ledger_app_v3";
-const LEGACY_STORAGE_KEYS = ["pps_ledger_app_v2"];
+const STORAGE_KEY = "pps_ledger_app_v4";
+const LEGACY_STORAGE_KEYS = ["pps_ledger_app_v2", "pps_ledger_app_v3"];
 
 export interface EmployeeExcelImportRow {
   noId?: string;
@@ -215,6 +224,11 @@ interface AppContextValue {
   slipEmpId: string | null;
   setSlipEmpId: (id: string | null) => void;
   login: (identifier: string, password: string, mode?: "nik" | "mitra") => { ok: boolean; error?: string };
+  loginHosting: (
+    identifier: string,
+    password: string,
+    mode?: "nik" | "mitra"
+  ) => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
   resetDemoData: () => void;
   addEmployee: (
@@ -793,6 +807,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // ignore storage quota
       }
+      if (isHostingApiEnabled() && hasHostingToken()) {
+        scheduleHostingStatePush(next);
+      }
       return next;
     });
   }, []);
@@ -981,7 +998,85 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
+  const loginHosting = useCallback(
+    async (
+      identifier: string,
+      password: string,
+      loginMode?: "nik" | "mitra"
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!isHostingApiEnabled()) {
+        return login(identifier, password, loginMode);
+      }
+      const mode = loginMode || "nik";
+      const authRes = await hostingAuthenticate(identifier, password, mode);
+      if (authRes.fallbackLocal) {
+        return login(identifier, password, loginMode);
+      }
+      if (!authRes.ok || !authRes.user) {
+        return { ok: false, error: authRes.error || "NIK/Username atau password tidak sesuai." };
+      }
+
+      const remoteRes = await hostingFetchState();
+      const sessionUser = authRes.user;
+
+      if (remoteRes.ok && remoteRes.state && typeof remoteRes.state === "object") {
+        const freshBase = createSeedData();
+        const merged: AppDataState = {
+          ...freshBase,
+          ...remoteRes.state,
+          settings: {
+            ...freshBase.settings,
+            ...(remoteRes.state.settings || {}),
+          },
+          session: sessionUser,
+        };
+        setData(merged);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        } catch {
+          // ignore storage quota
+        }
+      } else {
+        // Database baru pertama kali dibootstrap: simpan state awal dengan NIK admin yang baru didaftarkan
+        const freshBase = createSeedData();
+        const staffAccounts = (freshBase.staffAccounts || createDefaultStaffAccounts()).map((acc) =>
+          acc.id === "usr-super"
+            ? {
+                ...acc,
+                username: sessionUser.username,
+                nama: sessionUser.name,
+                password: SERVER_REDACTED_PASSWORD,
+              }
+            : acc
+        );
+        const initial: AppDataState = {
+          ...freshBase,
+          staffAccounts,
+          session: sessionUser,
+        };
+        setData(initial);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+        } catch {
+          // ignore storage quota
+        }
+        scheduleHostingStatePush(initial);
+      }
+
+      showToast(
+        authRes.bootstrapped
+          ? `Akun Admin Perusahaan berhasil dibuat di MySQL. Selamat datang, ${sessionUser.name}`
+          : `Selamat datang, ${sessionUser.name}`
+      );
+      return { ok: true };
+    },
+    [login, showToast]
+  );
+
   const logout = useCallback(() => {
+    if (isHostingApiEnabled()) {
+      void hostingLogout();
+    }
     persist((prev) => ({ ...prev, session: null }));
     setSlipEmpId(null);
     showToast("Anda telah keluar dari sistem.");
@@ -7501,6 +7596,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         slipEmpId,
         setSlipEmpId,
         login,
+        loginHosting,
         logout,
         resetDemoData,
         addEmployee,

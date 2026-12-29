@@ -1737,7 +1737,7 @@ export function SalaryStructuresPanel() {
                     type="text"
                     value={modal.kode}
                     onChange={(e) => setModal({ ...modal, kode: e.target.value.toUpperCase() })}
-                    placeholder="STR-JNT"
+                    placeholder="STR-01"
                     className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm uppercase tabular"
                   />
                 </div>
@@ -1748,7 +1748,7 @@ export function SalaryStructuresPanel() {
                     type="text"
                     value={modal.nama}
                     onChange={(e) => setModal({ ...modal, nama: e.target.value })}
-                    placeholder="Struktur Gaji — DC JNT KATAPANG"
+                    placeholder="Struktur Gaji — Unit Penempatan"
                     className="w-full px-3 py-2 rounded-md border border-slate-300 text-sm"
                   />
                 </div>

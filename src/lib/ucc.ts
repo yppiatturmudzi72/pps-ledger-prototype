@@ -66,7 +66,7 @@ export function createPresetUccConfig(
       pph23Percent: 2,
       signers: {
         vendorTitle: "Koordinator Operasional Vendor",
-        vendorName: "Asep Supriatna",
+        vendorName: "Admin Perusahaan",
         mitraTitle: `PIC Operasional ${loc.nama}`,
         mitraName: `PIC ${loc.nama}`,
       },
@@ -123,7 +123,7 @@ export function createPresetUccConfig(
     pph23Percent: 2,
     signers: {
       vendorTitle: "Project Manager / Operasional",
-      vendorName: "Yudi Pratama",
+      vendorName: "Admin Perusahaan",
       mitraTitle: `HR / User Representative ${loc.nama}`,
       mitraName: `PIC ${loc.nama}`,
     },
@@ -147,7 +147,7 @@ export function resolveLocationUccConfig(loc: LocationItem): UccConfig {
         : [],
       signers: {
         vendorTitle: loc.uccConfig.signers?.vendorTitle || "Operasional Vendor",
-        vendorName: loc.uccConfig.signers?.vendorName || "Yudi Pratama",
+        vendorName: loc.uccConfig.signers?.vendorName || "Admin Perusahaan",
         mitraTitle: loc.uccConfig.signers?.mitraTitle || `PIC ${loc.nama}`,
         mitraName: loc.uccConfig.signers?.mitraName || `PIC ${loc.nama}`,
       },

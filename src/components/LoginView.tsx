@@ -18,6 +18,7 @@ import {
   CreditCard,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
+import { isHostingApiEnabled } from "@/lib/hostingSync";
 import { DEFAULT_COMPANY_LOGO, TODAY_DATE, resolveCompanyLogo } from "@/lib/seed";
 import { createDefaultStaffAccounts } from "@/lib/staffConfig";
 import { formatFileSize, readKtpFileAsDataUrl, readPdfAsDataUrl } from "@/lib/imageUtils";
@@ -43,12 +44,13 @@ const REG_STEPS = [
 ] as const;
 
 export function LoginView() {
-  const { login, registerEmployee, data } = useApp();
+  const { login, loginHosting, registerEmployee, data } = useApp();
   const [loginMode, setLoginMode] = useState<"nik" | "mitra">("nik");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loggingIn, setLoggingIn] = useState(false);
   const [showDemoHelp, setShowDemoHelp] = useState(true);
 
   // Employee self-registration 4-step wizard state (controlled so step changes preserve inputs)
@@ -224,22 +226,42 @@ export function LoginView() {
     setRegSubmitted(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (effectiveLoginMode === "nik" && identifier.length !== 16) {
       setError("NIK Karyawan / Staff Pusat wajib tepat 16 digit angka.");
       return;
     }
+    if (isHostingApiEnabled()) {
+      setLoggingIn(true);
+      try {
+        const res = await loginHosting(identifier, password, effectiveLoginMode);
+        if (!res.ok) setError(res.error || "Gagal masuk.");
+      } finally {
+        setLoggingIn(false);
+      }
+      return;
+    }
     const res = login(identifier, password, effectiveLoginMode);
     if (!res.ok) setError(res.error || "Gagal masuk.");
   };
 
-  const quickLogin = (u: string, p: string, mode: "nik" | "mitra" = "nik") => {
+  const quickLogin = async (u: string, p: string, mode: "nik" | "mitra" = "nik") => {
     setLoginMode(mode);
     setIdentifier(u);
     setPassword(p);
     setError(null);
+    if (isHostingApiEnabled()) {
+      setLoggingIn(true);
+      try {
+        const res = await loginHosting(u, p, mode);
+        if (!res.ok) setError(res.error || "Gagal masuk.");
+      } finally {
+        setLoggingIn(false);
+      }
+      return;
+    }
     const res = login(u, p, mode);
     if (!res.ok) setError(res.error || "Gagal masuk.");
   };
@@ -315,7 +337,7 @@ export function LoginView() {
                   exactLength={16}
                   showCounter
                   required
-                  placeholder="3204011205960001"
+                  placeholder="Masukkan 16 digit NIK"
                   className="w-full px-3 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-brand"
                 />
               ) : (
@@ -327,7 +349,7 @@ export function LoginView() {
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="mitra_jnt"
+                    placeholder="username_mitra"
                     className="w-full pl-9 pr-3 rounded-md border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-brand tabular"
                   />
                 </div>
@@ -368,9 +390,10 @@ export function LoginView() {
 
             <button
               type="submit"
-              className="w-full py-2.5 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover active:opacity-95 transition cursor-pointer"
+              disabled={loggingIn}
+              className="w-full py-2.5 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-hover active:opacity-95 transition cursor-pointer disabled:opacity-60"
             >
-              Masuk
+              {loggingIn ? "Memverifikasi..." : "Masuk"}
             </button>
 
             {effectiveLoginMode === "nik" && (

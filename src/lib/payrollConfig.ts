@@ -524,12 +524,9 @@ function currentLocalYm(): string {
 
 export function createDefaultPayrollPeriods(currentPeriod?: string): PayrollPeriod[] {
   const curYm = currentPeriod || currentLocalYm();
-  const prevYm = shiftMonthYm(curYm, -1);
   const nextYm = shiftMonthYm(curYm, 1);
   const curLabel = monthLabelId(curYm);
-  const prevLabel = monthLabelId(prevYm);
   const curEnd = monthLastDayIso(curYm);
-  const prevEnd = monthLastDayIso(prevYm);
 
   return [
     {
@@ -542,37 +539,8 @@ export function createDefaultPayrollPeriods(currentPeriod?: string): PayrollPeri
       startDate: `${curYm}-01`,
       endDate: curEnd,
       payDate: `${nextYm}-01`,
-      status: "Diproses",
-      catatan: "Periode penggajian bulanan standar seluruh perusahaan.",
-    },
-    {
-      id: `per-${curYm}-cmb`,
-      kode: `PAY-${curYm}-CMB`,
-      nama: `${curLabel} — Combiphar (Cut-off 25)`,
-      periodeBulan: curYm,
-      lokasiId: "loc-5",
-      cycleType: "monthly",
-      startDate: `${prevYm}-26`,
-      endDate: `${curYm}-25`,
-      payDate: `${curYm}-28`,
       status: "Draft",
-      catatan: "Siklus cut-off khusus mitra Combiphar tgl 26 s/d 25.",
-    },
-    {
-      id: `per-${prevYm}-all`,
-      kode: `PAY-${prevYm}`,
-      nama: `${prevLabel} — Reguler`,
-      periodeBulan: prevYm,
-      lokasiId: "",
-      cycleType: "monthly",
-      startDate: `${prevYm}-01`,
-      endDate: prevEnd,
-      payDate: `${curYm}-01`,
-      status: "Dibayar",
-      lockedBy: "Rina Marlina",
-      lockedAt: `${prevEnd} 17:10 WIB`,
-      paidAt: `${curYm}-01 09:00 WIB`,
-      catatan: `Penggajian ${prevLabel} selesai dicairkan.`,
+      catatan: "Periode penggajian bulanan standar perusahaan.",
     },
   ];
 }
