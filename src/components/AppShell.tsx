@@ -33,24 +33,70 @@ import {
   CheckCircle2,
   Info,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useApp, type ToastState } from "@/lib/store";
 import { CURRENT_PERIOD, DEFAULT_COMPANY_LOGO, fmtMonthId, resolveCompanyLogo } from "@/lib/seed";
 import { LoginView } from "./LoginView";
-import { DashboardView } from "./DashboardView";
-import { EmployeesView } from "./EmployeesView";
-import { AbsensiView } from "./AbsensiView";
-import { KoperasiView } from "./KoperasiView";
-import { PayrollView } from "./PayrollView";
-import { FinanceView } from "./FinanceView";
-import { AuditLogView, SettingsView } from "./SettingsAuditView";
-import { EmployeePortalView } from "./EmployeePortalView";
-import { UccInvoiceView, type UccTabId } from "./UccInvoiceView";
-import { GuideDocsView } from "./GuideDocsView";
-import { AccountProfileView } from "./AccountProfileView";
+import type { UccTabId } from "./UccInvoiceView";
 import { SlipGajiModal } from "./ui";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { getSessionScopedLocationIds, hasModuleAccess } from "@/lib/staffConfig";
 import type { AppModulePermission } from "@/lib/types";
+
+const ViewLoadingFallback = () => (
+  <div className="flex items-center justify-center py-20 text-sm text-slate-400">
+    Memuat halaman...
+  </div>
+);
+
+const DashboardView = dynamic(() => import("./DashboardView").then((m) => m.DashboardView), {
+  ssr: false,
+  loading: ViewLoadingFallback,
+});
+const EmployeesView = dynamic(() => import("./EmployeesView").then((m) => m.EmployeesView), {
+  ssr: false,
+  loading: ViewLoadingFallback,
+});
+const AbsensiView = dynamic(() => import("./AbsensiView").then((m) => m.AbsensiView), {
+  ssr: false,
+  loading: ViewLoadingFallback,
+});
+const KoperasiView = dynamic(() => import("./KoperasiView").then((m) => m.KoperasiView), {
+  ssr: false,
+  loading: ViewLoadingFallback,
+});
+const PayrollView = dynamic(() => import("./PayrollView").then((m) => m.PayrollView), {
+  ssr: false,
+  loading: ViewLoadingFallback,
+});
+const FinanceView = dynamic(() => import("./FinanceView").then((m) => m.FinanceView), {
+  ssr: false,
+  loading: ViewLoadingFallback,
+});
+const AuditLogView = dynamic(() => import("./SettingsAuditView").then((m) => m.AuditLogView), {
+  ssr: false,
+  loading: ViewLoadingFallback,
+});
+const SettingsView = dynamic(() => import("./SettingsAuditView").then((m) => m.SettingsView), {
+  ssr: false,
+  loading: ViewLoadingFallback,
+});
+const EmployeePortalView = dynamic(() => import("./EmployeePortalView").then((m) => m.EmployeePortalView), {
+  ssr: false,
+  loading: ViewLoadingFallback,
+});
+const UccInvoiceView = dynamic(() => import("./UccInvoiceView").then((m) => m.UccInvoiceView), {
+  ssr: false,
+  loading: ViewLoadingFallback,
+});
+const GuideDocsView = dynamic(() => import("./GuideDocsView").then((m) => m.GuideDocsView), {
+  ssr: false,
+  loading: ViewLoadingFallback,
+});
+const AccountProfileView = dynamic(() => import("./AccountProfileView").then((m) => m.AccountProfileView), {
+  ssr: false,
+  loading: ViewLoadingFallback,
+});
 
 const PAGE_TITLES: Record<string, string> = {
   overview: "Dashboard",

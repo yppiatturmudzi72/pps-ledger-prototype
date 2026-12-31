@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source("../");
 
 /* Design tokens: palet warna ditetapkan (Utilitarian Ledger).
    Ubah di sini saja; seluruh aplikasi mengikuti. */

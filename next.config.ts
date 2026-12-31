@@ -16,5 +16,9 @@ export default function nextConfig(phase: string): NextConfig {
     env: {
       NEXT_PUBLIC_BASE_PATH: isPages ? "/pps-ledger-prototype" : "",
     },
+    experimental: {
+      optimizePackageImports: ["lucide-react"],
+      webpackMemoryOptimizations: true,
+    },
   };
 }

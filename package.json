@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --turbopack",
     "build": "next build",
     "build:hosting": "next build && node scripts/build-hosting.mjs",
     "build:pages": "GITHUB_PAGES=true next build && rm -rf docs && cp -r out docs && touch docs/.nojekyll",
